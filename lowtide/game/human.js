@@ -236,7 +236,18 @@ export class Human {
     g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(nr * 3), 3));
     g.setAttribute("uv", new THREE.BufferAttribute(D.view(desc.uv), 2));
     g.setAttribute("skinIndex", new THREE.BufferAttribute(D.view(desc.skinIndex), 4));
-    g.setAttribute("skinWeight", new THREE.BufferAttribute(D.view(desc.skinWeight), 4, true));
+    // Packed weights are uint8 and round to 254 or 256, not 255. Skinning blends in world
+    // space and only then brings the point back with the inverse bind matrix, so a sum that
+    // isn't 1 drags the shortfall toward the world origin. A few blocks from the middle of
+    // the map that is a couple of metres, and it eases off as a person comes back in.
+    // Renormalise in float so the four weights sum to 1.
+    const rawW = D.view(desc.skinWeight), weights = new Float32Array(rawW.length);
+    for (let i = 0; i < rawW.length; i += 4) {
+      const s = rawW[i] + rawW[i + 1] + rawW[i + 2] + rawW[i + 3];
+      if (s > 0) { const k = 1 / s; weights[i] = rawW[i] * k; weights[i + 1] = rawW[i + 1] * k; weights[i + 2] = rawW[i + 2] * k; weights[i + 3] = rawW[i + 3] * k; }
+      else weights[i] = 1;
+    }
+    g.setAttribute("skinWeight", new THREE.BufferAttribute(weights, 4));
     g.setIndex(new THREE.BufferAttribute(D.view(desc.index), 1));
     const m = new THREE.SkinnedMesh(g, mat);
     m.bind(this.skeleton, new THREE.Matrix4());
