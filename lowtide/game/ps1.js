@@ -63,7 +63,7 @@ export function crunch(root, nearest = true) {
   root.traverse((o) => {
     const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
     for (const m of ms) for (const k of ["map", "emissiveMap", "normalMap", "roughnessMap", "alphaMap"]) {
-      const t = m[k]; if (!t || seen.has(t)) continue; seen.add(t);
+      const t = m[k]; if (!t || seen.has(t) || t.isVideoTexture) continue; seen.add(t);   // a video has no mip chain; a mip filter samples it black
       t.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter; t.minFilter = nearest ? THREE.NearestMipmapLinearFilter : THREE.LinearMipmapLinearFilter; t.anisotropy = nearest ? 1 : 4; t.needsUpdate = true;
     }
   });
