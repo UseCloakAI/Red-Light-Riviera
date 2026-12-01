@@ -19,7 +19,7 @@ export const EDGE = { w: -430, e: 430, n: -400, s: 320 };
 export const PIER = { x0: 36, x1: 48, z0: promenade(42) - 0.5, z1: 520, y: 0.25 };
 export const SHORE = 352;
 export const MARINA = { x0: 192, x1: 342, z0: 204 };
-export const BRIDGE = { x0: 374, x1: 668, zc: -150, hw: 8.2, deckY: 8.0, rampX: 454 };
+export const BRIDGE = { x0: 398, x1: 668, zc: -150, hw: 8.2, deckY: 8.0, rampX: 474 };
 export const HOSPITAL_POS = { x: -135, z: 32, yaw: Math.PI };
 export const STATION_POS = { x: 48, z: -182, yaw: 0 };
 export { promenade };
@@ -231,7 +231,7 @@ export async function buildWorld(scene, opts = {}) {
   const add = (mesh, cast, recv) => { mesh.castShadow = !!cast; mesh.receiveShadow = !!recv; mesh.matrixAutoUpdate = false; mesh.updateMatrix(); scene.add(mesh); return mesh; };
   const X0 = EDGE.w - 20, Z0 = EDGE.n - 20, X1 = EDGE.e + 20, Z1 = EDGE.s + 16;
   const outline = islandOutline();
-  const mask = new Mask(X0, Z0, X1, Z1), land = new Mask(X0, Z0, X1, Z1), occ = new Mask(X0, Z0, X1, Z1);
+  const mask = new Mask(X0, Z0, X1, Z1), land = new Mask(X0, Z0, X1, Z1), occ = new Mask(X0, Z0, X1, Z1), bocc = new Mask(X0, Z0, X1, Z1);
   rasterPoly(land, outline, 1);
   const roads = buildRoads(mask);
   await breathe();
@@ -323,7 +323,7 @@ export async function buildWorld(scene, opts = {}) {
   const cornersOf = new Map(); for (const c of roads.corners) { if (!cornersOf.has(c.n)) cornersOf.set(c.n, []); cornersOf.get(c.n).push(c); }
   for (const n of roads.nodes) {
     const ny = terrainY(n.x, n.z) + DISC_Y;
-    if (n.deg === 1) { discs.push(new THREE.CircleGeometry(discR.get(n), 24).rotateX(-Math.PI / 2).translate(n.x, ny, n.z).toNonIndexed()); continue; }
+    if (n.deg === 1) { if (n.open) continue; discs.push(new THREE.CircleGeometry(discR.get(n), 24).rotateX(-Math.PI / 2).translate(n.x, ny, n.z).toNonIndexed()); continue; }
     const cs = cornersOf.get(n) || [], ring = [];
     n.ends.forEach((A, k) => {
       const wa = A.e.w / 2, ox = A.dir.x * 0.4, oz = A.dir.z * 0.4;
@@ -388,7 +388,7 @@ export async function buildWorld(scene, opts = {}) {
 
   function place(F, W, D, c, d) {
     // compute foundation skirt depth for buildings on sloped terrain
-    const ys = [F.p(0, 0, 0), F.p(W, 0, 0), F.p(W, D, 0), F.p(0, D, 0)].map((p) => terrainY(p[0], p[2]));
+    const ys = footprint(F, W, D, 2).map(([x, z]) => terrainY(x, z));
     const minY = Math.min(...ys), maxY = Math.max(...ys);
     const skirt = maxY - minY > 0.15 ? (maxY - minY + 1.8) : 0;
     F.o[1] = maxY; // sit base at highest corner, skirt drops into the hill so nothing ever clips or floats
@@ -430,6 +430,9 @@ export async function buildWorld(scene, opts = {}) {
     if (r.pool) map.pools.push([F.p(r.pool.u0, r.pool.v0, 0), F.p(r.pool.u1, r.pool.v0, 0), F.p(r.pool.u1, r.pool.v1, 0), F.p(r.pool.u0, r.pool.v1, 0)].map((p) => ({ x: p[0], z: p[2] })));
     if (r.yard) lotsToPaint.push({ F, u0: 0, u1: W, v0: 0, v1: D, yard: true });
     occ.poly(corners4(F, W, D, 1.2), 1);
+    // envelope incl. awnings, canopies, balconies, blades & porticos that hang over the street side
+    const FRONT = { deco: 2.5, hospital: 5.0, precinct: 3.5, theatre: 3.4, club: 2.6, ware: 4.7, hall: 2.6, gunshop: 1.8, house: 0.5, motel: 0.5, gas: 0.5, garage: 0.5, tower: 1.0, ashby: 1.0, office: 1.0, diner: 1.0 }[c.t] ?? 1.8;
+    bocc.poly([F.p(-0.4, -FRONT, 0), F.p(W + 0.4, -FRONT, 0), F.p(W + 0.4, D + 0.4, 0), F.p(-0.4, D + 0.4, 0)].map((p) => ({ x: p[0], z: p[2] })), 1);
 
     const FALL = { tower: "office", ashby: "office" }[c.t];
     const doors = r.doors || (FALL ? [{ u: W / 2, v: 0, kind: FALL, name: "Lobby" }] : []);
@@ -441,6 +444,7 @@ export async function buildWorld(scene, opts = {}) {
         F.box(B.plain, B.plain, u - 0.78, u - 0.6, v - 0.2, v, 0, 2.48, fc, fc, 8, 8);
         F.box(B.plain, B.plain, u + 0.6, u + 0.78, v - 0.2, v, 0, 2.48, fc, fc, 8, 8);
         F.box(B.plain, B.plain, u - 0.78, u + 0.78, v - 0.22, v, 2.3, 2.48, fc, fc, 8, 8);
+        F.skirt(B.concrete, u - 0.95, u + 0.95, v - 0.7, v, skirt);
         F.slab(B.concrete, B.concrete, u - 0.95, u + 0.95, v - 0.7, v, 0, 0.06, sc);
         F.box(B.lamp, B.lamp, u - 0.12, u + 0.12, v - 0.3, v - 0.04, 2.62, 2.8, null, null, 8, 8);
       }
@@ -541,6 +545,12 @@ export async function buildWorld(scene, opts = {}) {
     }
   }
   await breathe();
+
+  const room = (x, z, max = 7) => {
+    if (bocc.get(x, z)) return 0;
+    for (let r = 0.5; r <= max; r += 0.5) for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; if (bocc.get(x + Math.cos(a) * r, z + Math.sin(a) * r)) return r - 0.5; }
+    return max;
+  };
 
   /* ---- Marlowe Central Park: Gazebo, Murky Pond, Paths, Lamps & Trees ---- */
   const trees = [], palms = [], containers = [], dumpsters = [], shelters = [], streetSigns = [], utilBoxes = [];
@@ -658,7 +668,8 @@ export async function buildWorld(scene, opts = {}) {
       lotsToPaint.push({ F, u0: 0, u1: 16, v0: 0, v1: 16, cars: true });
       occ.poly([{ x: x - 8, z: z - 8 }, { x: x + 8, z: z - 8 }, { x: x + 8, z: z + 8 }, { x: x - 8, z: z + 8 }], 1);
     } else if ((d === "bellwether" || d === "midtown" || d === "park") && free(3) && R() < 0.52) {
-      trees.push({ x: x + (R() - 0.5) * 4, z: z + (R() - 0.5) * 4, s: 0.8 + R() * 0.55, a: R() * 6 });
+      const tx = x + (R() - 0.5) * 4, tz = z + (R() - 0.5) * 4, ts = Math.min(0.8 + R() * 0.55, (room(tx, tz) - 0.3) / 2.4), ta = R() * 6;
+      if (ts >= 0.5) trees.push({ x: tx, z: tz, s: ts, a: ta });
       occ.poly([{ x: x - 2, z: z - 2 }, { x: x + 2, z: z - 2 }, { x: x + 2, z: z + 2 }, { x: x - 2, z: z + 2 }], 1);
     } else if ((d === "midtown" || d === "downtown" || d === "port") && free(2) && R() < 0.14) {
       dumpsters.push({ x, z, a: R() * Math.PI * 2 });
@@ -668,45 +679,54 @@ export async function buildWorld(scene, opts = {}) {
   instanced(scene, new THREE.BoxGeometry(12.2, 2.59, 2.44), L({ color: 0xffffff }), containers);
 
   const parking = [];
-  for (const l of lotsToPaint) if (l.cars) for (let u = l.u0 + 1.5; u < l.u1 - 2; u += 2.8) if (R() < 0.58) {
-    const p = l.F.p(u + 1.2, l.v0 + 3.2, 0);
+  for (const l of lotsToPaint) if (l.cars && l.v1 - l.v0 >= 5.6) for (let u = l.u0 + 1.5; u < l.u1 - 2; u += 2.8) if (R() < 0.58) {
+    const cu = u + 1.2;
+    if (l.avoid && l.avoid.some(([a0, a1, b0, b1]) => cu + 1.0 > a0 && cu - 1.0 < a1 && l.v0 + 5.5 > b0 && l.v0 + 0.9 < b1)) continue;
+    const p = l.F.p(cu, l.v0 + 3.2, 0);
     cars.push({ x: p[0], z: p[2], a: Math.atan2(l.F.n[0], l.F.n[2]) });
   }
 
   /* ---- dense street furniture: lamps, palms, trees, signals, benches, bins, hydrants, bus shelters, stop signs, utility boxes, parked cars ---- */
   const lamps = [], benches = [], bins = [], hydrants = [], poles = [], wires = [], signals = [];
+  for (const e of roads.edges) for (const s of [1, -1]) {
+    for (let t = e.s0 + 6 + (s > 0 ? 0 : 13); t < e.s1 - 4; t += 26) {
+      const p = at(e.pl, t), o = e.w / 2 + 0.6, x = p.x + p.nx * s * o, z = p.z + p.nz * s * o;
+      if (inMarina(x, z) || (z > promenade(x) - 0.5 && e.name !== "Tideline Avenue")) continue;
+      lamps.push([x, z, -p.nx * s, -p.nz * s]);
+    }
+  }
+  const nearPt = (list, x, z, r) => list.some((q) => { const qx = q.x ?? q[0], qz = q.z ?? q[1]; return (qx - x) ** 2 + (qz - z) ** 2 < r * r; });
+  const lampGap = (x, z) => { let m = 99; for (const [lx, lz] of lamps) m = Math.min(m, Math.hypot(lx - x, lz - z)); return m; };
   for (const e of roads.edges) {
     const midP = at(e.pl, e.L / 2), dist = district(midP.x, midP.z);
     for (const s of [1, -1]) {
       let last = null;
-      for (let t = e.s0 + 6 + (s > 0 ? 0 : 13); t < e.s1 - 4; t += 26) {
-        const p = at(e.pl, t), o = e.w / 2 + 0.6, x = p.x + p.nx * s * o, z = p.z + p.nz * s * o;
-        if (inMarina(x, z) || (z > promenade(x) - 0.5 && e.name !== "Tideline Avenue")) continue;
-        lamps.push([x, z, -p.nx * s, -p.nz * s]);
-      }
       if ((e.name === "Tideline Avenue" && s === (at(e.pl, 1).nz > 0 ? 1 : -1)) || e.name === "Ashby Boulevard" || e.name === "Marina Quay Drive") {
         for (let t = e.s0 + 5; t < e.s1 - 4; t += 14 + R() * 4) {
           const p = at(e.pl, t), o = e.w / 2 + SIDEWALK - 0.7, x = p.x + p.nx * s * o, z = p.z + p.nz * s * o;
-          if (!inMarina(x, z)) palms.push([x, z]);
+          const maxS = Math.min(1.2, (room(x, z, 8) - 0.3) / 4.9);
+          if (!inMarina(x, z) && maxS >= 0.7 && lampGap(x, z) > 1.2) palms.push([x, z, maxS]);
         }
       }
       if (dist === "bellwether" || (dist === "midtown" && R() < 0.42)) {
         for (let t = e.s0 + 8; t < e.s1 - 4; t += 15 + R() * 6) {
           const p = at(e.pl, t), o = e.w / 2 + SIDEWALK - 0.6, x = p.x + p.nx * s * o, z = p.z + p.nz * s * o;
-          if (!inMarina(x, z)) trees.push({ x, z, s: 0.65 + R() * 0.35, a: R() * 6 });
+          const ts = Math.min(0.65 + R() * 0.35, (Math.min(room(x, z), lampGap(x, z)) - 0.3) / 2.4), ta = R() * 6;
+          if (!inMarina(x, z) && ts >= 0.5 && !nearPt(palms, x, z, 3)) trees.push({ x, z, s: ts, a: ta });
         }
       }
       // Dense sidewalk props (~1 every 18-26 m)
       for (let t = e.s0 + 8 + R() * 14; t < e.s1 - 6; t += 18 + R() * 20) {
         const p = at(e.pl, t), o = e.w / 2 + SIDEWALK - 0.45, x = p.x + p.nx * s * o, z = p.z + p.nz * s * o, a = Math.atan2(-p.nx * s, -p.nz * s);
-        if (inMarina(x, z)) continue;
-        const ty = terrainY(x, z), r = R();
+        const r = R();
+        if (inMarina(x, z) || nearPt(trees, x, z, 1.9) || nearPt(palms, x, z, 1.9) || lampGap(x, z) < 1.9) continue;
+        const ty = terrainY(x, z);
         if (r < 0.28) { benches.push({ x, z, a }); grid.obb(x, z, 0.9, 0.3, -a, ty + 0.6, ty - 1); }
         else if (r < 0.56) { bins.push({ x, z, a, obj: grid.circle(x, z, 0.3, ty + 1.0, ty - 1) }); }
-        else if (r < 0.74) { const o2 = e.w / 2 + 0.5; const hx = p.x + p.nx * s * o2, hz = p.z + p.nz * s * o2; hydrants.push({ x: hx, z: hz, obj: grid.circle(hx, hz, 0.2, terrainY(hx, hz) + 0.8) }); }
+        else if (r < 0.74) { const o2 = e.w / 2 + 0.5; const hx = p.x + p.nx * s * o2, hz = p.z + p.nz * s * o2; if (lampGap(hx, hz) < 1.0) continue; hydrants.push({ x: hx, z: hz, obj: grid.circle(hx, hz, 0.2, terrainY(hx, hz) + 0.8) }); }
         else if (r < 0.88) { utilBoxes.push({ x, z, a }); grid.obb(x, z, 0.45, 0.35, -a, ty + 1.35, ty - 1); }
         else if (e.kind === "avenue" && shelters.length < 22) { shelters.push({ x, z, a }); grid.obb(x, z, 1.5, 0.45, -a, ty + 2.4, ty - 1); }
-        else { streetSigns.push({ x: p.x + p.nx * s * (e.w / 2 + 0.55), z: p.z + p.nz * s * (e.w / 2 + 0.55), a }); }
+        else { const sx2 = p.x + p.nx * s * (e.w / 2 + 0.55), sz2 = p.z + p.nz * s * (e.w / 2 + 0.55); if (lampGap(sx2, sz2) >= 1.0) streetSigns.push({ x: sx2, z: sz2, a }); }
       }
       if ((dist === "port" || dist === "bellwether") && s === 1) {
         for (let t = e.s0 + 5; t < e.s1 - 3; t += 32) {
@@ -993,13 +1013,14 @@ export async function buildWorld(scene, opts = {}) {
     const x = EDGE.w + 25 + R() * (EDGE.e - EDGE.w - 50);
     if ((x > PIER.x0 - 5 && x < PIER.x1 + 5) || (x > MARINA.x0 - 10 && x < MARINA.x1 + 10)) continue;
     const z = promenade(x) + 8 + R() * 24;
+    if (beachY(x, z) < SEA + 0.2 || [-310, -180, -60, 125].some((tx) => Math.abs(x - tx) < 5 && Math.abs(z - (promenade(tx) + 28)) < 5)) continue;
     umbrellas.push({ x, y: beachY(x, z), z, a: R() * 6, c: [0x9A2E22, 0x264D73, 0xD2C8B4, 0xBD8A2A, 0x255A4A][(R() * 5) | 0] });
   }
   instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.04, 0.04, 2.4, 4).translate(0, 1.2, 0), new THREE.ConeGeometry(1.4, 0.6, 8).translate(0, 2.4, 0)]), L({ color: 0xffffff, flatShading: true }), umbrellas);
 
   // Elevated Tideline Timber Boardwalk: smooth continuous curved ribbon flush with Tideline Avenue sidewalk (zero gap, zero blocks!)
   const wood = ptex(canvas(32, 32, (g, w, h) => { g.fillStyle = "#7a5e44"; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 4) { g.fillStyle = `rgba(0,0,0,${0.12 + R() * 0.16})`; g.fillRect(0, y, w, 1); } speckle(g, w, h, 120, 0.16, R); }));
-  const BW_X0 = -260, BW_X1 = 148, BW_N = -0.35, BW_S = 4.45, BW_Y = KERB + 0.04;
+  const BW_X0 = -260, BW_X1 = 148, BW_N = 0, BW_S = 4.45, BW_Y = KERB + 0.04;
   {
     const bwWood = wood.clone(); bwWood.needsUpdate = true; bwWood.wrapS = bwWood.wrapT = THREE.RepeatWrapping;
     const pos = [], norm = [], uv = [], bwPosts = [], bwSteps = [];
@@ -1185,8 +1206,8 @@ function buildPalms(scene, palms, R, add) {
   const tI = new THREE.InstancedMesh(trunk, new THREE.MeshLambertMaterial({ color: 0x6b5644 }), palms.length);
   const cI = new THREE.InstancedMesh(crown, new THREE.MeshLambertMaterial({ color: 0x355c30, side: THREE.DoubleSide }), palms.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-  palms.forEach(([x, z], n) => {
-    const s = 0.85 + R() * 0.35, v = new THREE.Vector3(s, s, s);
+  palms.forEach(([x, z, maxS], n) => {
+    const s = Math.min(0.85 + R() * 0.35, maxS ?? 9), v = new THREE.Vector3(s, s, s);
     q.setFromAxisAngle(up, R() * Math.PI * 2); m.compose(new THREE.Vector3(x, terrainY(x, z), z), q, v);
     tI.setMatrixAt(n, m); cI.setMatrixAt(n, m);
   });

@@ -114,6 +114,9 @@ function author() {
   node("CX", 195, -96);
   road("PNE", "CX", 14, "Causeway Road", [[105, -52]], "avenue");
   road("CX", "E1", 14, "Causeway Road", [[285, -126]], "avenue");
+  // short approach east of the East Shore junction; the viaduct deck (world.js BRIDGE.x0) starts at its end
+  node("BR", 398, -150); N.BR.open = true;
+  road("E1", "BR", 14, "Causeway Road", [], "avenue");
   road("G145_48", "CX", 11, "Bay Street", [[175, -134]]);
 
   // Midtown West: Salt Street, Seagrape Lane, Coral Way, Mercado Street, Gull Street + Back Alley
@@ -263,6 +266,7 @@ export function buildRoads(mask) {
   };
   for (const n of nodes) {
     if (n.deg === 1) {
+      if (n.open) continue;   // road runs straight onto the bridge deck: no turning circle
       const d = n.ends[0], w = d.e.w / 2, ring = (r) => { const o = []; for (let k = 0; k <= 10; k++) { const a = Math.PI / 2 + Math.PI * k / 10, c = Math.cos(a), s = Math.sin(a); o.push(v2(n.x + d.n.x * r * s + d.dir.x * r * c, n.z + d.n.z * r * s + d.dir.z * r * c)); } return o; };
       caps.push({ n, inner: ring(w), outer: ring(w + SIDEWALK), w });
       mask.capsule(n, n, w + SIDEWALK, 1); mask.capsule(n, n, w, 2, true);

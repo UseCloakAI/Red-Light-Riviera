@@ -75,21 +75,25 @@ export function decoHotel(kit, F, W, D, R, o = {}) {
   F.wall(B.deco, W, 0, W, D, 0, H, wall); F.wall(B.deco, W, D, 0, D, 0, H, wall); F.wall(B.deco, 0, D, 0, rc, 0, H, wall);
   if (rc) { F.arc(B.deco, rc, rc, rc, Math.PI, Math.PI * 1.5, 0, H, wall, B.roof, C("#6e6a64"), 6); F.top(B.roof, 0, rc, rc, D, H, C("#6e6a64")); }
   F.top(B.roof, rc, W, 0, D, H, C("#6e6a64"));
-  for (let f = 1; f < fl; f++) F.slab(B.plain, B.plain, rc, W, -0.58, 0, f * 3.5 + 2.72, f * 3.5 + 2.9, trim);
   const du = rc + (W - rc) * (0.32 + R() * 0.36);
+  const fu = rc ? rc + 1.2 : W * (0.15 + R() * 0.2);
+  // floor ledges, split around the vertical blade so the blade never passes through them
+  for (let f = 1; f < fl; f++) for (const [a, b] of [[rc, fu - 0.3], [fu + 0.3, W]]) if (b - a > 0.2) F.slab(B.plain, B.plain, a, b, -0.58, 0, f * 3.5 + 2.72, f * 3.5 + 2.9, trim);
+  const sk = o.skirt || 0;
   F.slab(B.plain, B.plain, du - 2.6, du + 2.6, -2.3, 0, 3.1, 3.38, trim);
   // canopy support posts
-  for (const pu of [du - 2.35, du + 2.2]) F.box(B.plain, null, pu, pu + 0.16, -2.15, -1.98, 0, 3.1, trim, null, 4, 4);
+  const posts = [du - 2.35, du + 2.2];
+  for (const pu of posts) F.box(B.plain, null, pu, pu + 0.16, -2.15, -1.98, -sk, 3.1, trim, null, 4, 4);
   const hotel = o.name || pick(R, SIGNS.hotel);
   const pm = (rc + W) / 2;
   F.box(B.plain, B.plain, pm - W * 0.18, pm + W * 0.18, 0, 1.2, H, H + 2.2, wall, wall, 8, 8);
   F.box(B.plain, B.plain, pm - W * 0.08, pm + W * 0.08, 0, 1.2, H + 2.2, H + 3.6, trim, trim, 8, 8);
-  const fu = rc ? rc + 1.2 : W * (0.15 + R() * 0.2);
   // true 1:3 vertical neon blade sign (never squashed)
   F.vblade(B.blades, B.plain, kit, hotel.includes("MARISOL") ? "MARISOL" : "HOTEL", fu, 0, Math.max(4.0, H - 5.2), H + 1.8, 1.35, C("#ffffff"));
   F.sign3D(B.signs, B.plain, kit, sign(kit, hotel), du - 2.5, du + 2.5, -2.32, 3.4, 4.15, C("#ffffff"));
   clutter(kit, F, R, rc + 1, W - 1, 3, D - 1, H);
-  return { h: H + 3.6, doors: [{ u: du, v: 0, kind: "hotel", name: title(hotel), u0: rc, u1: W, depth: D, face: "shop", ws: rc }] };
+  const solid = [[0, W, 0, D, H + 3.6], ...posts.map((pu) => [pu, pu + 0.16, -2.15, -1.98, 3.1])];
+  return { h: H + 3.6, solid, doors: [{ u: du, v: 0, kind: "hotel", name: title(hotel), u0: rc, u1: W, depth: D, face: "shop", ws: rc }] };
 }
 
 export function motel(kit, F, W, D, R, o = {}) {
@@ -98,28 +102,33 @@ export function motel(kit, F, W, D, R, o = {}) {
   F.box(B.motel, B.roof, 0, W, v0, D, 0, H, wall, C("#6e6a64"), 16, 3.5);
   F.slab(B.plain, B.plain, 0, W, v0 - 1.9, v0, 3.3, 3.5, C("#b8b0a2"));
   F.slab(B.plain, B.plain, 0, W, v0 - 1.9, v0 - 1.78, 3.5, 4.5, trim);
-  for (let u = 1; u < W; u += 4) F.box(B.plain, null, u, u + 0.22, v0 - 1.9, v0 - 1.66, 0, 3.3, trim, null, 8, 8);
+  const sk = o.skirt || 0, solid = [[0, W, v0, D, H + 1]];
+  for (let u = 1; u < W; u += 4) { F.box(B.plain, null, u, u + 0.22, v0 - 1.9, v0 - 1.66, -sk, 3.3, trim, null, 8, 8); solid.push([u, u + 0.22, v0 - 1.9, v0 - 1.66, 3.3]); }
+  F.skirt(B.concrete, W - 5.5, W - 0.95, v0 - 3.3, v0 - 2.0, sk);
+  solid.push([W - 5.5, W - 0.95, v0 - 3.3, v0 - 2.0, 3.4]);
   // exterior steel staircase on the right end connecting ground lot to upper walkway
   for (let st = 0; st < 8; st++) {
     const su = W - 5.5 + st * 0.55, sy = st * 0.42;
     F.box(B.concrete, B.concrete, su, su + 0.6, v0 - 3.3, v0 - 2.0, sy, sy + 0.16, C("#9c968c"), C("#9c968c"), 4, 4);
   }
-  F.box(B.plain, null, W - 5.6, W - 1.1, v0 - 3.35, v0 - 3.25, 0, 3.8, trim, null, 4, 4);
+  F.box(B.plain, null, W - 5.6, W - 1.1, v0 - 3.35, v0 - 3.25, -sk, 3.8, trim, null, 4, 4);
   F.awning(B.tile, 0, W, v0, H + 0.6, 1.5, 0.9, C("#ffffff"));
   // lit courtyard motel pool in the front lot
   const pu0 = W * 0.52, pu1 = Math.min(W - 3, pu0 + 10), pv0 = 5, pv1 = Math.max(pv0 + 5, v0 - 6);
   const pool = (pu1 - pu0 > 5 && pv1 - pv0 > 4) ? { u0: pu0, u1: pu1, v0: pv0, v1: pv1 } : null;
   if (pool) {
+    F.skirt(B.concrete, pool.u0 - 0.5, pool.u1 + 0.5, pool.v0 - 0.5, pool.v1 + 0.5, sk);
     F.slab(B.concrete, B.concrete, pool.u0 - 0.5, pool.u1 + 0.5, pool.v0 - 0.5, pool.v1 + 0.5, 0, 0.18, C("#c4bcb0"));
     F.top(B.water, pool.u0, pool.u1, pool.v0, pool.v1, 0.19, C("#ffffff"), 4);
   }
   // roadside neon totem pole
-  F.box(B.plain, B.plain, 2.5, 3.0, 1.4, 1.9, 0, 9.2, trim, trim, 8, 8);
+  F.box(B.plain, B.plain, 2.5, 3.0, 1.4, 1.9, -sk, 9.2, trim, trim, 8, 8);
+  solid.push([2.5, 3.0, 1.4, 1.9, 9.2]);
   F.sign3D(B.signs, B.plain, kit, sign(kit, "SEAGRAPE MOTOR INN"), 0.4, 5.2, 1.1, 6.2, 8.6, C("#ffffff"));
   F.sign3D(B.signs, B.plain, kit, sign(kit, "MOTEL VACANCY"), 1.0, 4.6, 1.1, 4.8, 5.8, C("#ffffff"));
   return {
-    h: H + 1, pool,
-    lot: { u0: 0, u1: pool ? pool.u0 - 1.2 : W, v0: 0.5, v1: v0 - 2 },
+    h: H + 1, pool, solid,
+    lot: { u0: 0, u1: pool ? pool.u0 - 1.2 : W, v0: 0.5, v1: v0 - 2, avoid: [[2.3, 3.2, 1.2, 2.1]] },
     doors: [{ u: 7, v: v0, kind: "motel", name: "Seagrape Motor Inn", u0: 4, u1: 12, depth: 11, face: "motel", ws: 0 }]
   };
 }
@@ -153,23 +162,25 @@ export function shopRow(kit, F, W, D, R, o = {}) {
   else F.wall(B.plain, 0, 0, W, 0, 3.6, H, wall, 8, 8);
   F.wall(upperB, W, 0, W, D, 0, H, wall); F.wall(upperB, W, D, 0, D, 0, H, wall); F.wall(upperB, 0, D, 0, 0, 0, H, wall);
   F.top(B.roof, 0, W, 0, D, H, C("#6e6a64"));
-  const doors = [];
+  const doors = [], sk = o.skirt || 0, solid = [[0, W, 0, D, H + 0.8]];
   for (let u = 0; u < W - 2; u += 7 + R() * 5) {
     const u1 = Math.min(W, u + 5 + R() * 3), col = C(pick(R, PALETTES.awning)), name = pick(R, SIGNS.shop);
     if (R() < 0.78) {
       F.awning(B.awning, u + 0.3, u1 - 0.3, 0, 3.3, 1.6, 0.7, col);
       // slim awning support rods
-      F.box(B.plain, null, u + 0.35, u + 0.45, -1.5, -1.4, 0, 2.6, C("#2a2c30"), null, 4, 4);
-      F.box(B.plain, null, u1 - 0.45, u1 - 0.35, -1.5, -1.4, 0, 2.6, C("#2a2c30"), null, 4, 4);
+      F.box(B.plain, null, u + 0.35, u + 0.45, -1.5, -1.4, -sk, 2.6, C("#2a2c30"), null, 4, 4);
+      F.box(B.plain, null, u1 - 0.45, u1 - 0.35, -1.5, -1.4, -sk, 2.6, C("#2a2c30"), null, 4, 4);
+      solid.push([u + 0.35, u + 0.45, -1.5, -1.4, 2.6], [u1 - 0.45, u1 - 0.35, -1.5, -1.4, 2.6]);
     }
     F.sign3D(B.signs, B.plain, kit, sign(kit, name), u + 0.45, u1 - 0.45, -0.18, 3.65, 4.35, C("#ffffff"));
     if (u1 - u > 3) doors.push({ u: (u + u1) / 2, v: 0, kind: SHOP_KIND[name] || "store", name: title(name), u0: u, u1, depth: D, face: "shop", ws: 0 });
   }
   parapet(kit, F, 0, W, 0, D, H, wall);
   if (fl >= 3 && W > 10 && R() < 0.45) fireEscape(kit, F, W - 3.6, 0, fl);
-  if (R() < 0.28) F.vblade(B.blades, B.plain, kit, R() < 0.5 ? "BAR" : "LOAN", 0.7, 0, 4.0, 6.8, 0.95, C("#ffffff"));
+  // blade sits at the corner, clear of the first shop's sign box (which starts at u = 0.37)
+  if (R() < 0.28) F.vblade(B.blades, B.plain, kit, R() < 0.5 ? "BAR" : "LOAN", 0.2, 0, 4.0, 6.8, 0.95, C("#ffffff"));
   clutter(kit, F, R, 0, W, 1, D, H);
-  return { h: H + 0.8, doors };
+  return { h: H + 0.8, solid, doors };
 }
 
 export function apartment(kit, F, W, D, R, o = {}) {
@@ -181,11 +192,13 @@ export function apartment(kit, F, W, D, R, o = {}) {
   F.wall(upperB, 0, 0, W, 0, 3.5, H, wall);
   F.wall(upperB, W, 0, W, D, 0, H, wall); F.wall(upperB, W, D, 0, D, 0, H, wall); F.wall(upperB, 0, D, 0, 0, 0, H, wall);
   F.top(B.roof, 0, W, 0, D, H, C("#6e6a64"));
+  const escape = fl >= 3 && W > 12 && R() < 0.55;
   for (let f = 1; f < fl; f++) for (let u = 2; u + 3 < W; u += 8) {
+    if (escape && u + 3.2 > W - 3.4) continue;   // never overlap the fire escape bay
     F.slab(B.plain, B.plain, u, u + 3.2, -1.2, 0, f * 3.5, f * 3.5 + 0.18, C("#b5afa4"));
     F.slab(B.plain, B.plain, u, u + 3.2, -1.2, -1.1, f * 3.5 + 0.18, f * 3.5 + 1.05, rail);
   }
-  if (fl >= 3 && W > 12 && R() < 0.55) fireEscape(kit, F, W - 3.2, 0, fl);
+  if (escape) fireEscape(kit, F, W - 3.2, 0, fl);
   const doors = [];
   if (shop) for (let u = 0.5; u < W - 3; u += 9) {
     const name = pick(R, SIGNS.shop);
@@ -230,23 +243,27 @@ export function gasStation(kit, F, W, D, R, o = {}) {
   // canopy fascia + bright underside lamps
   F.slab(B.plain, B.plain, 2.5, W - 2.5, c0, c1, 4.6, 5.35, C("#9A2B20"));
   F.slab(B.plain, B.plain, 2.7, W - 2.7, c0 + 0.2, c1 - 0.2, 4.5, 4.6, C("#D6D2C8"));
+  const sk = o.skirt || 0, solid = [[2, W - 2, D - sh, D - 1, 3.9]], avoid = [];
   for (const [u, v] of [[4.8, c0 + 2], [W - 4.8, c0 + 2], [4.8, c1 - 2], [W - 4.8, c1 - 2]]) {
-    F.box(B.plain, null, u - 0.28, u + 0.28, v - 0.28, v + 0.28, 0, 4.6, C("#c4c0b8"), null, 8, 8);
+    F.box(B.plain, null, u - 0.28, u + 0.28, v - 0.28, v + 0.28, -sk, 4.6, C("#c4c0b8"), null, 8, 8);
+    solid.push([u - 0.28, u + 0.28, v - 0.28, v + 0.28, 4.6]); avoid.push([u - 0.4, u + 0.4, v - 0.4, v + 0.4]);
   }
-  const solid = [[2, W - 2, D - sh, D - 1, 3.9]];
   // detailed concrete pump islands & fuel dispensers
   for (let u = 7; u < W - 6; u += 6.5) {
     const vm = (c0 + c1) / 2;
+    F.skirt(B.concrete, u - 0.7, u + 1.5, vm - 1.2, vm + 1.2, sk);
     F.slab(B.concrete, B.concrete, u - 0.7, u + 1.5, vm - 1.2, vm + 1.2, 0, 0.2, C("#9c968c"));
+    avoid.push([u - 0.8, u + 1.6, vm - 1.3, vm + 1.3]);
     F.box(B.plain, B.plain, u, u + 0.8, vm - 0.42, vm + 0.42, 0.2, 1.75, C("#d0ccc4"), C("#9A2B20"), 8, 8);
     F.box(B.lamp, null, u + 0.12, u + 0.68, vm - 0.44, vm - 0.42, 1.15, 1.5, C("#a8e8d0"), null, 4, 4);
     solid.push([u - 0.5, u + 1.3, vm - 0.8, vm + 0.8, 1.75]);
   }
   // price totem pole
-  F.box(B.plain, B.plain, 0.6, 1.0, 0.6, 1.0, 0, 6.4, C("#2a2d32"), C("#2a2d32"), 8, 8);
+  F.box(B.plain, B.plain, 0.6, 1.0, 0.6, 1.0, -sk, 6.4, C("#2a2d32"), C("#2a2d32"), 8, 8);
+  solid.push([0.6, 1.0, 0.6, 1.0, 6.4]); avoid.push([0.2, 3.5, 0.3, 1.2]);
   F.sign3D(B.signs, B.plain, kit, sign(kit, "GAS OPEN 24"), 0.2, 3.4, 0.5, 4.5, 6.2, C("#ffffff"));
   return {
-    h: 5.4, lot: { u0: 1, u1: W - 1, v0: 1, v1: D - sh - 0.5 }, solid,
+    h: 5.4, lot: { u0: 1, u1: W - 1, v0: 1, v1: D - sh - 0.5, avoid }, solid,
     doors: [{ u: W / 2, v: D - sh, kind: "store", name: "Gas Open 24", u0: 2, u1: W - 2, depth: sh - 1, face: "shop", ws: 2 }]
   };
 }
@@ -313,10 +330,13 @@ export function warehouse(kit, F, W, D, R, o = {}) {
   F.box(B.metal, null, 0, W, 0, D, 0, H, wall, null, 8, 8);
   if (R() < 0.5) F.gable(B.metal, 0, W, 0, D, H, 2.5, C("#7c8286"), true, B.metal, wall);
   else for (let u = 0; u < W - 0.1; u += 8) F.gable(B.metal, u, Math.min(W, u + 8), 0, D, H, 2.2, C("#7c8286"), false);
-  for (let u = 3; u < W - 4; u += 9) F.wall(B.door, u, -0.05, u + 4.5, -0.05, 0, 4.6, C("#ffffff"), 4.5, 4.6);
+  const annex = R() < 0.6, doorEnd = annex ? W - 7.3 : W - 0.5, sk = o.skirt || 0;
+  for (let u = 3; u + 4.5 <= doorEnd; u += 9) F.wall(B.door, u, -0.05, u + 4.5, -0.05, 0, 4.6, C("#ffffff"), 4.5, 4.6);
+  F.skirt(B.concrete, 0, W, -2.2, 0, sk);
   F.slab(B.concrete, B.concrete, 0, W, -2.2, 0, 0, 1.1, C("#948e82"));
   const solid = [[0, W, 0, D, H], [0, W, -2.2, 0, 1.1]];
-  if (R() < 0.6) {
+  if (annex) {
+    F.skirt(B.concrete, W - 7, W, -4.5, -2.2, sk);
     F.box(B.stucco, B.roof, W - 7, W, -4.5, 0, 0, 3.5, C(pick(R, PALETTES.stucco)), C("#6e6a64"), 16, 14, "flr");
     solid.push([W - 7, W, -4.5, 0, 3.5]);
   }
@@ -330,7 +350,7 @@ export function longshoreHall(kit, F, W, D, R, o = {}) {
   F.box(B.brick, B.roof, 0, W, 0, D, 0, H, C("#A86854"), C("#6e6a64"));
   F.sign3D(B.signs, B.plain, kit, sign(kit, "LONGSHORE HALL"), W / 2 - 7, W / 2 + 7, -0.2, H - 3.2, H - 0.8, C("#ffffff"));
   F.slab(B.plain, B.plain, W / 2 - 3, W / 2 + 3, -2.5, 0, 3.2, 3.5, C("#D8D0C2"));
-  F.box(B.plain, null, 1, 1.15, -1, -0.85, 0, 12, C("#cccccc"), null, 8, 8);
+  F.box(B.plain, null, 1, 1.15, -1, -0.85, -(o.skirt || 0), 12, C("#cccccc"), null, 8, 8);
   parapet(kit, F, 0, W, 0, D, H, C("#98604E"));
   return { h: H + 0.8, doors: [{ u: W / 2, v: 0, kind: "hall", name: "Longshore Hall", u0: 0, u1: W, depth: D, face: "stucco", ws: 0 }] };
 }
@@ -385,20 +405,22 @@ export function house(kit, F, W, D, R, o = {}) {
     solid.push([gu, gu + 4, v0 + 0.5, v0 + 6.5, 2.8]);
   }
   // covered front porch with REAL support posts and wooden deck slab
-  const pu0 = u0 + bw * 0.25, pu1 = u0 + bw * 0.75;
+  const pu0 = u0 + bw * 0.25, pu1 = u0 + bw * 0.75, sk = o.skirt || 0;
+  F.skirt(B.concrete, pu0, pu1, v0 - 1.9, v0, sk);
   F.slab(B.wood, B.wood, pu0, pu1, v0 - 1.9, v0, 0, 0.16, C("#8a6e52"));
   F.slab(B.plain, B.plain, pu0, pu1, v0 - 1.9, v0, 2.6, 2.8, C("#D8D0C2"));
-  for (const pu of [pu0 + 0.12, pu1 - 0.26]) F.box(B.plain, null, pu, pu + 0.14, v0 - 1.82, v0 - 1.68, 0.16, 2.6, C("#D8D0C2"), null, 4, 4);
+  for (const pu of [pu0 + 0.12, pu1 - 0.26]) { F.box(B.plain, null, pu, pu + 0.14, v0 - 1.82, v0 - 1.68, 0.16, 2.6, C("#D8D0C2"), null, 4, 4); solid.push([pu, pu + 0.14, v0 - 1.82, v0 - 1.68, 2.6]); }
 
   // low front yard picket/stucco fence with wide open driveway & walkway gaps
   if (R() < 0.72) {
     for (const [a, b] of [[0, pu0 - 0.6], [pu1 + 0.6, W]]) {
-      if (b - a > 1.2) F.slab(B.plain, B.plain, a, b, -0.5, -0.38, 0, 0.95, C("#CEC6B8"));
+      if (b - a > 1.2) { F.skirt(B.concrete, a, b, -0.5, -0.38, sk); F.slab(B.plain, B.plain, a, b, -0.5, -0.38, 0, 0.95, C("#CEC6B8")); solid.push([a, b, -0.5, -0.38, 0.95]); }
     }
   }
   // rimmed backyard swimming pool (walkable backyard!)
   const pool = D - v0 - bd > 8 && R() < 0.5 ? { u0: u0 + 1, u1: u0 + Math.min(bw, 8), v0: v0 + bd + 2.5, v1: v0 + bd + 6.2 } : null;
   if (pool) {
+    F.skirt(B.concrete, pool.u0 - 0.45, pool.u1 + 0.45, pool.v0 - 0.45, pool.v1 + 0.45, sk);
     F.slab(B.concrete, B.concrete, pool.u0 - 0.45, pool.u1 + 0.45, pool.v0 - 0.45, pool.v1 + 0.45, 0, 0.14, C("#C4BCB0"));
     F.top(B.water, pool.u0, pool.u1, pool.v0, pool.v1, 0.15, C("#ffffff"), 4);
   }
@@ -426,7 +448,7 @@ export function hospital(kit, F, W, D, R, o = {}) {
   const du = W / 2;
   F.slab(B.plain, B.plain, du - 6.5, du + 6.5, -4.8, 0, 3.7, 4.3, C("#E2E6E8"));
   F.slab(B.plain, B.plain, du - 6.5, du + 6.5, -4.9, -4.65, 3.75, 4.25, red);
-  for (const pu of [du - 6.0, du + 5.7]) F.box(B.concrete, null, pu, pu + 0.35, -4.5, -4.15, 0, 3.7, main, null, 4, 4);
+  for (const pu of [du - 6.0, du + 5.7]) F.box(B.concrete, null, pu, pu + 0.35, -4.5, -4.15, -(o.skirt || 0), 3.7, main, null, 4, 4);
   // illuminated red medical cross on facade + ER marquee
   F.box(B.lamp, B.lamp, du - 0.55, du + 0.55, -0.25, 0.05, 8.2, 12.6, red, red, 4, 4);
   F.box(B.lamp, B.lamp, du - 2.2, du + 2.2, -0.25, 0.05, 9.85, 10.95, red, red, 4, 4);
@@ -447,6 +469,7 @@ export function precinct(kit, F, W, D, R, o = {}) {
   F.wall(B.shop, 3, -0.02, W - 3, -0.02, 0, 3.6, stone, 16, 3.6);
   // civic portico platform, broad front step, flanking cheek curbs & columns
   const du = W / 2;
+  F.skirt(B.concrete, du - 5.5, du + 5.5, -3.35, 0, o.skirt || 0);
   F.slab(B.concrete, B.concrete, du - 5.5, du + 5.5, -2.8, 0, 0, 0.32, C("#9c968c"));
   F.slab(B.concrete, B.concrete, du - 3.6, du + 3.6, -3.35, -2.8, 0, 0.16, C("#a8a298"));
   // low stone cheek walls flanking the front steps
@@ -493,7 +516,7 @@ export function club(kit, F, W, D, R, o = {}) {
   F.vblade(B.blades, B.plain, kit, "VELVET", Math.max(1.5, du - 4.8), 0, 3.4, H + 2.6, 1.45, C("#ffffff"));
   // velvet rope stanchions flanking the entrance
   const stans = [du - 1.8, du + 1.6];
-  for (const su of stans) F.box(B.plain, null, su, su + 0.14, -2.1, -1.96, 0, 1.05, C("#c4a038"), null, 4, 4);
+  for (const su of stans) F.box(B.plain, null, su, su + 0.14, -2.1, -1.96, -(o.skirt || 0), 1.05, C("#c4a038"), null, 4, 4);
   const solid = [
     [0, W, 0, D, H + 2.6],
     ...stans.map((su) => [su, su + 0.14, -2.1, -1.96, 1.1])
@@ -511,7 +534,7 @@ export function gunshop(kit, F, W, D, R, o = {}) {
   const du = W / 2;
   F.slab(B.plain, B.plain, 0.5, W - 0.5, -1.6, 0, 3.5, 3.85, C("#2a2c30"));
   F.sign3D(B.signs, B.plain, kit, sign(kit, "KEYS GUN & TACKLE"), du - 4.4, du + 4.4, -1.65, 3.9, 5.1, C("#ffffff"));
-  F.vblade(B.blades, B.plain, kit, "GUNS", 1.2, 0, 3.6, H + 2.4, 1.2, C("#ffffff"));
+  F.vblade(B.blades, B.plain, kit, "GUNS", 1.2, 0, 4.0, H + 2.4, 1.2, C("#ffffff"));
   parapet(kit, F, 0, W, 0, D, H, C("#4a4640"));
   return { h: H + 2.4, doors: [{ u: du, v: 0, kind: "gunshop", name: "Keys Gun & Tackle", u0: 0, u1: W, depth: D, face: "shop", ws: 1 }] };
 }
