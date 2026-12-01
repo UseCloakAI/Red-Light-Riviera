@@ -32,7 +32,7 @@
     g.gain.exponentialRampToValueAtTime(peak, t + a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
   }
-  var slowRate = 1, beatT = 0, voices = [], paUntil = 0;
+  var slowRate = 1, beatT = 0, voices = [], activeSpeech = null, activeScreams = [], paUntil = 0;
   function noise(kind, t, dur, loop) {
     var s = ctx.createBufferSource(); s.buffer = NZ[kind]; s.loop = !!loop; if (slowRate !== 1 && !loop) s.playbackRate.value = slowRate;
     if (loop) s.start(t, rnd() * 4); else s.start(t, rnd() * 2, dur);
@@ -123,9 +123,9 @@
     // while anyone speaks or screams, the beds under them (sea, wind, engines, hiss) duck out of the way
     B.under = G(1); B.btrim = G(1); chain(B.under, B.btrim, out); B.amb.connect(B.under);
     B.loop = G(1); B.loop.connect(B.under);       // engines, hydrant hiss
-    B.vox = G(1.15);
-    var vh = F("highpass", 120, 0.7), vp = F("peaking", 2600, 0.9), vc = ctx.createDynamicsCompressor(); vp.gain.value = 5;
-    vc.threshold.value = -22; vc.knee.value = 8; vc.ratio.value = 3.5; vc.attack.value = 0.004; vc.release.value = 0.18;
+    B.vox = G(1.0);
+    var vh = F("highpass", 130, 0.7), vp = F("peaking", 2500, 0.9), vc = ctx.createDynamicsCompressor(); vp.gain.value = 3;
+    vc.threshold.value = -18; vc.knee.value = 10; vc.ratio.value = 2.8; vc.attack.value = 0.006; vc.release.value = 0.2;
     chain(B.vox, vh, vp, vc, out);
 
     // music: everything feeds a tone filter so the pause menu can muffle it
@@ -623,28 +623,105 @@
        between silences, which clicked like a far-off gunshot through the street reverb: take
        the offset out with a DC blocker and fade the ends. Then the voice bus, duller and
        quieter with distance, with the street under it ducked. */
+    /* true when an intelligible speech line (or PA) is already occupying the dialogue channel,
+       unless a noticeably closer speaker can replace an ambient line */
+    speechBusy: function (dist) {
+      if (!ctx) return false;
+      var t = now();
+      if (t < paUntil) return true;
+      if (!activeSpeech || t >= activeSpeech.endAt) return false;
+      if (activeSpeech.prio >= 2) return true;
+      return !((dist || 0) + 6 < activeSpeech.dist);
+    },
     pcm: function (data, rate, gain, dist, pan, opt) {
-      if (!ctx || !data || !data.length) return; var t = now() + 0.02, d = dist || 0, att = 1 / (1 + d / 14); if (att < 0.05) return;
+      if (!ctx || !data || !data.length) return;
+      var t = now() + 0.02, d = Math.max(0, dist || 0);
+      var isPa = !!(opt && opt.pa), isScream = !!(opt && opt.scream), isPrio = isPa || !!(opt && opt.priority);
+      // Natural inverse-power distance attenuation: crisp up close, drops cleanly across the street, quiet murmur far away
+      var att = isPa ? 1 : (isScream ? Math.pow(1 / (1 + d / 12), 1.35) : Math.pow(1 / (1 + d / 7.5), 1.45));
+      if (!isPa && (att < 0.04 || (isScream ? d > 75 : d > 42))) return;
+
       var n = data.length, x = new Float32Array(n), px = data[0], py = 0, fade = Math.min(n >> 2, Math.round(rate * 0.012));
       for (var i = 0; i < n; i++) { py = data[i] - px + 0.995 * py; px = data[i]; x[i] = py; }
       for (var j = 0; j < fade; j++) { var w = j / fade; x[j] *= w; x[n - 1 - j] *= w; }
       var buf = ctx.createBuffer(1, n, rate), src = ctx.createBufferSource(); buf.copyToChannel(x, 0); src.buffer = buf; src.playbackRate.value = slowRate;
-      // a police broadcast: everyone else stops talking, nobody else speaks until it's done; through a loudhailer, off the buildings
-      if (opt && opt.pa) {
-        for (var k = 0; k < voices.length; k++) { try { voices[k].g.gain.setTargetAtTime(0, t - 0.02, 0.03); voices[k].src.stop(t + 0.2); } catch (e) {} } voices = [];
-        var len = n / rate; paUntil = t + len + 0.4;
-        var pg = G(1.6 * (gain || 0.9)), hp = F("highpass", 450, 0.8), bp2 = F("lowpass", 3400, 0.9), pk2 = F("peaking", 1800, 1.2), shp = ctx.createWaveShaper(); pk2.gain.value = 8; shp.curve = SAT2;
-        chain(src, hp, pk2, bp2, shp, pg, B.vox); send(pg, street(), 0.9); var ec = ctx.createDelay(1.2); ec.delayTime.value = 0.42; var eg = G(0.32); chain(pg, ec, eg, B.vox); send(eg, street(), 0.6);
-        duck(len + 0.3, 0.3); src.start(t); return;
+      var dur = n / (rate * Math.max(0.35, slowRate));
+
+      var fadeOutRec = function (rec, sec) {
+        if (!rec) return;
+        try {
+          rec.g.gain.cancelScheduledValues(t);
+          rec.g.gain.setTargetAtTime(0, t, sec || 0.03);
+          rec.src.stop(t + (sec ? sec * 4 : 0.14));
+        } catch (e) {}
+      };
+
+      // Police PA broadcast: cuts all other speech cleanly, capped safely so paUntil can never lock out TTS
+      if (isPa) {
+        for (var k = 0; k < voices.length; k++) fadeOutRec(voices[k], 0.03);
+        voices = []; activeSpeech = null; activeScreams = [];
+        var paLen = Math.min(10, dur);
+        paUntil = t + paLen + 0.3;
+        var pg = G(1.35 * (gain || 0.9)), hp = F("highpass", 450, 0.8), bp2 = F("lowpass", 3400, 0.9), pk2 = F("peaking", 1800, 1.2), shp = ctx.createWaveShaper(); pk2.gain.value = 6; shp.curve = SAT2;
+        chain(src, hp, pk2, bp2, shp, pg, B.vox); send(pg, street(), 0.75); var ec = ctx.createDelay(1.2); ec.delayTime.value = 0.42; var eg = G(0.28); chain(pg, ec, eg, B.vox); send(eg, street(), 0.45);
+        duck(paLen + 0.25, 0.35); src.start(t); return;
       }
       if (t < paUntil) return;
-      var g = G((gain || 0.5) * att), lp = F("lowpass", 7000 / (1 + d / 25), 0.4), p = P(pan || 0);
-      var rec = { src: src, g: g }; voices.push(rec); src.onended = function () { var i = voices.indexOf(rec); if (i >= 0) voices.splice(i, 1); };
-      if (opt && opt.scream) {   // a scream: driven into distortion, a fast shake on it, the throat's rasp brought up
-        var pre = G(3.2), sh = ctx.createWaveShaper(), trem = G(1), tl = O("sine", 8 + rnd() * 5, t), tg = G(0.38), pk = F("peaking", 2900, 1.1);
-        sh.curve = SAT2; pk.gain.value = 7; chain(tl, tg, trem.gain); tl.start(t); tl.stop(t + n / rate + 0.2);
-        chain(src, pre, sh, trem, pk, g, lp, p, B.vox); send(p, street(), 0.2 + Math.min(0.35, d / 50)); duck(n / rate + 0.3, 0.35);
-      } else { chain(src, g, lp, p, B.vox); send(p, street(), 0.08 + Math.min(0.3, d / 60)); duck(n / rate + 0.1, 0.55); }
+
+      // Clean up expired scream slots
+      activeScreams = activeScreams.filter(function (r) { return t < r.endAt; });
+
+      if (isScream) {
+        // Cap at 2 simultaneous screams; replace the farthest only if the new scream is noticeably closer
+        if (activeScreams.length >= 2) {
+          var farIdx = 0;
+          for (var si = 1; si < activeScreams.length; si++) if (activeScreams[si].dist > activeScreams[farIdx].dist) farIdx = si;
+          if (d + 5 < activeScreams[farIdx].dist) {
+            fadeOutRec(activeScreams[farIdx], 0.04);
+            activeScreams.splice(farIdx, 1);
+          } else {
+            return;
+          }
+        }
+      } else {
+        // Strict 1-at-a-time intelligible speech channel: never overlap two voices talking over each other
+        var prio = isPrio ? 2 : 1;
+        if (activeSpeech && t < activeSpeech.endAt) {
+          var canReplace = prio > activeSpeech.prio || (prio === activeSpeech.prio && d + 6 < activeSpeech.dist);
+          if (canReplace) {
+            fadeOutRec(activeSpeech, 0.04);
+            var oldI = voices.indexOf(activeSpeech); if (oldI >= 0) voices.splice(oldI, 1);
+            activeSpeech = null;
+          } else {
+            return;
+          }
+        }
+      }
+
+      var speechDuck = (isScream && activeSpeech && t < activeSpeech.endAt) ? 0.65 : 1.0;
+      var g = G((gain || 0.5) * att * speechDuck);
+      var lp = F("lowpass", Math.max(1100, 7200 / (1 + d / 16)), 0.45);
+      var p = P(Math.max(-0.85, Math.min(0.85, pan || 0)));
+      var rec = { src: src, g: g, endAt: t + dur + (isScream ? 0.05 : 0.18), dist: d, prio: isPrio ? 2 : 1 };
+      voices.push(rec);
+      if (isScream) activeScreams.push(rec); else activeSpeech = rec;
+      src.onended = function () {
+        var i = voices.indexOf(rec); if (i >= 0) voices.splice(i, 1);
+        var j = activeScreams.indexOf(rec); if (j >= 0) activeScreams.splice(j, 1);
+        if (activeSpeech === rec) activeSpeech = null;
+      };
+
+      // Proportional ambient ducking: close voices gently dip the street; distant murmurs don't pump the mix
+      var duckAmt = 1 - Math.min(0.45, att * (isScream ? 0.55 : 0.42));
+      if (isScream) {   // a scream: raw and visceral, driven without harsh brickwall clipping
+        var pre = G(2.0), sh = ctx.createWaveShaper(), trem = G(1), tl = O("sine", 8 + rnd() * 5, t), tg = G(0.32), pk = F("peaking", 2800, 1.0);
+        sh.curve = SAT2; pk.gain.value = 5; chain(tl, tg, trem.gain); tl.start(t); tl.stop(t + dur + 0.2);
+        chain(src, pre, sh, trem, pk, g, lp, p, B.vox); send(p, street(), 0.16 + Math.min(0.32, d / 45));
+        if (att > 0.18) duck(dur + 0.2, duckAmt);
+      } else {
+        chain(src, g, lp, p, B.vox); send(p, street(), 0.06 + Math.min(0.28, d / 50));
+        if (att > 0.22) duck(dur + 0.1, duckAmt);
+      }
       src.start(t);
     },
     /* police: a siren (a wail that rises and falls, switching to a fast yelp now and then), heard
