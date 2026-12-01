@@ -1,23 +1,97 @@
-/* Dusk over Marlowe Keys: sky dome, sea, sun light and fog, all sharing one
-   palette so distant buildings melt into the same horizon the sky paints.
-   Shaders run through three's tone mapping and colour-space chunks so they
-   match the lit geometry. */
+/* Dynamic 24-hour Time-of-Day + 5-State Coastal Weather Engine for Marlowe Keys:
+   sky dome, animated ocean with carved marina water, beach swash, 3D GPU rain
+   streaks, lightning flashes, orbiting sun/moon, and fog — all sharing one live
+   interpolated palette so sunny Florida days, blood-dusk sunsets, foggy horror
+   nights, and coastal storms all feel cohesive and grid-free. */
 import * as THREE from "three";
-import { EDGE, SEA, BEACH_GLSL, islandOutline } from "./world.js?v=dev";
+import { EDGE, SEA, BEACH_GLSL, islandOutline, promenade } from "./world.js?v=dev";
 import { snapGLSL } from "./ps1.js?v=dev";
 
-const lin = (hex) => new THREE.Color(hex);   // three converts sRGB hex to linear
+const lin = (hex) => new THREE.Color(hex);
 export const PALETTE = {
   top: lin(0x0C0E22), high: lin(0x2A1650), mid: lin(0x7A2A6A), low: lin(0xE0505E), hor: lin(0xFF8A55),
   sun: lin(0xFFB36B), haze: lin(0xC2607A), deep: lin(0x0A1726)
 };
-// the sun sits low over the sea to the south-west, so Tideline faces the sunset
 export const SUN_DIR = new THREE.Vector3(-0.55, 0.075, 0.83).normalize();
-// the key light comes from the same bearing but higher, so streets read instead of drowning in shadow
-const LIGHT_DIR = new THREE.Vector3(-0.55, 0.4, 0.83).normalize();
+
+// 24-hour keyframes (minute of day 0..1440) — smoothly interpolated around the clock
+const TOD_KEYS = [
+  { // 00:00 — Deep Foggy Coastal Night
+    m: 0,
+    top: lin(0x03060C), high: lin(0x07101A), mid: lin(0x0E1E2B), low: lin(0x162A36), hor: lin(0x1E333E),
+    sun: lin(0x88AACC), haze: lin(0x14242E), deep: lin(0x030910),
+    hemiTop: lin(0x2B4458), hemiBot: lin(0x121820), hemiI: 0.72, sunI: 0.75, fogD: 0.0056, night: 1.0,
+    vig: 0.34, tint: lin(0x8CA6BA)
+  },
+  { // 05:30 — Pre-dawn Salt Mist
+    m: 330,
+    top: lin(0x091020), high: lin(0x1B2542), mid: lin(0x3B3E5E), low: lin(0x7A576A), hor: lin(0xB87E78),
+    sun: lin(0xE8A88A), haze: lin(0x524B60), deep: lin(0x071320),
+    hemiTop: lin(0x647096), hemiBot: lin(0x2A2628), hemiI: 0.85, sunI: 1.05, fogD: 0.0046, night: 0.65,
+    vig: 0.28, tint: lin(0xB6B0C2)
+  },
+  { // 07:30 — Coastal Dawn
+    m: 450,
+    top: lin(0x1F4C7A), high: lin(0x4679A2), mid: lin(0x8AA6B8), low: lin(0xDFB498), hor: lin(0xF5CFA8),
+    sun: lin(0xFFE0B0), haze: lin(0xC9B9AA), deep: lin(0x0E2B3D),
+    hemiTop: lin(0xA6C6DF), hemiBot: lin(0x564A3E), hemiI: 1.12, sunI: 2.15, fogD: 0.0026, night: 0.12,
+    vig: 0.14, tint: lin(0xFAF2E6)
+  },
+  { // 10:30 — Bleached Sunny Coastal Morning
+    m: 630,
+    top: lin(0x1D5D96), high: lin(0x478AC2), mid: lin(0x85BBD9), low: lin(0xC2DCE8), hor: lin(0xDFECEE),
+    sun: lin(0xFFF3D4), haze: lin(0xB9D2DE), deep: lin(0x0C3A4E),
+    hemiTop: lin(0xBBDDF4), hemiBot: lin(0x6E6454), hemiI: 1.28, sunI: 2.85, fogD: 0.0017, night: 0.0,
+    vig: 0.10, tint: lin(0xFFFDF7)
+  },
+  { // 14:30 — Bright Sunny Afternoon (Florida humidity on horizon)
+    m: 870,
+    top: lin(0x21639E), high: lin(0x4D90C4), mid: lin(0x8EC0DB), low: lin(0xCBE0E6), hor: lin(0xE8EAE2),
+    sun: lin(0xFFF0C8), haze: lin(0xC4D5DB), deep: lin(0x0D3D50),
+    hemiTop: lin(0xC2E0F2), hemiBot: lin(0x746652), hemiI: 1.32, sunI: 2.95, fogD: 0.0018, night: 0.0,
+    vig: 0.10, tint: lin(0xFFF9EE)
+  },
+  { // 17:30 — Late Afternoon Golden Haze
+    m: 1050,
+    top: lin(0x1E4270), high: lin(0x4B6A94), mid: lin(0x988894), low: lin(0xE09C76), hor: lin(0xF6BE84),
+    sun: lin(0xFFD08C), haze: lin(0xC79884), deep: lin(0x0D2838),
+    hemiTop: lin(0xB4A8C4), hemiBot: lin(0x664A3A), hemiI: 1.18, sunI: 2.55, fogD: 0.0025, night: 0.08,
+    vig: 0.16, tint: lin(0xFCE8D4)
+  },
+  { // 19:12 — Blood-Dusk (Marlowe Keys signature opening mood)
+    m: 1152,
+    top: lin(0x0C0E22), high: lin(0x2A1648), mid: lin(0x74285A), low: lin(0xD44B56), hor: lin(0xF27E4E),
+    sun: lin(0xFFB068), haze: lin(0x9E5066), deep: lin(0x0A1726),
+    hemiTop: lin(0x8864AE), hemiBot: lin(0x4E332C), hemiI: 1.04, sunI: 2.15, fogD: 0.0036, night: 0.42,
+    vig: 0.24, tint: lin(0xEAD0D8)
+  },
+  { // 20:30 — Dusk fading into Horror Night
+    m: 1230,
+    top: lin(0x050812), high: lin(0x0E1526), mid: lin(0x1E263A), low: lin(0x363244), hor: lin(0x4A3A46),
+    sun: lin(0x9AAEC8), haze: lin(0x222C38), deep: lin(0x050C16),
+    hemiTop: lin(0x384B64), hemiBot: lin(0x1A1E24), hemiI: 0.78, sunI: 0.92, fogD: 0.0052, night: 0.88,
+    vig: 0.32, tint: lin(0x9AB0C4)
+  },
+  { // 24:00 — wraps cleanly to 00:00
+    m: 1440,
+    top: lin(0x03060C), high: lin(0x07101A), mid: lin(0x0E1E2B), low: lin(0x162A36), hor: lin(0x1E333E),
+    sun: lin(0x88AACC), haze: lin(0x14242E), deep: lin(0x030910),
+    hemiTop: lin(0x2B4458), hemiBot: lin(0x121820), hemiI: 0.72, sunI: 0.75, fogD: 0.0056, night: 1.0,
+    vig: 0.34, tint: lin(0x8CA6BA)
+  }
+];
+
+export const WEATHERS = ["sunny", "overcast", "fog", "rain", "storm"];
+const WEATHER_DEF = {
+  sunny:    { clouds: 0.22, darken: 0.0,  fogMul: 0.82, rain: 0.0,  wet: 0.0,  swell: 0.85, storm: 0.0, vigAdd: -0.02, overcastCol: lin(0x6C7E8C) },
+  overcast: { clouds: 0.78, darken: 0.32, fogMul: 1.35, rain: 0.0,  wet: 0.15, swell: 1.1,  storm: 0.0, vigAdd: 0.06,  overcastCol: lin(0x525E68) },
+  fog:      { clouds: 0.65, darken: 0.26, fogMul: 2.55, rain: 0.0,  wet: 0.3,  swell: 0.75, storm: 0.0, vigAdd: 0.14,  overcastCol: lin(0x5A6B6E) },
+  rain:     { clouds: 0.92, darken: 0.48, fogMul: 1.85, rain: 0.72, wet: 0.85, swell: 1.45, storm: 0.15, vigAdd: 0.10, overcastCol: lin(0x36424C) },
+  storm:    { clouds: 1.0,  darken: 0.64, fogMul: 2.25, rain: 1.0,  wet: 1.0,  swell: 2.15, storm: 1.0, vigAdd: 0.16,  overcastCol: lin(0x222B34) }
+};
 
 const SKY_FN = `
-uniform vec3 uTop,uHigh,uMid,uLow,uHor,uSun;uniform vec3 uSunDir;uniform float uTime;
+uniform vec3 uTop,uHigh,uMid,uLow,uHor,uSun;uniform vec3 uSunDir;uniform float uTime,uCloudCov,uFlash;
 float h21(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),u.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),u.x),u.y);}
 vec3 skyCol(vec3 d,bool clouds){
@@ -27,15 +101,19 @@ vec3 skyCol(vec3 d,bool clouds){
   c=mix(c,uHigh,smoothstep(.18,.5,h));
   c=mix(c,uTop,smoothstep(.45,1.,h));
   float s=max(dot(d,uSunDir),0.);
-  c+=uSun*(pow(s,6.)*.35+pow(s,40.)*.55+pow(s,400.)*1.2);
+  float sunVis=1.-uCloudCov*.78;
+  c+=uSun*(pow(s,6.)*.32+pow(s,40.)*.5+pow(s,380.)*1.1)*sunVis;
   if(clouds&&e>0.){
-    vec2 q=d.xz/(e+.12)*vec2(1.2,3.)+vec2(uTime*.004,0.);
+    vec2 q=d.xz/(e+.14)*vec2(1.2,2.8)+vec2(uTime*(.004+uCloudCov*.012),uTime*.002);
     float n=vn(q)*.55+vn(q*2.1+3.)*.3+vn(q*4.3+7.)*.15;
-    float m=smoothstep(.5,.78,n)*smoothstep(.02,.1,e)*(1.-smoothstep(.3,.55,e));
-    vec3 cc=mix(uMid*.45,uSun*1.1,pow(s,3.)*.9+.1);
-    c=mix(c,cc,m*.75);
+    float thr=mix(.62,.24,uCloudCov);
+    float m=smoothstep(thr,thr+.26,n)*smoothstep(.01,.09,e)*(1.-smoothstep(.35,.78,e)*(1.-uCloudCov*.65));
+    vec3 cc=mix(uMid*.42,uSun*1.05,pow(s,3.)*.85*sunVis+.12);
+    cc=mix(cc,uHor*.55,uCloudCov*.5);
+    c=mix(c,cc,m*mix(.55,.92,uCloudCov));
   }
-  c=mix(c,uSun*6.,smoothstep(.99955,.9998,s));
+  c=mix(c,uSun*5.5,smoothstep(.9995,.99982,s)*sunVis);
+  c+=vec3(.75,.85,1.)*uFlash*.85;
   return c;
 }`;
 
@@ -43,7 +121,6 @@ export function buildSky(scene, renderer) {
   scene.fog = new THREE.FogExp2(PALETTE.haze.clone(), 0.0036);
   scene.background = PALETTE.hor.clone();
 
-  // the renderer keeps a logarithmic depth buffer; the hand-written shaders write it too
   const LOGV = `
 #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
 varying float vFragDepth;
@@ -61,11 +138,23 @@ vFragDepth=1.+gl_Position.w;
 gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
 #endif
 `;
-  const uniforms = {
-    uTop: { value: PALETTE.top }, uHigh: { value: PALETTE.high }, uMid: { value: PALETTE.mid }, uLow: { value: PALETTE.low },
-    uHor: { value: PALETTE.haze }, uSun: { value: PALETTE.sun }, uSunDir: { value: SUN_DIR }, uTime: { value: 0 }
+
+  const cur = {
+    top: PALETTE.top.clone(), high: PALETTE.high.clone(), mid: PALETTE.mid.clone(),
+    low: PALETTE.low.clone(), hor: PALETTE.haze.clone(), sun: PALETTE.sun.clone(),
+    haze: PALETTE.haze.clone(), deep: PALETTE.deep.clone(),
+    hemiTop: lin(0x8864AE), hemiBot: lin(0x4E332C), tint: lin(0xEAD0D8)
   };
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(1800, 32, 16), new THREE.ShaderMaterial({
+  const sunDir = SUN_DIR.clone();
+  const lightDir = new THREE.Vector3(-0.55, 0.4, 0.83).normalize();
+
+  const uniforms = {
+    uTop: { value: cur.top }, uHigh: { value: cur.high }, uMid: { value: cur.mid }, uLow: { value: cur.low },
+    uHor: { value: cur.hor }, uSun: { value: cur.sun }, uSunDir: { value: sunDir }, uTime: { value: 0 },
+    uCloudCov: { value: 0.3 }, uFlash: { value: 0.0 }, uSwellMul: { value: 1.0 }
+  };
+
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(2200, 32, 16), new THREE.ShaderMaterial({
     uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: "varying vec3 vD;void main(){vD=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
     fragmentShader: SKY_FN + "varying vec3 vD;void main(){gl_FragColor=vec4(skyCol(normalize(vD),true),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}"
@@ -73,58 +162,68 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   sky.renderOrder = -1; sky.frustumCulled = false;
   scene.add(sky);
 
-  /* the sea, PS1 style: a camera-centred grid (dense near you, sparse to the horizon) with
-     swells rolling in toward the beach, flat-shaded facets, vertices snapped to a coarse
-     screen grid, colours cut to 15 bits with an ordered dither. It stays off the island,
-     goes clear turquoise over the sand and lets the swash take over at the waterline. */
-  const PS1 = `
-    float bayer(vec2 p){ivec2 q=ivec2(mod(p,4.));int i=q.x+q.y*4;
-      float m[16]=float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);return m[i]/16.-.47;}
-    vec3 cut15(vec3 c,vec2 fc){return floor(c*31.+bayer(fc)*.9+.5)/31.;}
+  // Clean PS1 sea helper — NO screen-space bayer/cut15 gridlines
+  const PS1_SEA = `
     ${snapGLSL()}
     uniform sampler2D uMask;uniform vec4 uMaskBox;
     bool land(vec2 p){vec2 q=(p-uMaskBox.xy)/uMaskBox.zw;return q.x>0.&&q.y>0.&&q.x<1.&&q.y<1.&&texture2D(uMask,vec2(q.x,1.-q.y)).r>.5;}
     float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}`;
-  const SWELL = `float swell(vec2 p,float t){
-      return .15*sin(dot(p,vec2(.018,-.105))+t*1.05)+.07*sin(dot(p,vec2(-.06,-.15))+t*1.6)+.045*sin(dot(p,vec2(.21,-.17))+t*2.5)+.025*sin(dot(p,vec2(-.33,-.26))+t*3.2);}`;
-  // the island as a mask, so the sea stays off the land whatever shape the coast is
-  const MB = new THREE.Vector4(EDGE.w - 40, EDGE.n - 40, EDGE.e - EDGE.w + 80, EDGE.s - EDGE.n + 80);
+  const SWELL = `uniform float uSwellMul;
+    float swell(vec2 p,float t){
+      return uSwellMul*(.15*sin(dot(p,vec2(.018,-.105))+t*1.05)+.07*sin(dot(p,vec2(-.06,-.15))+t*1.6)+.045*sin(dot(p,vec2(.21,-.17))+t*2.5)+.025*sin(dot(p,vec2(-.33,-.26))+t*3.2));}`;
+
+  // Dynamic island coastline mask — automatically follows expanded EDGE & carved Marina Basin
+  const MB = new THREE.Vector4(EDGE.w - 60, EDGE.n - 60, EDGE.e - EDGE.w + 120, EDGE.s - EDGE.n + 140);
   const mc = document.createElement("canvas"); mc.width = mc.height = 512;
-  { const g = mc.getContext("2d"), P = islandOutline(); g.fillStyle = "#000"; g.fillRect(0, 0, 512, 512); g.fillStyle = "#fff"; g.beginPath();
-    P.forEach((p, k) => { const x = (p.x - MB.x) / MB.z * 512, y = (p.z - MB.y) / MB.w * 512; k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.fill(); }
+  {
+    const g = mc.getContext("2d"), P = islandOutline();
+    g.fillStyle = "#000"; g.fillRect(0, 0, 512, 512);
+    g.fillStyle = "#fff"; g.beginPath();
+    P.forEach((p, k) => {
+      const x = (p.x - MB.x) / MB.z * 512, y = (p.z - MB.y) / MB.w * 512;
+      k ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    g.closePath(); g.fill();
+  }
   const maskT = new THREE.CanvasTexture(mc); maskT.flipY = true;
-  const wu = Object.assign({}, uniforms, { uDeep: { value: PALETTE.deep }, uFogC: { value: scene.fog.color }, uFogD: { value: scene.fog.density }, uMask: { value: maskT }, uMaskBox: { value: MB } });
-  const seaG = new THREE.PlaneGeometry(2, 2, 150, 150).rotateX(-Math.PI / 2), sp = seaG.attributes.position;
-  const spread = (u) => Math.sign(u) * Math.pow(Math.abs(u), 2.3) * 2600;   // ~0.6 m cells near you, wide ones far out
-  for (let k = 0; k < sp.count; k++) sp.setXYZ(k, spread(sp.getX(k)), 0, spread(sp.getZ(k)));
-  seaG.computeBoundingSphere();
-  const water = new THREE.Mesh(seaG, new THREE.ShaderMaterial({
+  const wu = Object.assign({}, uniforms, {
+    uDeep: { value: cur.deep }, uFogC: { value: scene.fog.color }, uFogD: { value: scene.fog.density },
+    uMask: { value: maskT }, uMaskBox: { value: MB }
+  });
+
+  const spread = (u) => Math.sign(u) * Math.pow(Math.abs(u), 2.3) * 2800;
+  const seaGeo = (n) => {
+    const g = new THREE.PlaneGeometry(2, 2, n, n).rotateX(-Math.PI / 2), q = g.attributes.position;
+    for (let k = 0; k < q.count; k++) q.setXYZ(k, spread(q.getX(k)), 0, spread(q.getZ(k)));
+    g.computeBoundingSphere(); return g;
+  };
+  const water = new THREE.Mesh(seaGeo(150), new THREE.ShaderMaterial({
     uniforms: wu, fog: false, transparent: true,
-    vertexShader: LOGV + BEACH_GLSL + PS1 + SWELL + `uniform float uTime;varying vec3 vW;
+    vertexShader: LOGV + BEACH_GLSL + PS1_SEA + SWELL + `uniform float uTime;varying vec3 vW;
     void main(){
       vec4 w=modelMatrix*vec4(position,1.);
       float depth=w.z>promenade(w.x)?(${SEA.toFixed(2)})-beachY(w.xz):8.;
-      float amp=clamp(depth/1.4,.12,1.)*(1.-smoothstep(500.,1600.,distance(w.xz,cameraPosition.xz)));
+      float amp=clamp(depth/1.4,.12,1.)*(1.-smoothstep(550.,1750.,distance(w.xz,cameraPosition.xz)));
       w.y=(${SEA.toFixed(2)})+swell(w.xz,uTime)*amp;
-      if(land(w.xz))w.y-=4.;      // under the island: out of sight
-      vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;${LOGW}}`,   // flat like the sand: unsnapped, so they never part
-    fragmentShader: LOGF + SKY_FN + BEACH_GLSL + PS1 + `uniform vec3 uDeep,uFogC;uniform float uFogD;varying vec3 vW;
+      if(land(w.xz))w.y-=4.;
+      vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;${LOGW}}`,
+    fragmentShader: LOGF + SKY_FN + BEACH_GLSL + PS1_SEA + `uniform vec3 uDeep,uFogC;uniform float uFogD;varying vec3 vW;
     void main(){${LOGD}
       if(land(vW.xz))discard;
-      vec3 N=normalize(cross(dFdx(vW),dFdy(vW)));if(N.y<0.)N=-N;                  // one normal per facet
+      vec3 N=normalize(cross(dFdx(vW),dFdy(vW)));if(N.y<0.)N=-N;
       vec3 V=normalize(cameraPosition-vW);float dist=length(cameraPosition-vW);
       vec3 R=reflect(-V,N);R.y=abs(R.y)+.01;
       float F=.04+.96*pow(1.-max(dot(N,V),0.),5.);
-      // the water's own colour by depth: sand showing through, then teal, then the deep; the sky reflects on top
       float depth=vW.z>promenade(vW.x)?vW.y-beachY(vW.xz):9.;
-      vec3 body=mix(mix(vec3(.42,.3,.2),vec3(.06,.24,.26),smoothstep(0.,.7,depth)),uDeep,smoothstep(.9,4.5,depth));
+      vec3 body=mix(mix(vec3(.38,.3,.22),vec3(.06,.28,.3),smoothstep(0.,.7,depth)),uDeep,smoothstep(.9,4.5,depth));
       vec3 col=mix(body,skyCol(normalize(R),false),F);
-      float s=max(dot(R,uSunDir),0.);col+=uSun*(step(.99,s)*step(hash(floor(vW.xz*1.5)+floor(uTime*5.)),.45)*2.2+pow(s,40.)*.35);   // the sun path breaks into glitter
-      // crests catch foam, in chunky blocks
-      vec2 q=floor(vW.xz*3.)/3.;float crest=smoothstep(.22,.3,vW.y-(${SEA.toFixed(2)}))*smoothstep(1.5,3.,depth);   // open water only
-      col=mix(col,vec3(.93,.9,.86),step(hash(q+floor(uTime*2.)),crest*.3));
-      float a=smoothstep(.03,.25,depth);   // gone before it ever meets the sand; the swash covers the shallows
-      float f=1.-exp(-uFogD*uFogD*dist*dist);col=mix(col,uFogC,f*.85);
+      float s=max(dot(R,uSunDir),0.);
+      float glint=(1.-uCloudCov*.75);
+      col+=uSun*(step(.99,s)*step(hash(floor(vW.xz*1.5)+floor(uTime*5.)),.45)*2.0+pow(s,40.)*.35)*glint;
+      vec2 q=floor(vW.xz*3.)/3.;float crest=smoothstep(.20,.30,vW.y-(${SEA.toFixed(2)}))*smoothstep(1.5,3.,depth);
+      col=mix(col,vec3(.90,.90,.88),step(hash(q+floor(uTime*2.)),crest*.34));
+      float a=smoothstep(.03,.25,depth);
+      float f=1.-exp(-uFogD*uFogD*dist*dist);col=mix(col,uFogC,f*.88);
       gl_FragColor=vec4(col,a);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -133,30 +232,30 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   water.receiveShadow = false; water.frustumCulled = false; water.renderOrder = 1;
   scene.add(water);
 
-  /* the swash: each wave runs up the sand with a foam edge, slides back, and leaves it
-     dark and wet for a moment. Sets of waves vary along the beach. Drawn in quarter-metre
-     blocks so it reads as pixels, like the rest of the sea. */
-  const swG = new THREE.PlaneGeometry(EDGE.e - EDGE.w + 60, 60, Math.ceil((EDGE.e - EDGE.w + 60) / 3), 80).rotateX(-Math.PI / 2);
-  swG.translate((EDGE.w + EDGE.e) / 2, 0, 258);
+  // Beach swash aligned dynamically to promenade(0)
+  const swZ = promenade(0) + 26;
+  const swW = EDGE.e - EDGE.w + 80;
+  const swG = new THREE.PlaneGeometry(swW, 68, Math.ceil(swW / 3), 80).rotateX(-Math.PI / 2);
+  swG.translate((EDGE.w + EDGE.e) / 2, 0, swZ);
   const swash = new THREE.Mesh(swG, new THREE.ShaderMaterial({
-    uniforms: Object.assign({}, wu), fog: false, transparent: true, depthWrite: false, 
-    vertexShader: LOGV + BEACH_GLSL + PS1 + `varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);w.y=beachY(w.xz)+.03;vW=w.xyz;gl_Position=snap(projectionMatrix*viewMatrix*w);${LOGW}}`,
-    fragmentShader: LOGF + BEACH_GLSL + PS1 + `uniform float uTime;uniform vec3 uFogC,uLow;uniform float uFogD;varying vec3 vW;
+    uniforms: Object.assign({}, wu), fog: false, transparent: true, depthWrite: false,
+    vertexShader: LOGV + BEACH_GLSL + PS1_SEA + `varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);w.y=beachY(w.xz)+.03;vW=w.xyz;gl_Position=snap(projectionMatrix*viewMatrix*w);${LOGW}}`,
+    fragmentShader: LOGF + BEACH_GLSL + PS1_SEA + `uniform float uTime;uniform vec3 uFogC,uLow;uniform float uFogD;varying vec3 vW;
     void main(){${LOGD}
       if(vW.z<promenade(vW.x)+4.)discard;
       vec2 q=floor(vW.xz*4.)/4.+.125;float h=beachY(q);
       float ph=uTime/7.+.35*sin(q.x*.013+.5)+.2*sin(q.x*.041+2.);float set=floor(ph),p=fract(ph);
-      float run=p<.3?1.-pow(1.-p/.3,2.):1.-smoothstep(0.,1.,(p-.3)/.7);              // rushes up, slides back
+      float run=p<.3?1.-pow(1.-p/.3,2.):1.-smoothstep(0.,1.,(p-.3)/.7);
       float amp=.11+.05*sin(q.x*.027+set*2.1)+.03*sin(set*5.3);
       float L=(${SEA.toFixed(2)})-.01+run*amp,d=L-h,peak=(${SEA.toFixed(2)})-.01+amp;
       vec3 col;float a;
       if(d>0.){
-        float edge=1.-smoothstep(0.,p<.3?.03:.012,d);                                   // the foam front
-        float bub=step(hash(q+set*7.),.3*smoothstep(.07,0.,d));                          // fizz behind it
+        float edge=1.-smoothstep(0.,p<.3?.03:.012,d);
+        float bub=step(hash(q+set*7.),.3*smoothstep(.07,0.,d));
         float foam=max(edge,bub);
         col=mix(mix(vec3(.16,.4,.42),uLow,.35),vec3(.95,.92,.86),foam);
         a=mix(.45,.95,foam)*(p<.3?1.:1.-.6*smoothstep(.6,1.,p));
-      }else if(h<peak&&p>.3){col=vec3(.28,.2,.14);a=.38*(1.-(p-.3)/.7);}                // wet sand left behind
+      }else if(h<peak&&p>.3){col=vec3(.28,.2,.14);a=.38*(1.-(p-.3)/.7);}
       else discard;
       float dist=length(cameraPosition-vW),f=1.-exp(-uFogD*uFogD*dist*dist);col=mix(col,uFogC,f*.85);
       if(a<.02)discard;
@@ -168,37 +267,265 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   swash.renderOrder = 2; swash.frustumCulled = false;
   scene.add(swash);
 
-  // image-based light from this same sky, baked once: only PBR materials (characters) use it,
-  // so they pick up the dusk fill instead of reading as silhouettes against the sun
+  // 3D GPU Rain-Streak Volume (camera-centered, 1 draw call, zero CPU per-drop cost)
+  const RAIN_N = 900;
+  const rPos = new Float32Array(RAIN_N * 2 * 3);
+  const rSeed = new Float32Array(RAIN_N * 2 * 3); // (rx, ry, rz) base offsets
+  const rEnd = new Float32Array(RAIN_N * 2);      // 0 = top, 1 = bottom of streak
+  for (let i = 0; i < RAIN_N; i++) {
+    const rx = (Math.random() - 0.5) * 44;
+    const ry = Math.random() * 22;
+    const rz = (Math.random() - 0.5) * 44;
+    for (let k = 0; k < 2; k++) {
+      const idx = (i * 2 + k) * 3;
+      rPos[idx] = rx; rPos[idx + 1] = ry; rPos[idx + 2] = rz;
+      rSeed[idx] = rx; rSeed[idx + 1] = ry; rSeed[idx + 2] = rz;
+      rEnd[i * 2 + k] = k;
+    }
+  }
+  const rainGeo = new THREE.BufferGeometry();
+  rainGeo.setAttribute("position", new THREE.BufferAttribute(rPos, 3));
+  rainGeo.setAttribute("aSeed", new THREE.BufferAttribute(rSeed, 3));
+  rainGeo.setAttribute("aEnd", new THREE.BufferAttribute(rEnd, 1));
+  const rainUniforms = {
+    uTime: { value: 0 },
+    uCenter: { value: new THREE.Vector3() },
+    uRain: { value: 0 },
+    uWind: { value: 0.45 },
+    uCol: { value: new THREE.Color(0x98AAB8) }
+  };
+  const rainLines = new THREE.LineSegments(rainGeo, new THREE.ShaderMaterial({
+    uniforms: rainUniforms, transparent: true, depthWrite: false, fog: false,
+    vertexShader: `
+      attribute vec3 aSeed; attribute float aEnd;
+      uniform float uTime, uRain, uWind; uniform vec3 uCenter;
+      varying float vAlpha;
+      void main(){
+        vec3 p = aSeed;
+        float fall = uTime * (17.0 + uRain * 7.0);
+        p.y = mod(p.y - fall, 22.0) - 2.0;
+        p.x = mod(p.x + uTime * uWind * 3.5 + 22.0, 44.0) - 22.0;
+        // streak vector (bottom vertex lags up & slightly back in wind)
+        vec3 off = vec3(-uWind * 0.22, 0.82 + uRain * 0.48, 0.06) * aEnd;
+        vec3 w = uCenter + p + off;
+        float dist = length(p.xz);
+        vAlpha = uRain * (1.0 - smoothstep(12.0, 22.0, dist)) * (0.28 + 0.35 * (1.0 - aEnd));
+        gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 uCol; varying float vAlpha;
+      void main(){
+        if (vAlpha < 0.01) discard;
+        gl_FragColor = vec4(uCol, vAlpha);
+      }`
+  }));
+  rainLines.frustumCulled = false; rainLines.renderOrder = 4; rainLines.visible = false;
+  scene.add(rainLines);
+
+  // Environment IBL baked once for PBR characters
   const envScene = new THREE.Scene();
   envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), sky.material));
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(envScene, 0.04, 0.1, 50).texture;
-  scene.environmentIntensity = 0.9;
+  scene.environmentIntensity = 0.85;
   pmrem.dispose();
 
-  // light: a low warm sun with shadows that follow the player, a violet sky fill
-  const hemi = new THREE.HemisphereLight(0x8E6CC0, 0x5A3A30, 1.15);
+  const hemi = new THREE.HemisphereLight(0x8864AE, 0x4E332C, 1.05);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xFFB27A, 2.4);
+  const sun = new THREE.DirectionalLight(0xFFB27A, 2.2);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  const sc = sun.shadow.camera; sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 260;
+  const sc = sun.shadow.camera; sc.left = -48; sc.right = 48; sc.top = 48; sc.bottom = -48; sc.near = 1; sc.far = 260;
   sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.4;
   scene.add(sun, sun.target);
 
-  const seaGeo = (n) => { const g = new THREE.PlaneGeometry(2, 2, n, n).rotateX(-Math.PI / 2), q = g.attributes.position; for (let k = 0; k < q.count; k++) q.setXYZ(k, spread(q.getX(k)), 0, spread(q.getZ(k))); g.computeBoundingSphere(); return g; };
-  return {
-    sun, water, sky,
-    // low quality: the sea on a coarse grid
-    seaDetail(low) { this.low = low; const n = low ? 56 : 150; if (water.userData.n === n) return; water.userData.n = n; const old = water.geometry; water.geometry = seaGeo(n); old.dispose(); },
-    update(t, focus, camPos) {
+  // Weather state machine
+  let curW = "sunny", targetW = "sunny", blendW = 1.0, nextShift = 125;
+  let wClouds = WEATHER_DEF.sunny.clouds, wDark = 0, wFogMul = WEATHER_DEF.sunny.fogMul;
+  let wRain = 0, wWet = 0, wSwell = WEATHER_DEF.sunny.swell, wStorm = 0, wVigAdd = 0;
+  const wOver = WEATHER_DEF.sunny.overcastCol.clone();
+  let lightning = 0, nextBolt = 7.5;
+  const _c1 = new THREE.Color(), _c2 = new THREE.Color();
+
+  function pickNextWeather(clockMin) {
+    const day = clockMin >= 450 && clockMin <= 1050;
+    const bag = day
+      ? [["sunny", 46], ["overcast", 24], ["fog", 12], ["rain", 12], ["storm", 6]]
+      : [["overcast", 28], ["fog", 28], ["rain", 22], ["storm", 12], ["sunny", 10]];
+    const tot = bag.reduce((s, b) => s + b[1], 0);
+    let r = Math.random() * tot;
+    for (const [name, w] of bag) { r -= w; if (r <= 0) return name; }
+    return "sunny";
+  }
+
+  function sampleTOD(clockMin) {
+    const m = ((clockMin % 1440) + 1440) % 1440;
+    let a = TOD_KEYS[0], b = TOD_KEYS[1];
+    for (let i = 0; i < TOD_KEYS.length - 1; i++) {
+      if (m >= TOD_KEYS[i].m && m <= TOD_KEYS[i + 1].m) { a = TOD_KEYS[i]; b = TOD_KEYS[i + 1]; break; }
+    }
+    const span = Math.max(1, b.m - a.m);
+    const t = (m - a.m) / span;
+    const s = t * t * (3 - 2 * t);
+    return { a, b, s, m };
+  }
+
+  const lerp = (x, y, t) => x + (y - x) * t;
+
+  const api = {
+    sun, hemi, water, sky, rainLines,
+    nightFactor: 0.4,
+    wetness: 0,
+    rainLevel: 0,
+    fogDensity: 0.0036,
+    lightning: 0,
+    weatherName: "sunny",
+    moodVig: 0.22,
+    moodTint: cur.tint,
+    onThunder: null,
+    low: false,
+    setWeather(name, instant = false) {
+      if (!WEATHER_DEF[name]) return;
+      curW = targetW; targetW = name; blendW = instant ? 1.0 : 0.0;
+      nextShift = 130 + Math.random() * 90;
+      api.weatherName = name;
+      if (instant) {
+        const d = WEATHER_DEF[name];
+        wClouds = d.clouds; wDark = d.darken; wFogMul = d.fogMul; wRain = d.rain;
+        wWet = d.wet; wSwell = d.swell; wStorm = d.storm; wVigAdd = d.vigAdd;
+        wOver.copy(d.overcastCol);
+      }
+    },
+    cycleWeather() {
+      const idx = (WEATHERS.indexOf(targetW) + 1) % WEATHERS.length;
+      api.setWeather(WEATHERS[idx], false);
+      return WEATHERS[idx];
+    },
+    seaDetail(low) {
+      api.low = low;
+      const n = low ? 56 : 150;
+      if (water.userData.n === n) return;
+      water.userData.n = n;
+      const old = water.geometry; water.geometry = seaGeo(n); old.dispose();
+    },
+    update(t, focus, camPos, clockMin = 1152, dt = 0.016) {
       uniforms.uTime.value = t;
+      const step = Math.min(0.25, Math.max(0.001, dt));
+
+      // Natural weather progression
+      nextShift -= step;
+      if (nextShift <= 0) api.setWeather(pickNextWeather(clockMin), false);
+      if (blendW < 1) {
+        blendW = Math.min(1, blendW + step / 16);
+        const A = WEATHER_DEF[curW], B = WEATHER_DEF[targetW], k = blendW * blendW * (3 - 2 * blendW);
+        wClouds = lerp(A.clouds, B.clouds, k);
+        wDark = lerp(A.darken, B.darken, k);
+        wFogMul = lerp(A.fogMul, B.fogMul, k);
+        wRain = lerp(A.rain, B.rain, k);
+        wWet = lerp(A.wet, B.wet, k);
+        wSwell = lerp(A.swell, B.swell, k);
+        wStorm = lerp(A.storm, B.storm, k);
+        wVigAdd = lerp(A.vigAdd, B.vigAdd, k);
+        wOver.copy(A.overcastCol).lerp(B.overcastCol, k);
+      }
+
+      // Storm lightning & thunder
+      if (wStorm > 0.35) {
+        nextBolt -= step;
+        if (nextBolt <= 0) {
+          lightning = 0.75 + Math.random() * 0.45;
+          nextBolt = 6 + Math.random() * 14;
+          if (api.onThunder) api.onThunder(0.55 + Math.random() * 0.45);
+        }
+      }
+      if (lightning > 0) lightning = Math.max(0, lightning - step * 3.8);
+      api.lightning = lightning;
+
+      // Sample 24h Time-of-Day
+      const { a, b, s, m } = sampleTOD(clockMin);
+      const night = lerp(a.night, b.night, s);
+      api.nightFactor = night;
+      api.wetness = wWet;
+      api.rainLevel = wRain;
+
+      // Orbit sun during day (06:00 → 19:30), moon arc during night
+      if (m >= 360 && m <= 1185) {
+        const u = (m - 360) / (1185 - 360); // 0 east sunrise -> 0.5 high noon -> 1 west-southwest sunset
+        const az = lerp(1.35, -0.58, u);
+        const el = Math.sin(u * Math.PI) * 0.88 + 0.075;
+        sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
+      } else {
+        const mu = m > 1185 ? (m - 1185) / 615 : (m + 255) / 615;
+        const az = lerp(1.1, -0.9, mu);
+        const el = Math.sin(mu * Math.PI) * 0.55 + 0.22;
+        sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
+      }
+      lightDir.copy(sunDir);
+      lightDir.y = Math.max(0.36, lightDir.y);
+      lightDir.normalize();
+
+      // Blend time-of-day colors with weather overcast & storm darkening
+      const mixC = (dst, cA, cB, overAmt) => {
+        dst.copy(cA).lerp(cB, s);
+        if (overAmt > 0.001) {
+          _c1.copy(wOver).multiplyScalar(1 - night * 0.72);
+          dst.lerp(_c1, overAmt);
+        }
+      };
+      mixC(cur.top, a.top, b.top, wDark * 0.72);
+      mixC(cur.high, a.high, b.high, wDark * 0.76);
+      mixC(cur.mid, a.mid, b.mid, wDark * 0.8);
+      mixC(cur.low, a.low, b.low, wDark * 0.82);
+      mixC(cur.hor, a.hor, b.hor, wDark * 0.84);
+      mixC(cur.haze, a.haze, b.haze, wDark * 0.82);
+      cur.sun.copy(a.sun).lerp(b.sun, s).lerp(wOver, wDark * 0.55);
+      cur.deep.copy(a.deep).lerp(b.deep, s).multiplyScalar(1 - wDark * 0.35);
+
+      const fogD = Math.min(0.0155, lerp(a.fogD, b.fogD, s) * wFogMul);
+      api.fogDensity = fogD;
+      scene.fog.color.copy(cur.haze);
+      scene.fog.density = fogD;
+      scene.background.copy(cur.hor);
+      wu.uFogD.value = fogD;
+      uniforms.uCloudCov.value = wClouds;
+      uniforms.uFlash.value = lightning;
+      uniforms.uSwellMul.value = wSwell;
+
+      // Update lights
+      cur.hemiTop.copy(a.hemiTop).lerp(b.hemiTop, s).lerp(wOver, wDark * 0.6);
+      cur.hemiBot.copy(a.hemiBot).lerp(b.hemiBot, s).multiplyScalar(1 - wDark * 0.3);
+      hemi.color.copy(cur.hemiTop);
+      hemi.groundColor.copy(cur.hemiBot);
+      hemi.intensity = lerp(a.hemiI, b.hemiI, s) * (1 - wDark * 0.25) + lightning * 1.4;
+
+      sun.color.copy(cur.sun);
+      if (lightning > 0.05) sun.color.lerp(_c2.setHex(0xCFE4FF), lightning * 0.85);
+      sun.intensity = lerp(a.sunI, b.sunI, s) * (1 - wDark * 0.62) + lightning * 2.2;
+      scene.environmentIntensity = lerp(0.95, 0.45, night) * (1 - wDark * 0.35);
+
+      // Post mood (vignette + atmospheric tint for makeBlit)
+      api.moodVig = Math.max(0.06, Math.min(0.46, lerp(a.vig, b.vig, s) + wVigAdd));
+      cur.tint.copy(a.tint).lerp(b.tint, s);
+      if (wDark > 0.01) cur.tint.lerp(_c2.setHex(0x8EA2AC), wDark * 0.42);
+
+      // Rain volume
+      rainLines.visible = wRain > 0.03;
+      if (rainLines.visible) {
+        rainUniforms.uTime.value = t;
+        rainUniforms.uCenter.value.copy(camPos);
+        rainUniforms.uRain.value = wRain;
+        rainUniforms.uWind.value = 0.35 + wStorm * 0.95;
+        rainUniforms.uCol.value.copy(cur.haze).lerp(_c2.setHex(0xC8D8E4), 0.45 + lightning * 0.5);
+      }
+
       sky.position.copy(camPos);
-      swash.visible = !this.low || camPos.z > 140;   // low quality: the beach's surf only when you're near the beach
-      water.position.x = Math.round(camPos.x / 8) * 8; water.position.z = Math.round(camPos.z / 8) * 8;
+      swash.visible = !api.low || camPos.z > promenade(0) - 90;
+      water.position.x = Math.round(camPos.x / 8) * 8;
+      water.position.z = Math.round(camPos.z / 8) * 8;
       sun.target.position.copy(focus);
-      sun.position.copy(focus).addScaledVector(LIGHT_DIR, 120);
+      sun.position.copy(focus).addScaledVector(lightDir, 120);
     }
   };
+
+  return api;
 }

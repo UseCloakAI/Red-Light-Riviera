@@ -1,26 +1,35 @@
 /* HUD: a rotating radar drawn from the world's own layout, area names as you
    cross into a district, a help box, cash and wanted stars. Plain canvas and
    DOM, so it costs next to nothing. */
-import { DISTRICT_NAMES, waterline, promenade } from "./world.js?v=dev";
+import { DISTRICT_NAMES, waterline, promenade, inMarina, BRIDGE, MARINA } from "./world.js?v=dev";
 
-const S = 1.5;   // map pixels per metre
+const S = 1.25;   // map pixels per metre (expanded 860m island)
 
 export function drawMap(world) {
   const { EDGE, PIER, map } = world, pad = 60;
-  const x0 = EDGE.w - pad, z0 = EDGE.n - pad, x1 = EDGE.e + pad, z1 = PIER.z1 + 30;
+  const x0 = EDGE.w - pad, z0 = EDGE.n - pad, x1 = Math.max(EDGE.e + pad, BRIDGE.x1 + 30), z1 = PIER.z1 + 30;
   const c = document.createElement("canvas"); c.width = Math.ceil((x1 - x0) * S); c.height = Math.ceil((z1 - z0) * S);
   const g = c.getContext("2d"), X = (x) => (x - x0) * S, Z = (z) => (z - z0) * S;
   const poly = (P, fill) => { g.beginPath(); P.forEach((p, k) => (k ? g.lineTo(X(p.x), Z(p.z)) : g.moveTo(X(p.x), Z(p.z)))); g.closePath(); g.fillStyle = fill; g.fill(); };
   g.fillStyle = "#0E2436"; g.fillRect(0, 0, c.width, c.height);
-  // the beach, out to the real waterline; the island
-  g.fillStyle = "#8C7A58"; g.beginPath(); g.moveTo(X(EDGE.w - 30), Z(promenade(EDGE.w - 30)));
-  for (let x = EDGE.w - 30; x <= EDGE.e + 30; x += 4) g.lineTo(X(x), Z(waterline(x)));
-  for (let x = EDGE.e + 30; x >= EDGE.w - 30; x -= 4) g.lineTo(X(x), Z(promenade(x)));
-  g.closePath(); g.fill();
+  // Beach sand west of Marina Basin and east of Marina Basin (never covering Marina water)
+  const drawSand = (xa, xb) => {
+    g.fillStyle = "#8C7A58"; g.beginPath(); g.moveTo(X(xa), Z(promenade(xa)));
+    for (let x = xa; x <= xb; x += 4) g.lineTo(X(x), Z(waterline(x)));
+    for (let x = xb; x >= xa; x -= 4) g.lineTo(X(x), Z(promenade(x)));
+    g.closePath(); g.fill();
+  };
+  drawSand(EDGE.w - 25, MARINA.x0);
+  drawSand(MARINA.x1, EDGE.e + 20);
   poly(map.outline, "#1B2433");
   for (const P of map.parks) poly(P, "#2B4C34");
   for (const P of map.lots) poly(P, "#20283a");
-  // streets: pavement, then road, so junctions read
+  // Connected Mainland Viaduct Bridge
+  g.fillStyle = "#4d586b";
+  g.fillRect(X(BRIDGE.x0), Z(BRIDGE.zc - BRIDGE.hw), (BRIDGE.x1 - BRIDGE.x0) * S, BRIDGE.hw * 2 * S);
+  g.strokeStyle = "#b89638"; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(X(BRIDGE.x0), Z(BRIDGE.zc)); g.lineTo(X(BRIDGE.x1 - 10), Z(BRIDGE.zc)); g.stroke();
+  // streets: pavement, then road
   g.lineCap = "round"; g.lineJoin = "round";
   for (const [col, extra] of [["#3c4658", 6], ["#5E6A80", 0]]) for (const r of map.roads) {
     g.strokeStyle = col; g.lineWidth = (r.w + extra) * S; g.beginPath();
@@ -28,7 +37,11 @@ export function drawMap(world) {
   }
   for (const b of map.buildings) poly(b.pts, b.h > 40 ? "#33405c" : "#26324A");
   for (const P of map.pools) poly(P, "#3f8fb0");
-  g.fillStyle = "#7A6248"; g.fillRect(X(PIER.x0), Z(PIER.z0), (PIER.x1 - PIER.x0) * S, (PIER.z1 - PIER.z0) * S);   // pier
+  // Marina finger piers + Tideline Pier
+  g.fillStyle = "#7A6248";
+  g.fillRect(X(MARINA.x0), Z(MARINA.z0), (MARINA.x1 - MARINA.x0) * S, 4 * S);
+  for (const fx of [MARINA.x0 + 24, MARINA.x0 + 60, MARINA.x0 + 96, MARINA.x0 + 130]) g.fillRect(X(fx - 1.3), Z(MARINA.z0 + 4), 2.6 * S, 58 * S);
+  g.fillRect(X(PIER.x0), Z(PIER.z0), (PIER.x1 - PIER.x0) * S, (PIER.z1 - PIER.z0) * S);
   return { canvas: c, x0, z0 };
 }
 
@@ -45,8 +58,28 @@ export class Hud {
     this.areaEl = root.querySelector(".area"); this.area = null;
     this.cashEl = root.querySelector(".cash"); this.starsEl = root.querySelector(".stars");
     this.cash = 4820; this.wanted = 0;
+    try { const saved = +localStorage.getItem("lowtide_cash"); if (Number.isFinite(saved) && saved >= 0) this.cash = saved; } catch (e) { /* */ }
     this.cashEl.textContent = "$" + this.cash.toLocaleString("en-US");
     this.setWanted(0);
+    // Kevlar armor bar right next to health bar
+    const hp = root.querySelector(".health");
+    if (hp && !root.querySelector(".armor")) {
+      const ab = document.createElement("div"); ab.className = "armor"; ab.innerHTML = "<i></i>";
+      hp.parentElement.insertBefore(ab, hp);
+      this.armorEl = ab; this.armorBar = ab.querySelector("i");
+    }
+    this.setArmor(0);
+  }
+  addCash(delta) {
+    this.cash = Math.max(0, Math.round(this.cash + delta));
+    if (this.cashEl) this.cashEl.textContent = "$" + this.cash.toLocaleString("en-US");
+    try { localStorage.setItem("lowtide_cash", String(this.cash)); } catch (e) { /* */ }
+    return this.cash;
+  }
+  setArmor(val) {
+    const a = Math.max(0, Math.min(100, val || 0));
+    if (this.armorEl) this.armorEl.style.display = a > 0 ? "block" : "none";
+    if (this.armorBar) this.armorBar.style.transform = `scaleX(${a / 100})`;
   }
   /* key tips, GTA style: a box top left, one at a time, queued. {Key} becomes a key cap.
      tipOnce shows a tip the first time only (remembered in localStorage). */
@@ -243,6 +276,16 @@ export class Hud {
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillStyle = "rgba(247,242,234,.62)"; ctx.font = `italic 800 ${Math.round(13 + z * 2.5)}px Chivo, sans-serif`;
     for (const [t, x, zz] of this.world.map.labels) ctx.fillText(t.toUpperCase(), X(x), Y(zz));
+    if (this.world.map && this.world.map.landmarks) {
+      const LCOL = { gunshop: ["#f09a30", "G"], club: ["#ff3ea5", "V"], garage: ["#d8b838", "C"], marina: ["#3fb2c8", "M"], baitshop: ["#58b88a", "B"] };
+      for (const lm of this.world.map.landmarks) {
+        const spec = LCOL[lm.kind]; if (!spec) continue;
+        const lx = X(lm.x), ly = Y(lm.z);
+        ctx.fillStyle = spec[0]; ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 2.5;
+        ctx.fillRect(lx - 8, ly - 8, 16, 16); ctx.strokeRect(lx - 8, ly - 8, 16, 16);
+        ctx.fillStyle = "#0A0A0A"; ctx.font = "italic 900 12px Chivo, sans-serif"; ctx.fillText(spec[1], lx, ly + 1);
+      }
+    }
     if (opt.station) {   // the police station
       const sx = X(opt.station.x), sy = Y(opt.station.z);
       ctx.fillStyle = "#3C6EFF"; ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 3; ctx.fillRect(sx - 10, sy - 10, 20, 20); ctx.strokeRect(sx - 10, sy - 10, 20, 20);

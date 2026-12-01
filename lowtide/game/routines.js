@@ -216,12 +216,20 @@ export class Routines {
     this.anim(pd, dt, 0);
     const B = this.body(pd); if (!B || !B.ok) return;
     B.reset();
-    if (a && (a.type === "shelf" || a.type === "stand")) {   // looking along the shelf, reaching for something now and then
+    if (a && a.type === "pool") {
+      // Animated leaning pool-shot stroke
+      const c = (pd.wait * 0.7) % 1, thrust = Math.sin(c * Math.PI * 2) * 0.08;
+      const { f, r } = B.dirs(), shR = B.pos("upperarm01_R"), shL = B.pos("upperarm01_L");
+      B.lean(0.32, 0.55);
+      B.arm("L", shL.clone().addScaledVector(f, 0.45).add(new THREE.Vector3(0, -0.18, 0)), B.armPole("L", 0.8), 0.9);
+      B.arm("R", shR.clone().addScaledVector(f, 0.16 + thrust).addScaledVector(r, 0.08).add(new THREE.Vector3(0, -0.22, 0)), B.armPole("R", 0.8), 0.9);
+      return;
+    }
+    if (a && (a.type === "shelf" || a.type === "stand")) {
       const c = (pd.wait * 0.45) % 1, u = ss(0.0, 0.25, c) - ss(0.55, 0.85, c);
       if (u > 0.001) { const { f, r } = B.dirs(), hand = B.pos("upperarm01_R").addScaledVector(f, 0.55).addScaledVector(r, 0.08).add(new THREE.Vector3(0, a.hi ? 0.35 : -0.45, 0)); B.arm("R", hand, B.armPole("R", 1), u); B.grip("R", u * 0.5); B.lean(a.hi ? -0.04 * u : 0.25 * u, 0.4); }
     }
   }
-  // seated, and the moves in and out of the seat
   sitting(p, dt, player) {
     const pd = p.pd, a = p.act, g = pd.h.group;
     this.anim(pd, dt, 0);
@@ -231,9 +239,8 @@ export class Routines {
     const busyHands = a.does === "eat" || a.does === "drink";
     B.reset();
     B.sit({ phase, t: pd.st, seat: a.seat ?? 0.45, back, hands: busyHands ? 0.35 : 1, tSeated: pd.tSeat, recline: a.does === "watch" ? -0.1 : -0.04 });
-    // what you do in a seat: eat, drink, watch (and laugh now and then), wait
     if (phase === "seated") {
-      if (busyHands) {   // the fork or the glass up to the mouth, back down to the table
+      if (busyHands) {
         const per = a.does === "eat" ? 5.5 : 9, c = (pd.tSeat % per) / per, u = ss(0.0, 0.12, c) - ss(0.2, 0.34, c);
         const { f, r } = B.dirs(), rest = B.pos("upperleg01_R").lerp(B.pos("lowerleg01_R"), 0.9).add(new THREE.Vector3(0, 0.32, 0)).addScaledVector(f, 0.08);
         B.arm("R", rest.lerp(B.mouth().addScaledVector(f, 0.06).addScaledVector(r, 0.04), u), B.armPole("R", 0.7), 1); B.grip("R", 0.7);
@@ -247,7 +254,6 @@ export class Routines {
     if (pd.mode === "sitdown" && pd.st >= SIT_DOWN) { pd.mode = "sit"; pd.st = 0; if (!(pd.wait > 0)) pd.wait = 25 + this.R() * 60; }
     if (pd.mode === "standup" && pd.st >= STAND_UP) { pd.mode = "idle"; pd.st = 0; const t = pd.then; pd.then = null; if (t) t(); else this.next(p); }
   }
-  // the clips: walk / idle weights, plus a nod or a shake now and then
   anim(pd, dt, walk) {
     pd.wW = (pd.wW ?? 0) + (walk - (pd.wW ?? 0)) * Math.min(1, dt * 6);
     pd.act.walk.setEffectiveWeight(pd.wW); pd.act.walk.timeScale = 0.9; pd.act.idle.setEffectiveWeight(1 - pd.wW); pd.act.run.setEffectiveWeight(0);
@@ -255,10 +261,30 @@ export class Routines {
     if (pd.gT > 0) { pd.gT -= dt; if (pd.gT <= 0) pd.gest = null; }
     pd.mixer.update(dt);
   }
-  // trouble: standing, turned to face you
+  // Real alarm reactions: surrender hands-up for robbed clerks, armed aim for bold clerks, cower/duck for bystanders
   watch(pd, dt, player) {
-    const g = pd.h.group; g.position.y = 0;
-    g.rotation.y += wrap(Math.atan2(player.x - g.position.x, player.z - g.position.z) - g.rotation.y) * Math.min(1, dt * 4);
-    this.anim(pd, dt, 0); const B = this.body(pd); if (B && B.ok) B.reset();
+    if (pd.dead || pd.incap || pd.down > 0) return;
+    const g = pd.h.group;
+    g.rotation.y += wrap(Math.atan2(player.x - g.position.x, player.z - g.position.z) - g.rotation.y) * Math.min(1, dt * 5);
+    this.anim(pd, dt, 0);
+    const B = this.body(pd); if (!B || !B.ok) return;
+    B.reset();
+    const { f, r } = B.dirs(), shR = B.pos("upperarm01_R"), shL = B.pos("upperarm01_L");
+    if (pd.armed || pd.breachCop) {
+      g.position.y = 0;
+      B.arm("R", shR.clone().addScaledVector(f, 0.56).add(new THREE.Vector3(0, 0.04, 0)), B.armPole("R", 0.6), 1);
+      B.arm("L", shL.clone().addScaledVector(f, 0.42).addScaledVector(r, 0.14).add(new THREE.Vector3(0, -0.02, 0)), B.armPole("L", 0.6), 0.9);
+    } else if (pd.surrender) {
+      g.position.y = 0;
+      // Both hands raised high in surrender
+      B.arm("R", shR.clone().addScaledVector(r, 0.18).addScaledVector(f, 0.12).add(new THREE.Vector3(0, 0.42, 0)), B.armPole("R", 0.9), 1);
+      B.arm("L", shL.clone().addScaledVector(r, -0.18).addScaledVector(f, 0.12).add(new THREE.Vector3(0, 0.42, 0)), B.armPole("L", 0.9), 1);
+    } else {
+      // Cower & shield head (ducking low instead of blankly staring!)
+      g.position.y = -0.22;
+      B.lean(0.35, 0.7);
+      B.arm("R", B.pos("head").addScaledVector(r, 0.14).addScaledVector(f, 0.12), B.armPole("R", 0.8), 0.95);
+      B.arm("L", B.pos("head").addScaledVector(r, -0.14).addScaledVector(f, 0.12), B.armPole("L", 0.8), 0.95);
+    }
   }
 }

@@ -7,7 +7,7 @@
    punch of lens and a thump. One trip, then it recharges. */
 import * as THREE from "three";
 import { inPoly } from "./city/roads.js?v=dev";
-import { lanePoint, beachY, promenade, SEA, PIER, DISTRICT_NAMES } from "./world.js?v=dev";
+import { lanePoint, beachY, promenade, SEA, PIER, DISTRICT_NAMES, inMarina, bridgeDeckY } from "./world.js?v=dev";
 
 export const COOLDOWN = 30;   // seconds between trips
 const V = THREE.Vector3;
@@ -42,7 +42,9 @@ export class Travel {
   }
   ground(x, z) {
     const W = this.world;
+    if (bridgeDeckY(x, z) !== null && x < 652) return "Mainland Viaduct";
     if (x > PIER.x0 && x < PIER.x1 && z > PIER.z0 && z < PIER.z1) return "The pier";
+    if (inMarina(x, z)) return null;
     if (z > promenade(x)) return beachY(x, z) > SEA + 0.25 ? "The beach" : null;
     if (!inPoly(x, z, W.outline)) return null;
     return W.mask.get(x, z) ? "Street" : "Open ground";

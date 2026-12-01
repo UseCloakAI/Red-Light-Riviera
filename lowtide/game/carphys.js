@@ -59,7 +59,8 @@ export function step(c, ctl, h, env) {
   const S = c.S, sn = Math.sin(c.a), cs = Math.cos(c.a);
   // velocity in the car's frame: u forward, v toward +x (left)
   let u = c.vx * sn + c.vz * cs, v = c.vx * cs - c.vz * sn;
-  const air = c.airT > 0.05, mu = S.mu * (env.surface ? env.surface(c.x, c.z) : 1) * (c.flats ? 0.55 : 1) * (0.55 + 0.45 * Math.min(1, (c.health ?? 100) / 25));
+  const air = c.airT > 0.05, wet = 1 - 0.22 * (env.wetness || 0);
+  const mu = S.mu * (env.surface ? env.surface(c.x, c.z) : 1) * wet * (c.flats ? 0.55 : 1) * (0.55 + 0.45 * Math.min(1, (c.health ?? 100) / 25));
   // load on each axle, moved by the (smoothed) longitudinal acceleration
   const W = S.mass * G, dz = clamp(S.mass * c.axF * S.h / S.L, -0.3 * W, 0.3 * W);
   const Ff = Math.max(0.12 * W, W * S.br / S.L - dz), Fr = Math.max(0.12 * W, W * S.af / S.L + dz);

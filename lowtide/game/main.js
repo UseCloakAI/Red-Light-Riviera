@@ -1,9 +1,9 @@
 /* Offshore, in game. Loaded on demand from the main menu (Story Mode).
-   Builds the renderer, Marlowe Keys, the sky and sea, the player and HUD,
-   then runs the loop. The picture is PS1 (ps1.js): rendered at 270 lines,
-   every vertex snapped to that grid, nearest-neighbour textures, blob shadows,
-   then scaled up with hard pixels and a 15-bit dither. If frames still run
-   long, the crowd thins. */
+   Builds the renderer, Marlowe Keys, the dynamic sky/weather and sea, the player
+   and HUD, then runs the loop. The picture is authentic indie PS1 horror (ps1.js):
+   clean full-resolution display (zero screen gridlines), with vertex jitter,
+   affine UV swim, nearest-neighbour posterized textures, baked vertex AO, and
+   contact shadows living directly on the 3D models & textures. */
 import * as THREE from "three";
 import { buildWorld, DISTRICT_NAMES } from "./world.js?v=dev";
 import { buildSky } from "./sky.js?v=dev";
@@ -26,7 +26,7 @@ import { HomeLife } from "./homelife.js?v=dev";
 import { StreetLife } from "./streetlife.js?v=dev";
 import { Drones, describe } from "./drones.js?v=dev";
 import { DebugMenu } from "./debug.js?v=dev";
-import { PS1, configure, makeBlit, crunch } from "./ps1.js?v=dev";
+import { PS1, configure, setPs1Grit, applyPS1, makeBlit, crunch } from "./ps1.js?v=dev";
 import { ROOMS_ON } from "./city/build.js?v=dev";
 
 // the player: the character from the creator (MakeHuman, game/human.js); the Mixamo model is the fallback
@@ -51,27 +51,25 @@ export async function start(o) {
   await step(0.04);
 
   const SET = window.LT_SET || { get: () => undefined, on: () => {} };
-  if ([200, 270, 360, 480].includes(SET.get("pixels"))) PS1.h = SET.get("pixels");   // the picture's line count (settings; read once)
   const ps1Load = SET.get("ps1") !== false;
-  /* an old or integrated GPU (an older iMac, say): on Auto, start low. And when the game starts low, the
-     things that can only be chosen at load go light too: no logarithmic depth (it writes depth per pixel,
-     which turns off the GPU's early depth test), a shorter view, a smaller pool of people */
+  const gritLoad = ps1Load ? (SET.get("ps1Grit") || "classic") : "off";
   const weakGPU = (() => { try { const c = document.createElement("canvas"), gl = c.getContext("webgl2") || c.getContext("webgl"); const ext = gl && gl.getExtension("WEBGL_debug_renderer_info"); const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ""; gl && gl.getExtension("WEBGL_lose_context") && gl.getExtension("WEBGL_lose_context").loseContext();
     return /Intel|Iris|HD Graphics|Radeon (HD|R[579] M|Pro [45]\d\d)|GeForce (GT|9\d\d|[3-7]\d\dM)|Mali|Adreno|PowerVR|SwiftShader|llvmpipe/i.test(name) && !/Apple M|Radeon Pro [5-9]\d{3}/i.test(name) || (navigator.hardwareConcurrency || 8) <= 2; } catch (e) { return false; } })();
-  // a machine Auto already found slow is remembered (Safari calls every Mac GPU "Apple GPU", so the name can't tell)
   let slowSeen = false; try { slowSeen = localStorage.getItem("lowtide_slow") === "1"; } catch (e) { /* private window */ }
   const lowLoad = SET.get("quality") === "low" || (SET.get("quality") !== "high" && (weakGPU || slowSeen));
-  configure(innerWidth / innerHeight, ps1Load);   // before any material exists: the vertex snap goes into every shader
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", logarithmicDepthBuffer: !lowLoad, stencil: false })   // log depth: the flat layers a few cm apart never fight, near or far;
+  configure(innerWidth / innerHeight, gritLoad);
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", logarithmicDepthBuffer: !lowLoad, stencil: false });
   const ratio = 1;
   renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   o.mount.appendChild(renderer.domElement);
-  const rt = new THREE.WebGLRenderTarget(PS1.w, PS1.h, { type: lowLoad ? THREE.UnsignedByteType : THREE.HalfFloatType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });   // the PS1 blit samples texel centres, so linear is exact there
+  // Full-resolution render target (ZERO display gridlines or 270p lattice; PS1 lives on models & textures!)
+  const rtW = Math.max(320, Math.round(innerWidth * (lowLoad ? 0.72 : 1))), rtH = Math.max(200, Math.round(innerHeight * (lowLoad ? 0.72 : 1)));
+  const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: lowLoad ? THREE.UnsignedByteType : THREE.HalfFloatType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });
   const blit = makeBlit(); blit.mat.uniforms.tSrc.value = rt.texture;
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, lowLoad ? 0.5 : 0.3, 2600);
+  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, lowLoad ? 0.5 : 0.3, 2800);
   await step(0.12);
 
   const charP = loadCharacter(o.character);   // download while the city builds
@@ -151,7 +149,14 @@ export async function start(o) {
   /* ---- what the pause menu shows: stats, the brief (everything said and shown), the clock ---- */
   const stats = { played: 0, foot: 0, drive: 0, shots: 0, downed: 0, deaths: 0, bills: 0, wrecks: 0, lamps: 0, hydrants: 0, trips: 0, hijacks: 0, maxWanted: 0, busted: 0, copsDowned: 0, headshots: 0 };
   const wrap = (obj, name, fn) => { if (!obj || !obj[name]) return; const f = obj[name].bind(obj); obj[name] = (...a) => { const r = f(...a); fn(...a); return r; }; };
-  const shot0 = arsenal.onShot; arsenal.onShot = (pos, hit) => { stats.shots++; shot0(pos, hit); if (police) police.crime("shots", pos); };
+  let interiors = null;
+  const shot0 = arsenal.onShot;
+  arsenal.onShot = (pos, hit) => {
+    stats.shots++;
+    shot0(pos, hit);
+    if (interiors && interiors.inside) interiors.reportCrime("shots");
+    else if (police) police.crime("shots", pos);
+  };
   wrap(vehicles, "explode", () => stats.wrecks++);
   wrap(vehicles, "breakLamp", () => stats.lamps++);
   wrap(vehicles, "breakHydrant", () => stats.hydrants++);
@@ -161,9 +166,14 @@ export async function start(o) {
   if (peds && peds.damage) { const d0 = peds.damage.bind(peds); peds.damage = (pd, hit) => {
     const was = pd.dead; const r = d0(pd, hit);
     if (!was && pd.dead) { stats.downed++; if (pd.cop && hit && hit.byPlayer) stats.copsDowned++; if (hit && hit.decap) stats.headshots++; }
-    if (police && hit && hit.byPlayer && !was) police.crime(pd.dead ? (pd.cop ? "copkill" : "murder") : (pd.cop ? "copassault" : "assault"), pd.rag ? pd.rag.p[0] : pd.h.group.position);
+    if (hit && hit.byPlayer && !was) {
+      const crimeKind = pd.dead ? (pd.cop ? "copkill" : "murder") : (pd.cop ? "copassault" : "assault");
+      if (interiors && interiors.inside) interiors.reportCrime(crimeKind);
+      else if (police) police.crime(crimeKind, pd.rag ? pd.rag.p[0] : pd.h.group.position);
+    }
     return r; }; }
-  let clockMin = 19 * 60 + 12;   // dusk on Marlowe Keys; a game minute every two seconds
+  let clockMin = 19 * 60 + 12;   // dusk on Marlowe Keys; a game minute every two seconds (cycles through sunny day & foggy night)
+  const advanceTime = (mins) => { clockMin = ((clockMin + mins) % 1440 + 1440) % 1440; };
   const clockStr = () => { const m = Math.floor(clockMin) % 1440, h = Math.floor(m / 60), mm = m % 60; return ((h + 11) % 12 + 1) + ":" + String(mm).padStart(2, "0") + (h < 12 ? " AM" : " PM"); };
   const brief = [];
   const note = (kind, text) => { brief.unshift({ kind, text: text.replace(/\{([^}]+)\}/g, "[$1]"), at: clockStr() }); if (brief.length > 40) brief.pop(); };
@@ -179,7 +189,7 @@ export async function start(o) {
   });
   // fast travel: haze thins with altitude so the island reads from the sky
   const fogMats = []; scene.traverse((m) => { if (m.material && m.material.uniforms && m.material.uniforms.uFogD) fogMats.push(m.material.uniforms.uFogD); });
-  let FOG0 = scene.fog.density; const FOG_HI = FOG0;
+  let FOG0 = scene.fog.density;
   const setFog = (k) => { const d = FOG0 * (1 - 0.72 * k); scene.fog.density = d; for (const u of fogMats) u.value = d; };
   const travel = new Travel({ world, player, rig, camera, blit, sfx: o.sfx || {}, hud, vehicles, life, setFog, onArrive: (sp) => { stats.trips++; hud.area = null; } });
   /* headshots: every one counts; the first, and every few after, rides the bullet cam */
@@ -192,22 +202,32 @@ export async function start(o) {
     const pd = hit.ped;
     return bulletcam.start({ from: muzzle, to: hit.point, dir, apply, body: () => (pd.rag ? pd.rag.p[0] : pd.h.group.position) });
   };
-  // interiors: nearly every building's door opens
-  const interiors = new Interiors({ scene, world, player, rig, hud, sfx: o.sfx || {}, npcs, police, vehicles, root: o.hud, gore, fx: arsenal.fx,
+  // interiors: nearly every building's door opens (plus shop menus, robberies, breach squads)
+  interiors = new Interiors({ scene, world, player, rig, hud, sfx: o.sfx || {}, npcs, peds, police, vehicles, arsenal, playerLife: life, advanceTime, root: o.hud, gore, fx: arsenal.fx,
     say: (t, pd) => { hud.subtitle(t); if (pd) voice.speak(t, pd.voice, heard(pd), "calm"); } });
   interiors.on = (e) => { if (e === "near-door") hud.tipOnce("door", "{E} goes in. Nearly every door on the island opens."); };
-  // the police's hooks into everything else
-  const homeLife = new HomeLife({ interiors, player, hud, sfx: o.sfx || {}, camera }); interiors.life = homeLife;
+  // safehouse routines + bed/fridge/stash/caseboard
+  const homeLife = new HomeLife({ interiors, player, hud, sfx: o.sfx || {}, camera, playerLife: life, arsenal, police, advanceTime }); interiors.life = homeLife;
   hud.home = interiors.home || null; hud.blips = () => police.blips().concat(drones.blips()); travel.police = police; interiors.police = police; travel.interiors = interiors; arsenal.targets = () => police.targets().concat(drones.targets());
   life.onRespawn = (jail) => { if (interiors.inside) interiors.forceLeave(); if (bulletcam.cancel) bulletcam.cancel(); police.reset(); if (jail) stats.busted++; };
   police.onLevel = (n) => { stats.maxWanted = Math.max(stats.maxWanted, n); if (n > 0) hud.tipOnce("wanted", TIPS.wanted); };
   { const enter0 = vehicles.enter.bind(vehicles); vehicles.enter = (c) => { if (c.cop) police.crime("copcar", c); else if (c.ai) police.crime("carjack", c); return enter0(c); }; }
   wrap(vehicles, "explode", (c) => { if (performance.now() - (c.byPlayerT || -1e9) < 15000) police.crime("explosion", c); });
   { let ram = 0; const ic0 = vehicles.impactCar.bind(vehicles); vehicles.impactCar = (c, ...a) => { if (c.cop && vehicles.car && c !== vehicles.car && performance.now() - ram > 2000) { ram = performance.now(); police.crime("copassault", c); } return ic0(c, ...a); }; }
+  // dynamic storm thunder audio hook
+  sky.onThunder = (v) => { if (o.sfx && o.sfx.thunder) o.sfx.thunder(v); };
+
+  // indie horror flashlight (KeyL toggles manually; auto-illuminates outdoors on foggy nights)
+  const flashLight = new THREE.SpotLight(0xfff0d0, 0, 26, Math.PI / 5.4, 0.58, 1.45);
+  const flashTarget = new THREE.Object3D();
+  scene.add(flashLight); scene.add(flashTarget);
+  flashLight.target = flashTarget;
+  let flashOverride = null;
+  const _flashDir = new THREE.Vector3(), _white = new THREE.Color(1, 1, 1);
 
   // key tips: the basics as you start, the rest the first time they matter
   const TIPS = {
-    move: "{W} {A} {S} {D} to move. Hold {Shift} to sprint, {Space} to jump.",
+    move: "{W} {A} {S} {D} to move. Hold {Shift} to sprint, {Space} to jump, {L} for flashlight.",
     weapons: "Hold {Tab} for the weapon wheel. {1} {2} {3} pick a weapon too.",
     pause: "{Esc} pauses. {M} opens the map: pick a street there to fast travel.",
     wheel: "Point at a weapon, then let go of {Tab}. Time slows while you choose.",
@@ -231,13 +251,13 @@ export async function start(o) {
   try { await street.load(); await street.makePeople(); } catch (e) { console.warn("Offshore: street life failed to load", e); }
   wrap(vehicles, "blast", (x, y, z) => street.blast(x, z));
   // the debug menu: hold 1 2 3 8 9 0 for three seconds
-  const debug = new DebugMenu({ root: o.hud, input, police, arsenal, life, player, hud });
+  const debug = new DebugMenu({ root: o.hud, input, police, arsenal, life, player, hud, sky, advanceTime, getClock: clockStr });
   // five stars: the drones (loudspeakers with your description, a citywide siren, strike drones that dive at you)
   const PA = { female: true, pitch: 0.82, age: 45 };
   const drones = new Drones({ scene, world, player, police, vehicles, life, hud, sfx: o.sfx || {}, rig, root: o.hud, low: lowLoad,
     describe: () => describe(player.human && player.human.p),
     say: (t, dist, radio) => { hud.subtitle((radio ? "" : "Police drone: ") + t, { priority: !radio }); voice.speak(t, PA, 0, "calm", radio ? undefined : { pa: true }); } });
-  { const shot1 = arsenal.onShot; arsenal.onShot = (pos, hit) => { shot1(pos, hit); street.scare(pos.x, pos.z, 35); }; }
+  { const shot1 = arsenal.onShot; arsenal.onShot = (pos, hit) => { shot1(pos, hit); if (!interiors.inside) street.scare(pos.x, pos.z, 35); }; }
   arsenal.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); if (e === "equip:shotgun") hud.tipOnce("equip:pistol", TIPS["equip:pistol"]); };
   let tipClock = 0;
   const startTips = (dt) => {
@@ -248,9 +268,8 @@ export async function start(o) {
     if (was < 70 && tipClock >= 70) hud.tipOnce("melee", TIPS.melee);
   };
 
-  // PS1: nearest-neighbour textures everywhere; a soft dark blob under each person instead of a real shadow
+  // PS1: nearest-neighbour textures + live vertex jitter & affine UV swim directly on 3D models/materials
   crunch(scene, SET.get("ps1") !== false);
-  // people: sheen, clearcoat and the like are invisible at 270 lines and cost the biggest shaders; drop them so everyone shares a few small ones
   scene.traverse((m) => { const mt = m.material; if (mt && mt.isMeshPhysicalMaterial) { mt.sheen = 0; mt.clearcoat = 0; mt.iridescence = 0; mt.transmission = 0; mt.specularIntensity = 0.5; mt.needsUpdate = true; } });
   const blobGeo = new THREE.CircleGeometry(0.42, 10).rotateX(-Math.PI / 2), blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const blob = (g) => { const m = new THREE.Mesh(blobGeo, blobMat); m.position.y = 0.03; m.renderOrder = 3; g.add(m); };
@@ -258,15 +277,13 @@ export async function start(o) {
   if (peds) for (const pd of peds.peds) blob(pd.h.group);
 
   // warm up: compile every shader before the first real frame
-  rig.update(0, input, player); sky.update(0, player.pos, camera.position);
+  rig.update(0, input, player); sky.update(0, player.pos, camera.position, clockMin, 0);
   const seen = { calls: 0, tris: 0 };
   const draw = () => { vehicles.draw(Math.max(0, (performance.now() - (draw.t || performance.now())) / 1000)); draw.t = performance.now(); renderer.setRenderTarget(rt); renderer.render(scene, camera); seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles; renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam); };
   await step(0.96, "people");
-  // compile for where we actually draw (the low-res target, no tone mapping), in parallel where the browser can
   renderer.setRenderTarget(rt);
   if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera);
   renderer.setRenderTarget(null); await step(0.97, "shaders");
-  // warm the GPU a few things at a time (texture uploads, any last programs), a frame between each, so the loading screen never freezes
   { const all = []; scene.traverse((m) => { if ((m.isMesh || m.isLine || m.isPoints || m.isSprite) && m.visible) all.push(m); });
     all.forEach((m) => (m.visible = false));
     renderer.setRenderTarget(rt);
@@ -278,30 +295,31 @@ export async function start(o) {
 
   let running = false, last = 0, t = 0, raf = 0;
   const perf = { n: 0, sum: 0, stage: 0 }, work = { ms: 0, n: 0 };   // work: time spent per frame (for testing)
-  /* quality. High: everything. Low: the picture drawn smaller and fewer people and cars about.
-     Auto (the default): starts high and, if frames run slow after the warm-up, steps down (a smaller
-     crowd, then low, then smaller still) and says so. The PS1 look off: the picture at the screen's own
-     resolution, smooth textures, no colour cut (the vertex wobble goes on the next load). */
   const PEDS0 = peds ? peds.limit : 0, CARS0 = traffic.limit;
   let low = false, ps1 = SET.get("ps1") !== false;
   if (lowLoad && SET.get("quality") !== "low") perf.stage = 2;   // Auto on a weak GPU: start low
   const applyRes = () => {
-    let w, h;
-    if (ps1) { h = Math.round(PS1.h * (low ? 0.62 : 1)); w = Math.round(h * innerWidth / innerHeight / 2) * 2; }
-    else { const k = low ? 0.45 : Math.min(1.5, devicePixelRatio || 1); w = Math.round(innerWidth * k); h = Math.round(innerHeight * k); }
-    rt.setSize(w, h); blit.mat.uniforms.res.value.set(w, h); blit.mat.uniforms.uRetro.value = ps1 ? 1 : 0;
-    /* low: the final pass draws only as many pixels as the picture has (tens of thousands, not millions on a
-       big screen) and the browser stretches the canvas: hard pixels with the PS1 look, smooth without */
+    // Always render cleanly at native/scaled resolution — ZERO 270p pixel lattice or screen gridlines.
+    // PS1 look is driven directly on 3D geometry & textures via setPs1Grit() and nearest-neighbour maps.
+    const k = low ? 0.72 : Math.min(1.5, devicePixelRatio || 1);
+    const w = Math.max(320, Math.round(innerWidth * k));
+    const h = Math.max(200, Math.round(innerHeight * k));
+    rt.setSize(w, h);
+    blit.mat.uniforms.res.value.set(w, h);
+    blit.mat.uniforms.uRetro.value = ps1 ? 1 : 0;
+    const grit = ps1 ? (SET.get("ps1Grit") || "classic") : "off";
+    setPs1Grit(grit, innerWidth / Math.max(1, innerHeight));
     const cv = renderer.domElement;
-    if (low) { renderer.setSize(w, h, false); cv.style.imageRendering = ps1 ? "pixelated" : "auto"; }
+    if (low) { renderer.setSize(w, h, false); cv.style.imageRendering = "auto"; }
     else { renderer.setSize(innerWidth, innerHeight, false); cv.style.imageRendering = ""; }
     cv.style.width = innerWidth + "px"; cv.style.height = innerHeight + "px";
   };
-  /* low: people in a plain lit material (no physical skin, normal or AO maps); the skin's own tone blend kept */
+  /* PS1 / low: people in crisp Lambert shading with live PS1 vertex snap (no glossy plastic sheen) */
   const liteMat = (m) => {
     if (m.userData.lite) return m.userData.lite;
     const l = new THREE.MeshLambertMaterial({ map: m.map, color: m.color ? m.color.clone() : 0xffffff, alphaTest: m.alphaTest, transparent: m.transparent, depthWrite: m.depthWrite, side: m.side, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor });
     if (m.onBeforeCompile && m.userData.u) { l.onBeforeCompile = m.onBeforeCompile; l.customProgramCacheKey = () => "liteskin"; }
+    applyPS1(l, { snap: true, affine: false });
     l.userData.hi = m; m.userData.lite = l; return l;
   };
   const liteHumans = (on) => {
@@ -312,38 +330,60 @@ export async function start(o) {
       else if (!on && m.userData.hi) { if (m.color && m.userData.hi.color) m.userData.hi.color.copy(m.color); o.material = m.userData.hi; }
     });
   };
-  /* low quality, everything that can change live: 30 frames a second steady (not 60 dropping to 20), a thicker
-     haze and a shorter view (the far chunks of the city simply aren't drawn, and the sky dome comes in to fit),
-     the plain windows, a coarse sea, far people animated every other frame, short reverbs */
   let fpsCap = 0, viewR = Infinity, cullT = 0;
   const lowKit = (on) => {
     fpsCap = on ? 30 : 0; viewR = on ? 300 : Infinity;
-    FOG0 = on ? FOG_HI * 1.9 : FOG_HI; setFog(0);
-    camera.far = on ? 800 : 2600; camera.updateProjectionMatrix(); if (sky.sky) sky.sky.scale.setScalar(on ? 0.42 : 1);
-    ROOMS_ON.value = on ? 45 : 1e6;   // low: only nearby windows show their rooms, far ones are plain
+    FOG0 = sky.fogDensity * (on ? 1.45 : 1); setFog(0);
+    camera.far = on ? 900 : 2800; camera.updateProjectionMatrix(); if (sky.sky) sky.sky.scale.setScalar(on ? 0.45 : 1);
+    ROOMS_ON.value = on ? 45 : 1e6;
     if (sky.seaDetail) sky.seaDetail(on);
-    if (!on) liteHumans(false);
+    liteHumans(on || ps1);
     if (peds) peds.lod = on; if (window.LT && LT.lowAudio) LT.lowAudio(on);
     if (!on) for (const m of world.chunks) m.visible = true;
   };
-  /* static scenery drawn as instances (palms, trees, benches, bins, containers, poles): one batch each, so
-     no culling; on low, each batch is compacted to the instances within the view, a few times a second */
+  /* static scenery drawn as instances: on low quality, compact both instanceMatrix AND instanceColor */
   const dynamic = new Set([world.props.hydrantMesh, world.props.redMesh, world.props.amberMesh, world.props.greenMesh, ...vehicles.fleet.meshes, ...street.meshes, gore.splats, gore.gibMesh, arsenal.fx.holes, arsenal.fx.brass, arsenal.fx.hulls]);
   if (world.props.lampMeshes) for (const k of ["pI", "hI", "lI"]) dynamic.add(world.props.lampMeshes[k]);
   const statics = [];
-  scene.traverse((o) => { if (o.isInstancedMesh && !dynamic.has(o) && o.count > 8) { const n = o.count, m = new THREE.Matrix4(), c = new Float32Array(n * 2); for (let i = 0; i < n; i++) { o.getMatrixAt(i, m); c[i * 2] = m.elements[12]; c[i * 2 + 1] = m.elements[14]; } statics.push({ o, all: o.instanceMatrix.array.slice(), c, n }); } });
-  const cull = (dt) => {   // the chunks past the view, hidden (checked a few times a second)
+  scene.traverse((o) => {
+    if (o.isInstancedMesh && !dynamic.has(o) && o.count > 8) {
+      const n = o.count, m = new THREE.Matrix4(), c = new Float32Array(n * 2);
+      for (let i = 0; i < n; i++) { o.getMatrixAt(i, m); c[i * 2] = m.elements[12]; c[i * 2 + 1] = m.elements[14]; }
+      statics.push({ o, all: o.instanceMatrix.array.slice(), col: o.instanceColor ? o.instanceColor.array.slice() : null, c, n });
+    }
+  });
+  const cull = (dt) => {
     if ((cullT -= dt) > 0) return; cullT = 0.25;
-    if (viewR !== Infinity && (cull.k = (cull.k || 0) + 1) % 4 === 0) liteHumans(true);   // new people get the plain material within a second
+    if ((viewR !== Infinity || ps1) && (cull.k = (cull.k || 0) + 1) % 4 === 0) liteHumans(low || ps1);
     const cx = camera.position.x, cz = camera.position.z, R = viewR;
-    if (R === Infinity) { if (cull.on) { cull.on = false; for (const S of statics) { S.o.instanceMatrix.array.set(S.all); S.o.count = S.n; S.o.instanceMatrix.needsUpdate = true; } } return; }
+    if (R === Infinity) {
+      if (cull.on) {
+        cull.on = false;
+        for (const S of statics) {
+          S.o.instanceMatrix.array.set(S.all);
+          if (S.col && S.o.instanceColor) { S.o.instanceColor.array.set(S.col); S.o.instanceColor.needsUpdate = true; }
+          S.o.count = S.n; S.o.instanceMatrix.needsUpdate = true;
+        }
+      }
+      return;
+    }
     cull.on = true;
     for (const m of world.chunks) { const sp = m.geometry.boundingSphere; m.visible = Math.hypot(sp.center.x - cx, sp.center.z - cz) - sp.radius < R; }
-    const R2 = (R * 0.55) ** 2;   // small things go a little sooner
+    const R2 = (R * 0.55) ** 2;
     for (const S of statics) {
-      const arr = S.o.instanceMatrix.array; let k = 0;
-      for (let i = 0; i < S.n; i++) { const dx = S.c[i * 2] - cx, dz = S.c[i * 2 + 1] - cz; if (dx * dx + dz * dz < R2) { arr.set(S.all.subarray(i * 16, i * 16 + 16), k * 16); k++; } }
+      const arr = S.o.instanceMatrix.array;
+      const cArr = S.col && S.o.instanceColor ? S.o.instanceColor.array : null;
+      let k = 0;
+      for (let i = 0; i < S.n; i++) {
+        const dx = S.c[i * 2] - cx, dz = S.c[i * 2 + 1] - cz;
+        if (dx * dx + dz * dz < R2) {
+          arr.set(S.all.subarray(i * 16, i * 16 + 16), k * 16);
+          if (cArr) cArr.set(S.col.subarray(i * 3, i * 3 + 3), k * 3);
+          k++;
+        }
+      }
       S.o.count = k; S.o.instanceMatrix.needsUpdate = true;
+      if (cArr) S.o.instanceColor.needsUpdate = true;
     }
   };
   const crowd = (stage) => { const f = [1, 0.75, 0.55, 0.45][stage]; if (peds) peds.limit = Math.round(PEDS0 * f); traffic.limit = Math.round(CARS0 * f); };
@@ -355,7 +395,7 @@ export async function start(o) {
     applyRes(); lowKit(low);
   };
   SET.on((k, v, S) => {
-    if (k && k !== "quality" && k !== "ps1") return;
+    if (k && k !== "quality" && k !== "ps1" && k !== "ps1Grit") return;
     if (k === "ps1" || k === null) { const on = S.ps1 !== false; if (on !== ps1) { ps1 = on; crunch(scene, on); } }
     if (k === "quality") perf.n = 0;
     applyQuality();
@@ -382,16 +422,40 @@ export async function start(o) {
     if (now - fpsT0 >= 500) { const f = fpsN * 1000 / (now - fpsT0); fpsEl.textContent = Math.round(f) + " FPS  " + (1000 / f).toFixed(1) + " ms"; fpsN = 0; fpsT0 = now; }
   };
   SET.on((k, v, S) => { if (k && k !== "fps") return; fpsEl.style.display = S.fps ? "block" : "none"; fpsN = 0; fpsT0 = 0; fpsEl.textContent = "-- FPS"; });
+
+  const syncAtmosphere = (dt, indoors) => {
+    sky.update(t, player.pos, camera.position, clockMin, dt);
+    FOG0 = sky.fogDensity * (low ? 1.45 : 1);
+    if (!travel.active) setFog(0);
+    blit.mat.uniforms.uTime.value = t;
+    blit.mat.uniforms.uMoodVig.value = indoors ? 0.24 : sky.moodVig;
+    blit.mat.uniforms.uMoodTint.value.copy(indoors ? _white : sky.moodTint);
+    vehicles.env.wetness = sky.wetness;
+    if (vehicles.fleet && vehicles.fleet.setNight) vehicles.fleet.setNight(sky.nightFactor);
+    if (o.sfx && o.sfx.weather) o.sfx.weather(sky.rainLevel, indoors);
+    if (world.props.lampMeshes && world.props.lampMeshes.lI) {
+      world.props.lampMeshes.lI.material.opacity = 0.04 + 0.54 * sky.nightFactor;
+    }
+    const autoFlash = sky.nightFactor > 0.68 && !indoors && !vehicles.driving;
+    const flashOn = flashOverride === null ? autoFlash : flashOverride;
+    if (flashOn && !vehicles.driving) {
+      flashLight.intensity = indoors ? 1.65 : 2.55;
+      flashLight.position.set(player.pos.x, player.pos.y + 1.48, player.pos.z);
+      camera.getWorldDirection(_flashDir);
+      flashTarget.position.copy(flashLight.position).addScaledVector(_flashDir, 12);
+    } else {
+      flashLight.intensity = 0;
+    }
+  };
+
   function loop(now) {
     if (!running) return;
     raf = requestAnimationFrame(loop);
     if (fpsCap && last && now - last < 1000 / fpsCap - 3) return;   // low quality: a steady 30
     const dt = Math.min(fpsCap ? 0.07 : 0.05, (now - (last || now)) / 1000); last = now; t += dt;
     cull(dt); fpsTick(now); const w0 = performance.now();
-    // the weapon wheel slows the world down; the camera and the wheel itself run at full speed
-    // a car first (it may take E for the door), then the gun, unless you're driving
-    clockMin += dt / 2; stats.played += dt;
-    if (bulletcam.active) {   // riding the round: the world all but stops; it has the camera
+    clockMin = (clockMin + dt / 2) % 1440; stats.played += dt;
+    if (bulletcam.active) {
       if (life.dead || life.busted) { bulletcam.cancel(); input.take(); }
       else {
         const ws = bulletcam.update(dt), d2 = dt * ws;
@@ -399,44 +463,53 @@ export async function start(o) {
           for (const m of Object.values(arsenal.models)) if (m.userData && m.userData.flash) m.userData.flash.visible = false;
           life.iframes = Math.max(life.iframes, 0.25);
           traffic.update(d2, player, vehicles, peds); gore.update(d2); if (peds) peds.update(d2, player); if (police) police.update(d2);
-          arsenal.tickFx(d2); player.animate(d2); sky.update(t, player.pos, camera.position); draw(); return;
+          arsenal.tickFx(d2); player.animate(d2); syncAtmosphere(d2, !!interiors.inside); draw(); return;
         }
-        input.take(); input.keys.delete("Mouse0");   // flush accumulated mouse/click while riding the round
+        input.take(); input.keys.delete("Mouse0");
       }
     }
-    if (travel.active) {   // the sky camera has the picture; the island keeps living under it
+    if (travel.active) {
       traffic.update(dt, player, vehicles, peds); gore.update(dt); vehicles.update(dt, { hit: () => false, down: () => false, keys: new Set() });
       player.animate(dt); if (peds) peds.update(dt, player);
-      if (travel.update(dt)) { sky.update(t, player.pos, camera.position); draw(); return; }
-      input.take(); rig.update(dt, input, player);   // landed: the follow camera takes over from here
+      if (travel.update(dt)) { syncAtmosphere(dt, false); draw(); return; }
+      input.take(); rig.update(dt, input, player);
     }
     const dw = dt * arsenal.timeScale * life.timeScale;
     let inCar = false;
     const px0 = player.pos.x, pz0 = player.pos.z;
-    const indoors = !!interiors.inside;   // inside, the street holds still until you come back out
+    const indoors = !!interiors.inside;
+    const busyMenu = !!interiors.shopMenu;
+    if (input.locked && !busyMenu && !homeLife.active && !interiors.watching && input.hit("KeyL")) {
+      const cur = flashOverride === null ? (sky.nightFactor > 0.68 && !indoors) : flashOverride;
+      flashOverride = !cur;
+      if (o.sfx && o.sfx.click) o.sfx.click();
+      hud.tip(flashOverride ? "Flashlight on." : "Flashlight off.", 1500);
+    }
     if (!indoors) traffic.update(dw, player, vehicles, peds);
     life.update(dt, input, dw); gore.update(dw);
-    // hold G to talk to someone (it takes Q and E while you do)
-    const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !(interiors.fadeT > 0), indoors });
+    // hold G to talk to someone (now works on indoor patrons & clerks too)
+    const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !busyMenu && !(interiors.fadeT > 0), indoors });
     const usedDoor = input.locked && !life.down && !vehicles.driving && !talking && interiors.update(dt, input, camera);
-    const down = life.down;   // dead or knocked flat: the body's a ragdoll, nobody's driving it
+    const down = life.down;
     const fading = interiors.fadeT > 0;
+    const menuNow = !!interiors.shopMenu;
     if (input.locked && !down) {
-      const used = usedDoor || fading || interiors.watching || homeLife.active || (indoors ? false : vehicles.update(dw, input));
+      const used = usedDoor || fading || interiors.watching || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, input));
       inCar = vehicles.driving;
       if (!inCar && !used && !talking) arsenal.update(dt, input);
-      else arsenal.suspend(inCar || homeLife.active || interiors.watching || fading);
+      else arsenal.suspend(inCar || homeLife.active || interiors.watching || menuNow || fading);
       startTips(dt);
     } else if (down) {
       vehicles.update(dw, { hit: () => false, down: () => false, keys: new Set() });
       arsenal.suspend(true); arsenal.tickFx(dw); player.aimYaw = null; rig.aim = 0;
     } else {
-      arsenal.suspend(vehicles.driving || homeLife.active || interiors.watching);
+      arsenal.suspend(vehicles.driving || homeLife.active || interiors.watching || menuNow);
     }
     if (inCar) { player.aimYaw = null; rig.aim = 0; arsenal.tickFx(dt); }
     rig.car = vehicles.car;
     if (homeLife.active) { player.animate(dw); homeLife.pose(dt); }
     else if (interiors.watching) { interiors.watchStep(dt); player.animate(dw); interiors.poseWatcher(dt); }
+    else if (menuNow) { player.animate(dw); }
     else if (input.locked && !inCar && !down && !vehicles.busy) { player.update(dw, input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
     else if (!inCar && !down && !vehicles.busy) player.animate(dw);
     if (peds && !indoors) peds.update(dw, player);
@@ -445,7 +518,7 @@ export async function start(o) {
     drones.update(dw, indoors);
     if (!input.locked || life.down || vehicles.driving) interiors.update(dt, { hit: () => false }, camera);
     rig.update(dt, input, player); interiors.watchCam(camera, dt); homeLife.cam(camera, dt);
-    sky.update(t, player.pos, camera.position);
+    syncAtmosphere(dt, indoors);
     hud.update(player, rig.yaw);
     { const m = Math.hypot(player.pos.x - px0, player.pos.z - pz0); if (m < 20) stats[inCar ? "drive" : "foot"] += m; }
     draw(); work.ms += performance.now() - w0; work.n++;
@@ -455,8 +528,12 @@ export async function start(o) {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); applyRes();
   });
 
-  const api = { interiors,
+  const api = { interiors, sky,
     input, hud, player,
+    setWeather(w, inst = true) { sky.setWeather(w, inst); },
+    setTime(m) { clockMin = ((m % 1440) + 1440) % 1440; syncAtmosphere(0, !!interiors.inside); },
+    advanceTime,
+    flashlight(on) { flashOverride = on === undefined ? null : !!on; },
     resume() { if (running) return; running = true; last = 0; input.active = true; raf = requestAnimationFrame(loop); interiors.pauseTV(false); },
     pause() { running = false; cancelAnimationFrame(raf); input.active = false; input.keys.clear(); input.pressed.clear(); bulletcam.cancel(); interiors.pauseTV(true); },
     lock() { input.lock(); },

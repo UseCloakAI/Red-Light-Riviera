@@ -17,12 +17,12 @@
    ducking into alleys or swapping into a clean car lets you slip past cones. */
 import * as THREE from "three";
 import { findBones, ik, turnWorld, wpos } from "./rig.js?v=dev";
-import { lanePoint } from "./world.js?v=dev";
+import { lanePoint, STATION_POS } from "./world.js?v=dev";
 import { shotgunModel } from "./weapons.js?v=dev";
 import { createSpotlight, updateSpotlight, setSpotlightVisible } from "./spotlight.js?v=dev";
 import { describeCar } from "./carmodels.js?v=dev";
 
-export const STATION = { x: 30, z: -150, name: "Marlowe Keys PD" };
+export const STATION = Object.assign(STATION_POS, { name: "Marlowe Keys PD" });
 const CARS = [0, 1, 2, 3, 4, 5], COPS_PER_CAR = 2, HELI_HP = 260;
 const SAY = {
   stop: ["Police! Stop right there!", "Freeze!", "Stay where you are!"],

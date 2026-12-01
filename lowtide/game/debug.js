@@ -11,6 +11,8 @@ export class DebugMenu {
     if (this.life) { const d0 = this.life.damage.bind(this.life); this.life.damage = (a, h) => (this.flags.god ? undefined : d0(a, h)); }
     this.items = [
       { label: "Wanted level", value: () => "★".repeat(this.police.level) + "☆".repeat(5 - this.police.level), left: () => this.want(-1), right: () => this.want(1), enter: () => this.want(1, true) },
+      { label: "Weather", value: () => (this.sky ? this.sky.weatherName : "—"), left: () => this.stepWeather(-1), right: () => this.stepWeather(1), enter: () => this.stepWeather(1) },
+      { label: "Time of day", value: () => (this.getClock ? this.getClock() : "—"), left: () => this.advanceTime && this.advanceTime(-120), right: () => this.advanceTime && this.advanceTime(120), enter: () => this.advanceTime && this.advanceTime(120) },
       { label: "Rapid fire (pistol)", value: () => (this.flags.rapid ? "On" : "Off"), toggle: "rapid" },
       { label: "Invincible", value: () => (this.flags.god ? "On" : "Off"), toggle: "god" },
       { label: "Infinite ammo", value: () => (this.flags.ammo ? "On" : "Off"), toggle: "ammo" },
@@ -38,6 +40,12 @@ export class DebugMenu {
   want(d, wrap) {
     let n = this.police.level + d; if (wrap && n > 5) n = 0; n = Math.max(0, Math.min(5, n));
     this.police.setLevel(n); if (n > 0) { this.police.seen = true; this.police.last.copy(this.player.pos); }
+  }
+  stepWeather(d) {
+    if (!this.sky) return;
+    const W = ["sunny", "overcast", "fog", "rain", "storm"];
+    const i = Math.max(0, W.indexOf(this.sky.weatherName));
+    this.sky.setWeather(W[(i + d + W.length) % W.length], true);
   }
   show() {
     this.open = true; this.sel = 0; this.input.keys.clear(); this.wasActive = this.input.active; this.input.active = false;

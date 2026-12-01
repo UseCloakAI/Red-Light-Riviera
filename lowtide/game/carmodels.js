@@ -14,6 +14,7 @@
 
    Car frame: +z forward, +y up, +x the driver's side (Marlowe Keys drives on the right, wheel on the left). */
 import * as THREE from "three";
+import { bakePS1Canvas } from "./ps1.js?v=dev";
 
 const TRIM = [0.09, 0.09, 0.1], CHROME = [0.62, 0.63, 0.66], RUBBER = [0.06, 0.06, 0.065], DASH = [0.11, 0.11, 0.12];
 
@@ -158,19 +159,36 @@ function subdivide(g, maxEdge) {
   for (let i = 0; i < P.length; i += 9) tri(P.slice(i, i + 3), P.slice(i + 3, i + 6), P.slice(i + 6, i + 9), 0);
   const ng = new THREE.BufferGeometry(); ng.setAttribute("position", new THREE.Float32BufferAttribute(out, 3)); ng.userData = g.userData; return ng;
 }
-// bake a list of parts into one geometry: position, normal, color, aPaint, aGlow
+// bake a list of parts into one geometry: position, normal, uv, color (with lower-body AO), aPaint, aGlow
 function bake(list, maxEdge) {
   const geos = list.map((g) => { let h = g.userData.shell && maxEdge ? subdivide(g, maxEdge) : g; if (h.index) h = h.toNonIndexed(); h.userData = g.userData; return h; });
   let n = 0; for (const g of geos) n += g.attributes.position.count;
-  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), paint = new Float32Array(n), glow = new Float32Array(n), shell = new Uint8Array(n), ranges = []; let o = 0;
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), uv = new Float32Array(n * 2), paint = new Float32Array(n), glow = new Float32Array(n), shell = new Uint8Array(n), ranges = []; let o = 0;
   for (const g of geos) {
-    const p = g.attributes.position.array, c = g.userData.col; pos.set(p, o * 3);
-    { let cx = 0, cy = 0, cz = 0; const k = g.attributes.position.count; for (let i = 0; i < k; i++) { cx += p[i * 3]; cy += p[i * 3 + 1]; cz += p[i * 3 + 2]; } ranges.push({ start: o, count: k, c: [cx / k, cy / k, cz / k], glow: g.userData.glow, tag: g.userData.tag || null }); }
-    for (let i = 0; i < g.attributes.position.count; i++) { col.set(c, (o + i) * 3); paint[o + i] = g.userData.paint; glow[o + i] = g.userData.glow; shell[o + i] = g.userData.shell ? 1 : 0; }
-    o += g.attributes.position.count;
+    const p = g.attributes.position.array, c = g.userData.col, k = g.attributes.position.count, gl = g.userData.glow;
+    pos.set(p, o * 3);
+    { let cx = 0, cy = 0, cz = 0; for (let i = 0; i < k; i++) { cx += p[i * 3]; cy += p[i * 3 + 1]; cz += p[i * 3 + 2]; } ranges.push({ start: o, count: k, c: [cx / k, cy / k, cz / k], glow: gl, tag: g.userData.tag || null }); }
+    // compute tri-planar box UVs + subtle vertical lower-chassis AO per triangle
+    for (let i = 0; i < k; i += 3) {
+      const ax = p[i * 3], ay = p[i * 3 + 1], az = p[i * 3 + 2];
+      const bx = p[(i + 1) * 3] - ax, by = p[(i + 1) * 3 + 1] - ay, bz = p[(i + 1) * 3 + 2] - az;
+      const cx2 = p[(i + 2) * 3] - ax, cy2 = p[(i + 2) * 3 + 1] - ay, cz2 = p[(i + 2) * 3 + 2] - az;
+      const nx = Math.abs(by * cz2 - bz * cy2), ny = Math.abs(bz * cx2 - bx * cz2), nz = Math.abs(bx * cy2 - by * cx2);
+      for (let j = 0; j < 3; j++) {
+        const vi = i + j, vx = p[vi * 3], vy = p[vi * 3 + 1], vz = p[vi * 3 + 2];
+        const ao = gl > 0.5 ? 1.0 : (0.64 + 0.36 * Math.max(0, Math.min(1, (vy - 0.16) / 0.62)));
+        col[(o + vi) * 3] = c[0] * ao; col[(o + vi) * 3 + 1] = c[1] * ao; col[(o + vi) * 3 + 2] = c[2] * ao;
+        paint[o + vi] = g.userData.paint; glow[o + vi] = gl; shell[o + vi] = g.userData.shell ? 1 : 0;
+        if (ny >= nx && ny >= nz) { uv[(o + vi) * 2] = vx * 0.55 + 0.5; uv[(o + vi) * 2 + 1] = vz * 0.55 + 0.5; }
+        else if (nx >= nz) { uv[(o + vi) * 2] = vz * 0.55 + 0.5; uv[(o + vi) * 2 + 1] = vy * 0.65; }
+        else { uv[(o + vi) * 2] = vx * 0.55 + 0.5; uv[(o + vi) * 2 + 1] = vy * 0.65; }
+      }
+    }
+    o += k;
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute("position", new THREE.BufferAttribute(pos, 3)); out.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  out.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
   out.setAttribute("aPaint", new THREE.BufferAttribute(paint, 1)); out.setAttribute("aGlow", new THREE.BufferAttribute(glow, 1));
   out.computeVertexNormals(); out.computeBoundingSphere(); out.userData.shell = shell; out.userData.ranges = ranges;
   return out;
@@ -179,9 +197,9 @@ function bake(list, maxEdge) {
 // the passenger's door: the driver's, mirrored across the car (and turned right side out again)
 function mirrorX(g) {
   const out = new THREE.BufferGeometry();
-  for (const n of ["position", "color", "aPaint", "aGlow"]) out.setAttribute(n, g.attributes[n].clone());
+  for (const n of ["position", "color", "uv", "aPaint", "aGlow"]) out.setAttribute(n, g.attributes[n].clone());
   const P = out.attributes.position, A = P.array; for (let i = 0; i < P.count; i++) A[i * 3] = -A[i * 3];
-  for (const n of ["position", "color", "aPaint", "aGlow"]) { const at = out.attributes[n], k = at.itemSize, a = at.array; for (let t = 0; t < at.count; t += 3) for (let j = 0; j < k; j++) { const x = a[(t + 1) * k + j]; a[(t + 1) * k + j] = a[(t + 2) * k + j]; a[(t + 2) * k + j] = x; } }
+  for (const n of ["position", "color", "uv", "aPaint", "aGlow"]) { const at = out.attributes[n], k = at.itemSize, a = at.array; for (let t = 0; t < at.count; t += 3) for (let j = 0; j < k; j++) { const x = a[(t + 1) * k + j]; a[(t + 1) * k + j] = a[(t + 2) * k + j]; a[(t + 2) * k + j] = x; } }
   out.computeVertexNormals(); out.computeBoundingSphere();
   const sh = g.userData.shell, sh2 = new Uint8Array(sh.length); for (let t = 0; t < sh.length; t += 3) { sh2[t] = sh[t]; sh2[t + 1] = sh[t + 2]; sh2[t + 2] = sh[t + 1]; }
   out.userData = { shell: sh2, ranges: g.userData.ranges.map((r) => ({ ...r, c: [-r.c[0], r.c[1], r.c[2]] })) };
@@ -342,10 +360,42 @@ export function driverGeometry(m) {
   const g = bake(P.list, 0); DRIVERS.set(m.id, g); return g;
 }
 
-/* materials. The body: lambert, flat, the vertex colours times the paint where aPaint is set (per instance, or a
-   uniform on a single car), and the lamps lighting themselves. The glass: tinted, see-through, a little shine. */
+// shared 64x64 weathered metallic/grime PS1 texture baked onto car bodies (works with Node mocks too)
+let CAR_TEX = null;
+function carTex() {
+  if (CAR_TEX) return CAR_TEX;
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas"); c.width = c.height = 64;
+  const g = c.getContext && c.getContext("2d");
+  if (!g) return null;
+  g.fillStyle = "#ebebeb"; g.fillRect(0, 0, 64, 64);
+  // subtle horizontal brushed paint grain & salt-air wear
+  for (let y = 0; y < 64; y++) {
+    const v = 224 + (((y * 29) ^ (y * 7)) & 15) - (y > 46 ? (y - 46) * 2 : 0);
+    g.fillStyle = `rgb(${v},${v},${v})`;
+    g.fillRect(0, y, 64, 1);
+  }
+  // faint micro-specks & panel seam lines
+  for (let i = 0; i < 42; i++) {
+    const x = (i * 37) & 63, y = (i * 53) & 63;
+    g.fillStyle = i % 3 === 0 ? "rgba(0,0,0,0.09)" : "rgba(255,255,255,0.08)";
+    g.fillRect(x, y, 2 + (i & 3), 1);
+  }
+  bakePS1Canvas(c, 22, 0.7, 0.14);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestMipmapLinearFilter;
+  CAR_TEX = t;
+  return t;
+}
+
+/* materials. The body: lambert, flat, textured with weathered PS1 grit, vertex colours times paint where aPaint is set,
+   and lamps lighting themselves. The glass: dark murky PS1 tinted Lambert (no shiny Phong plastic). */
 export function bodyMaterial(instanced) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const tex = carTex();
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, ...(tex ? { map: tex } : {}) });
   const u = { uPaint: { value: new THREE.Color(1, 1, 1) }, uGlow: { value: 1 } }; m.userData.u = u;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
@@ -358,12 +408,12 @@ export function bodyMaterial(instanced) {
           vColor.xyz = color.xyz * mix(vec3(1.0), uPaint, aPaint);
         #endif`);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vGlow; uniform float uGlow;")
-      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * vGlow * uGlow * 1.2;");
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * vGlow * uGlow * 1.25;");
   };
-  m.customProgramCacheKey = () => "carbody" + (instanced ? "i" : "");
+  m.customProgramCacheKey = () => "carbody2" + (instanced ? "i" : "");
   return m;
 }
 export function glassMaterial() {
-  return new THREE.MeshPhongMaterial({ color: 0x223040, specular: 0x9ab0c8, shininess: 60, transparent: true, opacity: 0.36, depthWrite: false, side: THREE.DoubleSide, vertexColors: true });
+  return new THREE.MeshLambertMaterial({ color: 0x16222c, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, vertexColors: true });
 }
 export function wheelMaterial() { return new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); }

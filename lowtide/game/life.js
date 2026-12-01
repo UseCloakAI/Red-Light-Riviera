@@ -6,23 +6,33 @@
    later (or sooner: Enter or Space) you wake outside Marlowe General with a bill. */
 import * as THREE from "three";
 import { findBones, Ragdoll } from "./rig.js?v=dev";
-import { lanePoint } from "./world.js?v=dev";
+import { lanePoint, HOSPITAL_POS } from "./world.js?v=dev";
 import { STATION } from "./police.js?v=dev";
 
 const LINES = ["CMON BRO...", "DEAD", "REALLY?", "FLATLINED", "NOT AGAIN", "WHY", "UNLUCKY", "COME ON MAN", "BRUH"];
-export const HOSPITAL = { x: -96, z: 14, yaw: Math.PI };   // Marlowe General, on Salt Street
+export const HOSPITAL = HOSPITAL_POS;   // Marlowe General, authored landmark on Salt Street
 const BILL = 150, BAIL = 300;
 
 export class Life {
   constructor({ player, world, rig, hud, root, blit, sfx, vehicles }) {
     Object.assign(this, { player, world, rig, hud, root, blit, sfx: sfx || {}, vehicles });
-    this.health = 100; this.dead = false; this.rag = null; this.t = 0; this.knock = 0; this.timeScale = 1; this.grey = 0; this.iframes = 0;
+    this.health = 100; this.armor = 0; this.dead = false; this.rag = null; this.t = 0; this.knock = 0; this.timeScale = 1; this.grey = 0; this.iframes = 0;
     this.el = root.querySelector(".wasted"); this.bar = root.querySelector(".health i");
+  }
+  addArmor(amt) {
+    this.armor = Math.max(0, Math.min(100, this.armor + amt));
+    this.sync();
   }
   // amount: health to take. hit: { point, dir (THREE.Vector3), force, cause }
   damage(amount, hit = {}) {
     if (this.dead || this.busted || amount <= 0 || this.iframes > 0) return;
-    this.health = Math.max(0, this.health - amount); this.sync();
+    let hpDmg = amount;
+    if (this.armor > 0) {
+      const absorb = Math.min(this.armor, amount * 0.8);
+      this.armor = Math.max(0, this.armor - absorb);
+      hpDmg = Math.max(0, amount - absorb);
+    }
+    this.health = Math.max(0, this.health - hpDmg); this.sync();
     if (this.gore && !(this.vehicles && this.vehicles.driving)) this.gore.hit(hit.point || this.player.pos.clone().setY(this.player.pos.y + 1.1), hit.dir || new THREE.Vector3(0, 0, 1), Math.min(2.5, 0.6 + amount / 30));
     if (this.sfx.grunt && this.health > 0) this.sfx.grunt({ female: true, pitch: 1 }, 0);
     if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, Math.min(1, amount / 40));
@@ -30,7 +40,10 @@ export class Life {
     if (this.health <= 0) return this.die(hit);
     if ((hit.force || 0) > 5 && !(this.vehicles && this.vehicles.driving)) this.fling(hit, 2.2);   // knocked flat, then up again
   }
-  sync() { if (this.bar) { this.bar.style.transform = `scaleX(${this.health / 100})`; this.bar.parentElement.classList.toggle("low", this.health < 30); } }
+  sync() {
+    if (this.bar) { this.bar.style.transform = `scaleX(${this.health / 100})`; this.bar.parentElement.classList.toggle("low", this.health < 30); }
+    if (this.hud && this.hud.setArmor) this.hud.setArmor(this.armor);
+  }
   ragdoll(hit) {
     const P = this.player; if (!P.model) return false;
     P.B = P.B || findBones(P.model); if (!P.B) return false;

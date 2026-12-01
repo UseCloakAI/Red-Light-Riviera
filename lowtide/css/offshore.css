@@ -252,6 +252,8 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 .cs-skip{position:absolute;right:28px;bottom:calc(11vh + 16px);font:700 12px/1 var(--fu);letter-spacing:.1em;text-transform:uppercase;color:#F7F2EA;opacity:.8;z-index:8}
 /* the E over a car's door handle: a key cap on a little stem, following the handle */
 /* health: a bar under the radar; the death screen */
+.armor{position:absolute;left:28px;bottom:25px;width:220px;height:5px;background:rgba(10,10,10,.6);box-shadow:0 0 0 2px rgba(10,10,10,.55);display:none}
+.armor i{position:absolute;inset:0;background:#4aa3e8;transform-origin:0 0;transition:transform .25s var(--e-out)}
 .health{position:absolute;left:28px;bottom:16px;width:220px;height:6px;background:rgba(10,10,10,.6);box-shadow:0 0 0 2px rgba(10,10,10,.55)}
 .health i{position:absolute;inset:0;background:#5fbf6a;transform-origin:0 0;transition:transform .25s var(--e-out)}
 .health.low i{background:#E5484D;animation:hpulse .8s ease-in-out infinite}

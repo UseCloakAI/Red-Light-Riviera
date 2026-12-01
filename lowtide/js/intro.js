@@ -572,9 +572,9 @@
     { k: "shake", label: "Camera shake", bool: true },
     { k: "subtitles", label: "Subtitles", bool: true },
     { k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High"], ["low", "Low"]], note: "Auto switches to low if the game runs slow. Low saves the most after a reload" },
-    { k: "ps1", label: "PS1 look", bool: true, note: "Off: sharp and smooth. The wobble changes on the next load" },
+    { k: "ps1", label: "PS1 look", bool: true, note: "Applies PS1 vertex wobble & crunched textures directly to models (zero screen gridlines)" },
+    { k: "ps1Grit", label: "PS1 grit", choice: [["off", "Off"], ["classic", "Classic"], ["heavy", "Heavy"]], note: "Model vertex snap & affine texture warp intensity (live)" },
     { k: "fps", label: "Show FPS", bool: true },
-    { k: "pixels", label: "Resolution", choice: [[200, "Crunchy, 200 lines"], [270, "Classic, 270 lines"], [360, "Sharp, 360 lines"], [480, "Clean, 480 lines"]], note: "Takes effect the next time the island loads" },
     { act: "tips", label: "Show tips again" },
     { act: "reset", label: "Restore defaults" }
   ], ssel = 0;

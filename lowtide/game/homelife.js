@@ -145,6 +145,40 @@ export class HomeLife {
   /* ---------------- the scenes ---------------- */
   start(kind) {
     const I = this.I(); if (!I || !this.props) return;
+    // Direct safehouse utility actions (no camera-hijack needed for quick heals/restock/sleep)
+    if (kind === "sleep") {
+      if (this.playerLife) { this.playerLife.health = 100; this.playerLife.sync(); }
+      if (this.advanceTime) this.advanceTime(360);
+      if (this.police && this.police.level <= 2) this.police.setLevel(0);
+      try {
+        if (this.hud) localStorage.setItem("lowtide_cash", String(this.hud.cash));
+        if (this.player.human && this.player.human.p) localStorage.setItem("lowtide_outfit", this.player.human.p.outfit || "");
+      } catch (e) { /* */ }
+      this.interiors.cut(() => this.say("Six hours later. Health restored and progress saved.", 3600));
+      return;
+    }
+    if (kind === "fridge") {
+      if (this.playerLife) { this.playerLife.health = Math.min(100, this.playerLife.health + 35); this.playerLife.sync(); }
+      this.say("Cold Tide Cola and leftovers. (+35 HP)", 2800);
+      if (this.sfx.click) this.sfx.click();
+      return;
+    }
+    if (kind === "stash") {
+      const A = this.arsenal;
+      if (A && A.list) {
+        const p = A.list.find((w) => w.id === "pistol"), sh = A.list.find((w) => w.id === "shotgun");
+        if (p) p.left = Math.max(p.left || 0, 72);
+        if (sh) sh.left = Math.max(sh.left || 0, 24);
+        if (A.weapon && this.hud) this.hud.weapon(A.weapon);
+      }
+      this.say("Restocked 9mm & 12-gauge shells from the footlocker.", 3000);
+      if (this.sfx.click) this.sfx.click();
+      return;
+    }
+    if (kind === "caseboard") {
+      this.openCaseboard();
+      return;
+    }
     const build = { brush: () => this.sBrush(), ready: () => this.sReady(), wardrobe: () => this.sWardrobe(), tour: () => this.sTour() }[kind];
     if (!build) return;
     if (this.cs) this.end();   // one scene at a time
@@ -155,6 +189,27 @@ export class HomeLife {
     if (S.hide) this.player.model && (this.player.model.visible = false);
     if (S.skip) { this.skipEl = this.skipEl || Object.assign(document.createElement("div"), { className: "cs-skip" }); this.skipEl.innerHTML = "<kbd>Space</kbd> Skip"; this.hud.root.appendChild(this.skipEl); }
     this.flash(0.25);
+  }
+  openCaseboard() {
+    if (this.cs) this.end();
+    const I = this.I();
+    const el = document.createElement("div");
+    el.style.cssText = "position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:460px;background:rgba(16,13,10,.92);border:2px solid #b88a5a;padding:22px 24px;color:#efe5d2;font:500 14px/1.55 Archivo,Arial,sans-serif;z-index:35;box-shadow:0 16px 40px rgba(0,0,0,.75)";
+    el.innerHTML = `<div style="font:900 16px/1.1 Chivo,Arial;letter-spacing:.14em;color:#e0b040;margin-bottom:10px">OTTOLINE CASE BOARD</div>
+      <p style="margin:0 0 8px"><b>VESSEL:</b> M/V Ottoline — 11 unmarked crates offloaded at Port Salt Pier 9 before the pilot inquiry.</p>
+      <p style="margin:0 0 8px"><b>LEADS:</b> Harbor Pilot license revoked on Purcell's sign-off. Brask cleared customs and left for the mainland via the Viaduct.</p>
+      <p style="margin:0 0 12px"><b>MARKERS:</b> Longshore Hall · Ashby Tidewater · Club Velvet · Marlowe Marina · Ruelas Bait &amp; Ice.</p>
+      <div style="font:700 12px Archivo,Arial;opacity:.78"><kbd>E</kbd> / <kbd>Space</kbd> / <kbd>Esc</kbd> Step back</div>`;
+    this.hud.root.appendChild(el);
+    this.menu = el;
+    const S = {
+      kind: "caseboard", t: 0, dur: Infinity, fired: new Set(),
+      shots: [{ d: 600, p: this.W(I.w - 2.1, 1.55, 2.0), at: this.W(I.w - 0.05, 1.65, 2.0), pan: 0, tilt: 0, fov: 48 }],
+      input: (input) => { if (input.hit("KeyE") || input.hit("Space") || input.hit("Escape") || input.hit("Backspace")) this.end(); },
+      done: () => { if (this.menu) { this.menu.remove(); this.menu = null; } }
+    };
+    this.cs = S;
+    this.hud.root.classList.add("cine", "keephelp");
   }
   end() {
     clearTimeout(this.tourT); this.tourT = 0;

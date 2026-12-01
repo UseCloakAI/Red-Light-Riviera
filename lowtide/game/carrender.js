@@ -12,6 +12,7 @@
    - Wheels sit on the road under each corner and turn with the steering and the speed; the body rides above them. */
 import * as THREE from "three";
 import { MODELS, buildModel, wheelGeometry, driverGeometry, bodyMaterial, glassMaterial, wheelMaterial } from "./carmodels.js?v=dev";
+import { flat } from "./ps1.js?v=dev";
 
 const FINE = 0.3;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, "YXZ"), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _v = new THREE.Vector3(), _c = new THREE.Color();
@@ -19,8 +20,9 @@ const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphe
 
 // join baked geometries (same attributes) into one
 function join(list) {
-  const names = ["position", "color", "aPaint", "aGlow"], out = new THREE.BufferGeometry();
+  const names = ["position", "color", "uv", "aPaint", "aGlow"], out = new THREE.BufferGeometry();
   for (const n of names) {
+    if (!list[0].attributes[n]) continue;
     const size = list[0].attributes[n].itemSize, tot = list.reduce((a, g) => a + g.attributes[n].array.length, 0), arr = new Float32Array(tot); let o = 0;
     for (const g of list) { arr.set(g.attributes[n].array, o); o += g.attributes[n].array.length; }
     out.setAttribute(n, new THREE.BufferAttribute(arr, size));
@@ -30,7 +32,7 @@ function join(list) {
 // a copy with its own position, colour, paint and glow (the things a dent, a scrape or a broken lamp change)
 function own(g) {
   const out = new THREE.BufferGeometry();
-  for (const n of ["position", "color", "aPaint", "aGlow", "normal"]) if (g.attributes[n]) out.setAttribute(n, g.attributes[n].clone());
+  for (const n of ["position", "color", "uv", "aPaint", "aGlow", "normal"]) if (g.attributes[n]) out.setAttribute(n, g.attributes[n].clone());
   out.userData = { shell: g.userData.shell, ranges: g.userData.ranges, orig: g.attributes.position.array.slice() };
   out.boundingSphere = g.boundingSphere.clone(); return out;
 }
@@ -161,7 +163,26 @@ export class Fleet {
     const dmat = bodyMaterial(true);
     this.dummies = MODELS.map((m) => { const im = inst(driverGeometry(m), dmat, 24); im.setColorAt(0, _c.set(0xffffff)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); return { m, im, n: 0, cap: 24 }; });
     this.dummyBy = Object.fromEntries(this.dummies.map((d) => [d.m.id, d]));
-    this.meshes = [...this.batches.flatMap((b) => [b.body, b.glass]), this.wheels, this.brakes, this.inds, this.barR, this.barB, ...this.dummies.map((d) => d.im)];
+    // instanced soft-edged dark contact shadow beneath every car (1 draw call, flat no-snap)
+    let shTex = null;
+    if (typeof document !== "undefined") {
+      const sc = document.createElement("canvas"); sc.width = sc.height = 64;
+      const sg = sc.getContext && sc.getContext("2d");
+      if (sg) {
+        const gr = sg.createRadialGradient(32, 32, 8, 32, 32, 31);
+        gr.addColorStop(0, "rgba(0,0,0,0.72)"); gr.addColorStop(0.68, "rgba(0,0,0,0.52)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+        sg.fillStyle = gr; sg.fillRect(0, 0, 64, 64);
+        shTex = new THREE.CanvasTexture(sc); shTex.magFilter = THREE.NearestFilter;
+      }
+    }
+    const shMat = new THREE.MeshBasicMaterial({ color: 0x05070a, map: shTex, transparent: true, opacity: 0.72, depthWrite: false, ...flat(-2) });
+    this.shadows = inst(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shMat, 256, 1);
+    this.meshes = [...this.batches.flatMap((b) => [b.body, b.glass]), this.wheels, this.shadows, this.brakes, this.inds, this.barR, this.barB, ...this.dummies.map((d) => d.im)];
+  }
+  setNight(nf) {
+    const g = 0.55 + 1.15 * Math.max(0, Math.min(1, nf || 0));
+    for (const b of this.batches) if (b.body.material.userData.u) b.body.material.userData.u.uGlow.value = g;
+    for (const d of this.details) if (!d.charred && d.mat.userData.u) d.mat.userData.u.uGlow.value = g;
   }
   // grow a batch that's run out of room (rare: lots of one model in view)
   grow(b, key, cap2) {
@@ -172,7 +193,7 @@ export class Fleet {
       im.setColorAt(0, _c.set(0xffffff)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
       if (prev > 0) im.instanceColor.array.set(old.instanceColor.array.subarray(0, prev * 3));
     }
-    this.scene.remove(old); old.dispose(); b[key] = im; this.meshes = [...this.batches.flatMap((x) => [x.body, x.glass]), this.wheels, this.brakes, this.inds, this.barR, this.barB, ...this.dummies.map((d) => d.im)];
+    this.scene.remove(old); old.dispose(); b[key] = im; this.meshes = [...this.batches.flatMap((x) => [x.body, x.glass]), this.wheels, this.shadows, this.brakes, this.inds, this.barR, this.barB, ...this.dummies.map((d) => d.im)];
     return im;
   }
   // the body's world matrix: position on its springs, heading, the ground's slope and the body's pitch and roll
@@ -195,7 +216,7 @@ export class Fleet {
     cam.updateMatrixWorld(); _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm);
     const cx = cam.position.x, cz = cam.position.z, R2 = this.range * this.range;
     for (const b of this.batches) b.n = 0; for (const d of this.dummies) d.n = 0;
-    let nw = 0, nb = 0, ni = 0, nbar = 0;
+    let nw = 0, ns = 0, nb = 0, ni = 0, nbar = 0;
     const blink = (k) => ((this.t * 1.6 + k * 0.13) % 1) < 0.5, flash = (k) => ((this.t * 4.2 + k * 0.3) % 1);
     for (const c of cars) {
       if (c.hidden || !c.m) { if (c.detail) c.detail.hide(); continue; }
@@ -209,6 +230,13 @@ export class Fleet {
       else {
         let b = this.byId[m.id]; if (b.n >= b.cap) { b.cap *= 2; this.grow(b, "body", b.cap); this.grow(b, "glass", b.cap); }
         b.body.setMatrixAt(b.n, M); b.glass.setMatrixAt(b.n, M); b.body.setColorAt(b.n, _c.set(c.paint ?? 0xffffff)); b.n++;
+      }
+      // grounded contact shadow underneath the car
+      if (ns < this.shadows.instanceMatrix.count && (c.airT || 0) < 0.35) {
+        const gy = c.gy !== undefined ? c.gy : (c.y || 0);
+        _e.set(-(c.gp || 0), c.a, c.gr || 0); _q.setFromEuler(_e);
+        _l.compose(_p.set(c.x, gy + 0.04, c.z), _q, _v.set(m.W * 1.18, 1, m.L * 1.08));
+        this.shadows.setMatrixAt(ns++, _l);
       }
       // someone at the wheel, far off
       if (c.dummy) { const d = this.dummyBy[m.id]; if (d.n >= d.cap) { d.cap *= 2; d.im = this.grow(d, "im", d.cap); } d.im.setMatrixAt(d.n, M); d.im.setColorAt(d.n, _c.set(c.shirt ?? 0x405060)); d.n++; }
@@ -251,6 +279,6 @@ export class Fleet {
     for (const b of this.batches) { b.body.count = b.glass.count = b.n; b.body.visible = b.glass.visible = b.n > 0; if (b.n) { b.body.instanceMatrix.needsUpdate = b.glass.instanceMatrix.needsUpdate = true; b.body.instanceColor.needsUpdate = true; } }
     for (const d of this.dummies) { d.im.count = d.n; d.im.visible = d.n > 0; if (d.n) { d.im.instanceMatrix.needsUpdate = true; d.im.instanceColor.needsUpdate = true; } }
     const fin = (im, n) => { im.count = n; im.visible = n > 0; if (n) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; } };
-    fin(this.wheels, nw); fin(this.brakes, nb); fin(this.inds, ni); fin(this.barR, nbar); fin(this.barB, nbar);
+    fin(this.wheels, nw); fin(this.shadows, ns); fin(this.brakes, nb); fin(this.inds, ni); fin(this.barR, nbar); fin(this.barB, nbar);
   }
 }

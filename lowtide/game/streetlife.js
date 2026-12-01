@@ -532,7 +532,7 @@ export class StreetLife {
     if (this.cool <= 0) { if (input.hit("KeyQ")) this.speak(pd, "greet"); else if (input.hit("KeyE")) this.speak(pd, "taunt"); }
     return true;
   }
-  valid(pd) { return pd && !pd.dead && !(pd.down > 0) && !pd.inCar && pd.h.group.visible && !pd.cop && !pd.npc; }
+  valid(pd) { return pd && !pd.dead && !(pd.down > 0) && !pd.inCar && pd.h.group.visible && !pd.cop && (!pd.npc || pd.indoors); }
   // whoever's nearest the middle of the view, within talking distance
   target() {
     const P = this.player.pos, cam = this.rig.cam, f = cam.getWorldDirection(new THREE.Vector3()); f.y = 0; f.normalize();
