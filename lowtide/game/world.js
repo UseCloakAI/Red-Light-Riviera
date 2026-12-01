@@ -518,7 +518,12 @@ export async function buildWorld(scene, opts = {}) {
     add(new THREE.Mesh(new THREE.CylinderGeometry(14.02, 14.02, KERB + 0.02, 48, 1, true).translate(10, KERB / 2 - 0.005, 10), L({ color: kerbCol, side: THREE.DoubleSide })), false, true);
   }
   add(new THREE.Mesh(new THREE.CircleGeometry(4.2, 16).rotateX(-Math.PI / 2).translate(10, 0.62, 10), kit.M.water));
-  for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; palms.push([10 + Math.cos(a) * 11, 10 + Math.sin(a) * 11]); benches.push({ x: 10 + Math.cos(a + 0.3) * 8.2, z: 10 + Math.sin(a + 0.3) * 8.2, a: Math.atan2(-Math.cos(a + 0.3), -Math.sin(a + 0.3)) + Math.PI }); }
+  for (let k = 0; k < 10; k++) {
+    const a = k / 10 * Math.PI * 2, px = 10 + Math.cos(a) * 11, pz = 10 + Math.sin(a) * 11;
+    const bx = 10 + Math.cos(a + 0.3) * 8.2, bz = 10 + Math.sin(a + 0.3) * 8.2, ba = Math.atan2(-Math.cos(a + 0.3), -Math.sin(a + 0.3)) + Math.PI;
+    palms.push([px, pz]); grid.circle(px, pz, 0.3, 9);
+    benches.push({ x: bx, z: bz, a: ba }); grid.obb(bx, bz, 0.9, 0.3, -ba, 0.5);
+  }
 
   /* ---- props: instanced ---- */
   const dark = L({ color: 0x2b2e35 });

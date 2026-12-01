@@ -94,6 +94,7 @@ export class Routines {
   body(pd) { return pd.body || (pd.body = Body.of(pd.h.group, pd.h.bones)); }
   start(p) {
     const pd = p.pd; pd.mode = "idle"; pd.wait = 0; pd.path = null; pd.gest = null; pd.gT = 0; pd.st = 0; pd.tSeat = Math.random() * 20;
+    pd.paying = false; pd.paid = false; pd.paidT = 0; pd.chatT = 0; pd.chatDone = null;
     pd.h.group.position.y = 0;
     if (p.act) { this.take(p, p.act, true); return; }
     this.next(p, true);
@@ -142,6 +143,12 @@ export class Routines {
     }
     if (p.role === "sitter") { const a = this.free("sit"); if (a) { this.take(p, a, now); return; } }
     if (p.role === "pool") { const a = this.free("pool"); if (a) { this.take(p, a, now); return; } }
+    if (now && !p.act) {
+      // no matching act in a small room: place safely inside the room instead of (0,0,0)
+      const [dx, dz] = this.room.door || [this.room.w / 2, 1.5];
+      pd.h.group.position.set(this.ox + dx, 0, this.oz + Math.min(this.room.d - 1.2, dz + 1.8));
+      pd.h.group.rotation.y = 0;
+    }
     if (p.role === "waiter") { pd.mode = "stand"; pd.wait = 8 + R() * 10; return; }
     pd.mode = "stand"; pd.wait = 3 + R() * 4;
   }
@@ -155,9 +162,14 @@ export class Routines {
     for (const p of this.people) {
       const pd = p.pd; if (pd.dead || !pd.h) continue;
       const g = pd.h.group;
+      if (pd.paidT > 0 && (pd.paidT -= dt) <= 0) pd.paid = false;
+      if (pd.mode === "chat") {
+        if (this.alarm) { pd.chatT = 0; pd.chatDone = null; pd.mode = "watch"; }
+        else { this.standing(p, dt, player); if ((pd.chatT -= dt) <= 0) { const fn = pd.chatDone; pd.chatDone = null; if (fn) fn(); else pd.mode = "stand"; } continue; }
+      }
       if (pd.mode === "away") { if (this.alarm) continue; pd.wait -= dt; if (pd.wait <= 0) { const [dx, dz] = this.room.door; g.position.set(this.ox + dx, 0, this.oz + dz + 0.2); g.rotation.y = 0; g.visible = true; pd.mode = "idle"; this.next(p); } continue; }
       if (pd.mode === "walk") { if (this.alarm) { pd.mode = "watch"; } else { this.step(p, dt, player); continue; } }
-      if (pd.mode === "turn") { this.anim(pd, dt, 0); const d = wrap(pd.turnTo - g.rotation.y); g.rotation.y += Math.sign(d) * Math.min(Math.abs(d), dt * (1.2 + Math.abs(d) * 3)); if (Math.abs(d) < 0.02) { g.rotation.y = pd.turnTo; const t = pd.then; pd.then = null; t && t(); } continue; }
+      if (pd.mode === "turn") { if (this.alarm) { pd.then = null; pd.mode = "watch"; } else { this.anim(pd, dt, 0); const d = wrap(pd.turnTo - g.rotation.y); g.rotation.y += Math.sign(d) * Math.min(Math.abs(d), dt * (1.2 + Math.abs(d) * 3)); if (Math.abs(d) < 0.02) { g.rotation.y = pd.turnTo; const t = pd.then; pd.then = null; t && t(); } continue; } }
       if (pd.mode === "sitdown" || pd.mode === "sit" || pd.mode === "standup") { this.sitting(p, dt, player); continue; }
       if (this.alarm || pd.mode === "watch") { this.watch(pd, dt, player); continue; }
       pd.wait -= dt;
@@ -171,10 +183,9 @@ export class Routines {
     }
   }
   payUp(p) {
-    p.pd.paid = true; const w = this.worker; if (!w || w.dead) return;
+    p.pd.paid = true; p.pd.paidT = 8; const w = this.worker; if (!w || w.dead) return;
     this.gesture(w, "agree", 1.4); this.gesture(p.pd, "agree", 1.2);
     const L = PAY[this.kind] || PAY.store; if (this.say && this.near(w, 9)) this.say(L[(this.R() * L.length) | 0], w);
-    setTimeout(() => { p.pd.paid = false; }, 8000);
   }
   rounds(p) {   // the waitress: out to someone seated, a word, back behind the counter
     const pd = p.pd, seated = this.people.filter((q) => q !== p && q.pd.mode === "sit" && !q.pd.dead);
@@ -182,7 +193,7 @@ export class Routines {
     const q = seated[(this.R() * seated.length) | 0], [qx, qz] = this.pos(q.pd), [hx, hz] = this.home;
     const back = () => this.walk(p, hx, hz, () => this.turnTo(p, this.homeFace || 0, () => { pd.mode = "stand"; pd.wait = 12 + this.R() * 15; }));
     const fy = q.pd.h.group.rotation.y;
-    this.walk(p, qx + Math.sin(fy) * 0.75, qz + Math.cos(fy) * 0.75, () => this.turnTo(p, fy + Math.PI, () => { pd.mode = "chat"; pd.wait = 99; this.gesture(pd, "agree", 1); const L = WAIT[this.kind]; if (L && this.say && this.near(pd, 7)) this.say(L[(this.R() * L.length) | 0], pd); setTimeout(back, 3200); }));
+    this.walk(p, qx + Math.sin(fy) * 0.75, qz + Math.cos(fy) * 0.75, () => this.turnTo(p, fy + Math.PI, () => { pd.mode = "chat"; pd.chatT = 3.2; pd.chatDone = back; this.gesture(pd, "agree", 1); const L = WAIT[this.kind]; if (L && this.say && this.near(pd, 7)) this.say(L[(this.R() * L.length) | 0], pd); }));
   }
   near(pd, r) { const g = pd.h.group.position, P = this.playerPos; return P && Math.hypot(P.x - g.x, P.z - g.z) < r; }
   gesture(pd, clip, sec) { if (pd.act && pd.act[clip]) { pd.gest = clip; pd.gT = sec; pd.act[clip].time = 0; } }

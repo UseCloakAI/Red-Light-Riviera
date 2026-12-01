@@ -14,25 +14,29 @@ import * as THREE from "three";
 
 const BASE = new URL("../assets/human/", import.meta.url);
 const url = (p) => new URL(p, BASE).href;
-let DATA = null;
+let DATA = null, DATA_P = null;
 
-export async function loadHumanData() {
-  if (DATA) return DATA;
-  const [meta, bin, motion] = await Promise.all([
-    fetch(url("human.json?v=dev")).then((r) => r.json()),
-    fetch(url("human.bin?v=dev")).then((r) => r.arrayBuffer()),
-    fetch(url("motion.json?v=dev")).then((r) => r.json())
-  ]);
-  const T = { f32: Float32Array, i16: Int16Array, u16: Uint16Array, u32: Uint32Array, u8: Uint8Array, i8: Int8Array };
-  const view = (d) => new T[d.t](bin, d.o, d.n);
-  DATA = { meta, motion, view, proxies: Object.fromEntries(meta.proxies.map((p) => [p.kind + ":" + p.id, p])) };
-  DATA.base = view(meta.base);
-  DATA.macro = view(meta.macro.data);
-  DATA.bodyRV = view(meta.body.rv);
-  DATA.bodyIndex = view(meta.body.index);
-  // which base vertices belong to the rendered body (for the ground line)
-  DATA.bodyVerts = Uint32Array.from(new Set(DATA.bodyRV));
-  return DATA;
+export function loadHumanData() {
+  if (DATA) return Promise.resolve(DATA);
+  if (DATA_P) return DATA_P;
+  DATA_P = (async () => {
+    const [meta, bin, motion] = await Promise.all([
+      fetch(url("human.json?v=dev")).then((r) => r.json()),
+      fetch(url("human.bin?v=dev")).then((r) => r.arrayBuffer()),
+      fetch(url("motion.json?v=dev")).then((r) => r.json())
+    ]);
+    const T = { f32: Float32Array, i16: Int16Array, u16: Uint16Array, u32: Uint32Array, u8: Uint8Array, i8: Int8Array };
+    const view = (d) => new T[d.t](bin, d.o, d.n);
+    DATA = { meta, motion, view, proxies: Object.fromEntries(meta.proxies.map((p) => [p.kind + ":" + p.id, p])) };
+    DATA.base = view(meta.base);
+    DATA.macro = view(meta.macro.data);
+    DATA.bodyRV = view(meta.body.rv);
+    DATA.bodyIndex = view(meta.body.index);
+    // which base vertices belong to the rendered body (for the ground line)
+    DATA.bodyVerts = Uint32Array.from(new Set(DATA.bodyRV));
+    return DATA;
+  })();
+  return DATA_P;
 }
 
 /* ---------------- parameters ---------------- */
@@ -285,9 +289,9 @@ export class Human {
     for (let t = 0; t < I.length; t += 3) if (!del[rv[I[t]]] && !del[rv[I[t + 1]]] && !del[rv[I[t + 2]]]) keep.push(I[t], I[t + 1], I[t + 2]);
     this.body.geometry.setIndex(keep);
   }
-  update(params, rebuildParts) {
+  update(params, rebuildParts = true) {
     const D = this.D, p = this.p = JSON.parse(JSON.stringify(params));
-    if (rebuildParts || true) {
+    if (rebuildParts) {
       this.setPart("eyes", "eyes", "high-poly", p.eyes);
       this.setPart("brows", "brows", p.brows, p.browColor);
       if (!this.lite) this.setPart("lashes", "lashes", p.lashes || "eyelashes01");   // crowds skip lashes
@@ -348,6 +352,8 @@ export class Human {
   }
   headPosition() { const i = this.bones.findIndex((b) => b.name === "head"); return this.heads[i].clone(); }
   dispose() {
+    if (this.skeleton && this.skeleton.dispose) this.skeleton.dispose();
+    if (this.bodyMat && this.bodyMat.map) this.bodyMat.map.dispose();
     this.group.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
   }
 }

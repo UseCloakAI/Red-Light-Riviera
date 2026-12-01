@@ -48,7 +48,8 @@ export async function openCreator(o) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   root.querySelector(".cc-view").appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.4; pm.dispose();
+  const pm = new THREE.PMREMGenerator(renderer), roomEnv = new RoomEnvironment(), envRT = pm.fromScene(roomEnv, 0.04);
+  scene.environment = envRT.texture; scene.environmentIntensity = 0.4; pm.dispose(); roomEnv.dispose();
   // backdrop: a curved sweep fading from dusk violet to night
   const sweep = new THREE.Mesh(new THREE.SphereGeometry(30, 48, 24), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
@@ -141,7 +142,8 @@ export async function openCreator(o) {
     root.querySelector(".cc-random").hidden = false;
     buildTabs(); schedule(true); showTab(0, quiet);
   }
-  modeEl.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { if (b.dataset.m !== mode) setMode(b.dataset.m); }));
+  const ac = new AbortController(), sig = { signal: ac.signal };
+  modeEl.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { if (b.dataset.m !== mode) setMode(b.dataset.m); }, sig));
 
   function flat(list) { const out = []; for (const r of list) { out.push(r); if (r.type === "more" && openMore[r.label]) out.push(...r.rows); } return out; }
   function rowHtml(r, i) {
@@ -210,14 +212,15 @@ export async function openCreator(o) {
   }
 
   /* ---------- live rebuild ---------- */
-  let pending = false, full = false, clipT = 0;
+  let pending = false, full = false, clipT = 0, schedRaf = 0;
   function schedule(final) {
     if (final) full = true;
     if (pending) return; pending = true;
-    requestAnimationFrame(() => {
-      pending = false;
+    schedRaf = requestAnimationFrame(() => {
+      pending = false; schedRaf = 0;
+      if (!running) return;
       human.update(p);
-      clearTimeout(clipT); clipT = setTimeout(playIdle, full ? 0 : 140); full = false;
+      clearTimeout(clipT); clipT = setTimeout(() => { if (running) playIdle(); }, full ? 0 : 140); full = false;
       listEl.querySelectorAll(".cc-row").forEach((el) => { const r = rows[+el.dataset.i]; if (r && r.type === "slider") refreshLabel(el, r); });
     });
   }
@@ -243,10 +246,11 @@ export async function openCreator(o) {
   /* ---------- camera, orbit, loop ---------- */
   let spin = 0.35, spinV = 0, drag = null, zoom = 0;
   const view = root.querySelector(".cc-view");
-  view.addEventListener("pointerdown", (e) => { drag = e.clientX; view.setPointerCapture(e.pointerId); });
-  view.addEventListener("pointermove", (e) => { if (drag != null) { spinV = (e.clientX - drag) * 0.01; spin += spinV; drag = e.clientX; } });
-  view.addEventListener("pointerup", () => { drag = null; });
-  view.addEventListener("wheel", (e) => { zoom = Math.max(-0.6, Math.min(0.6, zoom + e.deltaY * 0.0015)); e.preventDefault(); }, { passive: false });
+  view.addEventListener("pointerdown", (e) => { drag = e.clientX; view.setPointerCapture(e.pointerId); }, sig);
+  view.addEventListener("pointermove", (e) => { if (drag != null) { spinV = (e.clientX - drag) * 0.01; spin += spinV; drag = e.clientX; } }, sig);
+  view.addEventListener("pointerup", () => { drag = null; }, sig);
+  view.addEventListener("pointercancel", () => { drag = null; }, sig);
+  view.addEventListener("wheel", (e) => { zoom = Math.max(-0.6, Math.min(0.6, zoom + e.deltaY * 0.0015)); e.preventDefault(); }, { passive: false, signal: ac.signal });
   const cur = { pos: new THREE.Vector3(0.9, 1.0, 6.2), look: new THREE.Vector3(0, 0.92, 0) };
   let running = true, last = performance.now(), raf = 0;
   function frame(now) {
@@ -281,7 +285,7 @@ export async function openCreator(o) {
     else if (k === "ArrowRight") { nudge(1); e.preventDefault(); }
     else if (k === "r" || k === "R") randomize();
     else if (k === "Tab") { setMode(mode === "story" ? "online" : "story"); e.preventDefault(); }
-    else if (k === "Enter") done();
+    else if (k === "Enter") { e.preventDefault(); done(); }
     else if (k === "Escape") cancel();
   };
   addEventListener("keydown", onKey);
@@ -296,8 +300,11 @@ export async function openCreator(o) {
   let resolveDone;
   const result = new Promise((r) => (resolveDone = r));
   function close() {
-    running = false; cancelAnimationFrame(raf); removeEventListener("keydown", onKey); removeEventListener("resize", onResize);
-    human.dispose(); renderer.dispose(); renderer.domElement.remove();
+    if (!running) return;
+    running = false; cancelAnimationFrame(raf); cancelAnimationFrame(schedRaf); clearTimeout(clipT);
+    ac.abort(); removeEventListener("keydown", onKey); removeEventListener("resize", onResize);
+    human.dispose(); envRT.dispose(); sweep.geometry.dispose(); sweep.material.dispose(); floor.geometry.dispose(); floor.material.dispose();
+    renderer.dispose(); renderer.domElement.remove();
   }
   function done() {
     const story = lockStory(chars.story);

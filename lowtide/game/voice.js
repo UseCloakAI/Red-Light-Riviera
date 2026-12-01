@@ -37,7 +37,7 @@ export function makeVoice(sfx) {
   try {
     worker = new Worker(new URL("./voice-worker.js?v=dev", import.meta.url), { type: "module" });
     worker.onmessage = (e) => { const w = waiting.get(e.data.id); waiting.delete(e.data.id); if (w && e.data.pcm) w(e.data.pcm, e.data.rate); };
-    worker.onerror = (e) => { console.warn("Offshore: voices unavailable", e.message || e); worker = null; };
+    worker.onerror = (e) => { console.warn("Offshore: voices unavailable", e.message || e); if (worker) worker.terminate(); worker = null; waiting.clear(); };
   } catch (e) { console.warn("Offshore: voices unavailable", e); }
   const render = (text, opt, done) => { if (!worker) return; const id = ++seq; waiting.set(id, done); worker.postMessage({ id, text, opt }); if (waiting.size > 12) waiting.delete(waiting.keys().next().value); };
   return {

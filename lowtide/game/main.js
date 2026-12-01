@@ -156,7 +156,7 @@ export async function start(o) {
   wrap(vehicles, "breakHydrant", () => stats.hydrants++);
   wrap(vehicles, "enter", (c) => { if (c && c.ai !== undefined) stats.hijacks++; });
   wrap(life, "die", () => stats.deaths++);
-  wrap(life, "respawn", () => { stats.bills += 150; });
+  if (life && life.respawn) { const r0 = life.respawn.bind(life); life.respawn = () => { const jail = !!life.busted; r0(); stats.bills += jail ? 300 : 150; }; }
   if (peds && peds.damage) { const d0 = peds.damage.bind(peds); peds.damage = (pd, hit) => {
     const was = pd.dead; const r = d0(pd, hit); if (!was && pd.dead) { stats.downed++; if (pd.cop && hit && hit.byPlayer) stats.copsDowned++; }
     if (police && hit && hit.byPlayer && !was) police.crime(pd.dead ? (pd.cop ? "copkill" : "murder") : (pd.cop ? "copassault" : "assault"), pd.h.group.position);
@@ -178,11 +178,11 @@ export async function start(o) {
   const setFog = (k) => { const d = FOG0 * (1 - 0.72 * k); scene.fog.density = d; for (const u of fogMats) u.value = d; };
   const travel = new Travel({ world, player, rig, camera, blit, sfx: o.sfx || {}, hud, vehicles, life, setFog, onArrive: (sp) => { stats.trips++; hud.area = null; } });
   /* headshots: every one counts; the first, and every few after, rides the bullet cam */
-  const bulletcam = new BulletCam({ scene, camera, rig, blit, sfx: o.sfx || {}, hud });
+  const bulletcam = new BulletCam({ scene, camera, rig, blit, sfx: o.sfx || {}, hud, world });
   let heads = 0, nextCine = 1;
   arsenal.onHeadshot = (hit, dir, muzzle, apply) => {
     heads++; stats.headshots++;
-    if (heads < nextCine || bulletcam.active || travel.active || life.down || vehicles.driving) return false;
+    if (heads < nextCine || bulletcam.active || travel.active || life.down || vehicles.driving || interiors.inside) return false;
     nextCine = heads + 3 + ((Math.random() * 3) | 0);
     const pd = hit.ped;
     return bulletcam.start({ from: muzzle, to: hit.point, dir, apply, body: () => (pd.rag ? pd.rag.p[0] : pd.h.group.position) });
@@ -194,7 +194,7 @@ export async function start(o) {
   // the police's hooks into everything else
   const homeLife = new HomeLife({ interiors, player, hud, sfx: o.sfx || {}, camera }); interiors.life = homeLife;
   hud.home = interiors.home || null; hud.blips = () => police.blips().concat(drones.blips()); travel.police = police; interiors.police = police; travel.interiors = interiors; arsenal.targets = () => police.targets().concat(drones.targets());
-  life.onRespawn = (jail) => { police.reset(); if (jail) stats.busted++; };
+  life.onRespawn = (jail) => { if (interiors.inside) interiors.forceLeave(); if (bulletcam.cancel) bulletcam.cancel(); police.reset(); if (jail) stats.busted++; };
   police.onLevel = (n) => { stats.maxWanted = Math.max(stats.maxWanted, n); if (n > 0) hud.tipOnce("wanted", TIPS.wanted); };
   { const enter0 = vehicles.enter.bind(vehicles); vehicles.enter = (c) => { if (c.cop) police.crime("copcar", c); else if (c.ai) police.crime("carjack", c); return enter0(c); }; }
   wrap(vehicles, "explode", (c) => { if (performance.now() - (c.byPlayerT || -1e9) < 15000) police.crime("explosion", c); });
@@ -337,7 +337,7 @@ export async function start(o) {
     const R2 = (R * 0.55) ** 2;   // small things go a little sooner
     for (const S of statics) {
       const arr = S.o.instanceMatrix.array; let k = 0;
-      for (let i = 0; i < S.n; i++) { const dx = S.c[i * 2] - cx, dz = S.c[i * 2 + 1] - cz; if (dx * dx + dz * dz < R2) { if (k !== i) arr.set(S.all.subarray(i * 16, i * 16 + 16), k * 16); k++; } }
+      for (let i = 0; i < S.n; i++) { const dx = S.c[i * 2] - cx, dz = S.c[i * 2 + 1] - cz; if (dx * dx + dz * dz < R2) { arr.set(S.all.subarray(i * 16, i * 16 + 16), k * 16); k++; } }
       S.o.count = k; S.o.instanceMatrix.needsUpdate = true;
     }
   };
@@ -387,10 +387,16 @@ export async function start(o) {
     // a car first (it may take E for the door), then the gun, unless you're driving
     clockMin += dt / 2; stats.played += dt;
     if (bulletcam.active) {   // riding the round: the world all but stops; it has the camera
-      const ws = bulletcam.update(dt), d2 = dt * ws;
-      if (bulletcam.active || ws !== 1) {
-        traffic.update(d2, player, vehicles, peds); gore.update(d2); if (peds) peds.update(d2, player); if (police) police.update(d2);
-        arsenal.tickFx(d2); player.animate(d2); sky.update(t, player.pos, camera.position); draw(); return;
+      if (life.dead || life.busted) { bulletcam.cancel(); input.take(); }
+      else {
+        const ws = bulletcam.update(dt), d2 = dt * ws;
+        if (bulletcam.active || ws !== 1) {
+          for (const m of Object.values(arsenal.models)) if (m.userData && m.userData.flash) m.userData.flash.visible = false;
+          life.iframes = Math.max(life.iframes, 0.25);
+          traffic.update(d2, player, vehicles, peds); gore.update(d2); if (peds) peds.update(d2, player); if (police) police.update(d2);
+          arsenal.tickFx(d2); player.animate(d2); sky.update(t, player.pos, camera.position); draw(); return;
+        }
+        input.take(); input.keys.delete("Mouse0");   // flush accumulated mouse/click while riding the round
       }
     }
     if (travel.active) {   // the sky camera has the picture; the island keeps living under it
@@ -406,11 +412,22 @@ export async function start(o) {
     if (!indoors) traffic.update(dw, player, vehicles, peds);
     life.update(dt, input, dw); gore.update(dw);
     // hold G to talk to someone (it takes Q and E while you do)
-    const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching, indoors });
+    const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !(interiors.fadeT > 0), indoors });
     const usedDoor = input.locked && !life.down && !vehicles.driving && !talking && interiors.update(dt, input, camera);
     const down = life.down;   // dead or knocked flat: the body's a ragdoll, nobody's driving it
-    if (input.locked && !down) { const used = usedDoor || interiors.watching || homeLife.active || (indoors ? false : vehicles.update(dw, input)); inCar = vehicles.driving; if (!inCar && !used && !talking) arsenal.update(dt, input); startTips(dt); }
-    else if (down) { vehicles.update(dw, { hit: () => false, down: () => false, keys: new Set() }); arsenal.tickFx(dw); player.aimYaw = null; rig.aim = 0; }
+    const fading = interiors.fadeT > 0;
+    if (input.locked && !down) {
+      const used = usedDoor || fading || interiors.watching || homeLife.active || (indoors ? false : vehicles.update(dw, input));
+      inCar = vehicles.driving;
+      if (!inCar && !used && !talking) arsenal.update(dt, input);
+      else arsenal.suspend(inCar || homeLife.active || interiors.watching || fading);
+      startTips(dt);
+    } else if (down) {
+      vehicles.update(dw, { hit: () => false, down: () => false, keys: new Set() });
+      arsenal.suspend(true); arsenal.tickFx(dw); player.aimYaw = null; rig.aim = 0;
+    } else {
+      arsenal.suspend(vehicles.driving || homeLife.active || interiors.watching);
+    }
     if (inCar) { player.aimYaw = null; rig.aim = 0; arsenal.tickFx(dt); }
     rig.car = vehicles.car;
     if (homeLife.active) { player.animate(dw); homeLife.pose(dt); }
@@ -436,7 +453,7 @@ export async function start(o) {
   const api = { interiors,
     input, hud, player,
     resume() { if (running) return; running = true; last = 0; input.active = true; raf = requestAnimationFrame(loop); interiors.pauseTV(false); },
-    pause() { running = false; cancelAnimationFrame(raf); input.active = false; input.keys.clear(); interiors.pauseTV(true); },
+    pause() { running = false; cancelAnimationFrame(raf); input.active = false; input.keys.clear(); input.pressed.clear(); bulletcam.cancel(); interiors.pauseTV(true); },
     lock() { input.lock(); },
     drawMap(ctx, w, h, opt = {}) { return hud.drawFull(ctx, w, h, player, Object.assign({ hospital: HOSPITAL, station: STATION, home: interiors.home }, opt)); },
     get police() { return police; }, get street() { return street; }, get __drones() { return drones; }, get debug() { return debug; },

@@ -633,7 +633,7 @@
         for (var k = 0; k < voices.length; k++) { try { voices[k].g.gain.setTargetAtTime(0, t - 0.02, 0.03); voices[k].src.stop(t + 0.2); } catch (e) {} } voices = [];
         var len = n / rate; paUntil = t + len + 0.4;
         var pg = G(1.6 * (gain || 0.9)), hp = F("highpass", 450, 0.8), bp2 = F("lowpass", 3400, 0.9), pk2 = F("peaking", 1800, 1.2), shp = ctx.createWaveShaper(); pk2.gain.value = 8; shp.curve = SAT2;
-        chain(src, hp, pk2, bp2, shp, pg, out); send(pg, street(), 0.9); var ec = ctx.createDelay(1.2); ec.delayTime.value = 0.42; var eg = G(0.32); chain(pg, ec, eg, out); send(eg, street(), 0.6);
+        chain(src, hp, pk2, bp2, shp, pg, B.vox); send(pg, street(), 0.9); var ec = ctx.createDelay(1.2); ec.delayTime.value = 0.42; var eg = G(0.32); chain(pg, ec, eg, B.vox); send(eg, street(), 0.6);
         duck(len + 0.3, 0.3); src.start(t); return;
       }
       if (t < paUntil) return;
@@ -851,17 +851,18 @@
     // the city-wide alert: an air-raid siren winding up and down across the whole island, far off and everywhere
     citySiren: function () {
       if (!ctx) return null; var t = now(), a = O("sawtooth", 220, t), b = O("sawtooth", 223, t), lp = F("lowpass", 1400, 0.7), g = G(0);
+      var sfxVol = function () { return window.LT_SET ? Math.max(0, Math.min(1, (window.LT_SET.get("sfx") ?? 100) / 100)) : 1; };
       chain(a, lp); chain(b, lp); chain(lp, g, out); send(g, street(), 0.9); a.start(t); b.start(t);
       // over everything: the street, the engines and the guns pulled down under it while it's going
-      B.sfx.gain.setTargetAtTime(0.5, t, 1.5); if (B.btrim) B.btrim.gain.setTargetAtTime(0.4, t, 1.5);
+      B.sfx.gain.setTargetAtTime(0.5 * sfxVol(), t, 1.5); if (B.btrim) B.btrim.gain.setTargetAtTime(0.4, t, 1.5);
       var lfo = function () { var t2 = now(); for (var k = 0; k < 6; k++) { var s = t2 + k * 7; a.frequency.setTargetAtTime(640, s, 1.6); b.frequency.setTargetAtTime(646, s, 1.6); a.frequency.setTargetAtTime(230, s + 3.6, 1.8); b.frequency.setTargetAtTime(233, s + 3.6, 1.8); } };
       lfo(); var iv = setInterval(lfo, 40000);
-      return { set: function (v) { g.gain.setTargetAtTime(0.16 * v, now(), 0.5); }, stop: function () { clearInterval(iv); var t2 = now(); g.gain.setTargetAtTime(0, t2, 1.2); a.stop(t2 + 5); b.stop(t2 + 5); B.sfx.gain.setTargetAtTime(1, t2, 1.2); if (B.btrim) B.btrim.gain.setTargetAtTime(1, t2, 1.2); } };
+      return { set: function (v) { g.gain.setTargetAtTime(0.16 * v * sfxVol(), now(), 0.5); }, stop: function () { clearInterval(iv); var t2 = now(); g.gain.setTargetAtTime(0, t2, 1.2); a.stop(t2 + 5); b.stop(t2 + 5); B.sfx.gain.setTargetAtTime(sfxVol(), t2, 1.2); if (B.btrim) B.btrim.gain.setTargetAtTime(1, t2, 1.2); } };
     },
     // a lock-on beep (the drones), quieter with distance
     beep: function (dist, hi) {
-      if (!ctx) return; var t = now(), o = O("square", hi ? 1980 : 1480, t), o2 = O("square", hi ? 2970 : 2220, t), g = G(0), lp = F("lowpass", 5200, 0.7);
-      perc(g, t, 0.002, hi ? 0.34 : 0.26, hi ? 0.09 : 0.07); chain(o, lp); var g2 = G(0.35); chain(o2, g2, lp); chain(lp, g, B.ui); o.start(t); o2.start(t); o.stop(t + 0.16); o2.stop(t + 0.16);
+      if (!ctx) return; var t = now(), att = 1 / (1 + Math.max(0, dist || 0) / 35), o = O("square", hi ? 1980 : 1480, t), o2 = O("square", hi ? 2970 : 2220, t), g = G(0), lp = F("lowpass", 5200, 0.7);
+      perc(g, t, 0.002, (hi ? 0.34 : 0.26) * att, hi ? 0.09 : 0.07); chain(o, lp); var g2 = G(0.35); chain(o2, g2, lp); chain(lp, g, B.sfx); o.start(t); o2.start(t); o.stop(t + 0.16); o2.stop(t + 0.16);
     },
     // a drone's motors: a whine that climbs as it dives (set by speed and distance)
     whine: function () {
@@ -945,6 +946,7 @@
     },
     // short air movement for menu transitions
     whoosh: function (t, dur, from, to) {
+      if (!ctx) return;
       t = t === undefined ? now() : t; dur = dur || 0.6;
       var n = noise("white", t, dur), bp = F("bandpass", 500, 1.4), g = G(0), p = P(from || -0.4);
       bp.frequency.setValueAtTime(500, t); bp.frequency.exponentialRampToValueAtTime(2400, t + dur * 0.5); bp.frequency.exponentialRampToValueAtTime(700, t + dur);
@@ -1003,7 +1005,7 @@
     if (!ctx) return; var t = now();
     B.bed.gain.cancelScheduledValues(t); B.bed.gain.setTargetAtTime(bedLevel * (on ? 0.55 : 1), t, 0.12);
     B.tone.frequency.cancelScheduledValues(t); B.tone.frequency.setTargetAtTime(on ? 850 : 17000, t, 0.09);
-    B.mus.gain.cancelScheduledValues(t); B.mus.gain.setTargetAtTime(on ? 0.4 : 0.75, t, 0.12);
+    if (M.on) { B.mus.gain.cancelScheduledValues(t); B.mus.gain.setTargetAtTime(on ? 0.4 : 0.75, t, 0.12); }
     if (W.on) { B.amb.gain.cancelScheduledValues(t); B.amb.gain.setTargetAtTime(on ? W.level * 0.33 : W.level, t, 0.15); }
   }
 
@@ -1012,7 +1014,7 @@
      (tools/render-intro.js); the title plays the Offshore theme on a loop. Both
      are decoded once and played as buffers, which costs almost nothing. The
      first theme (an 8-bar loop from this engine) is in archive/theme-v1. */
-  var BAKE = {}, playing = [];
+  var BAKE = {};
   function loadBaked(map) {
     return Promise.all(Object.keys(map).map(function (k) {
       return fetch(map[k]).then(function (r) { if (!r.ok) throw new Error(map[k] + " " + r.status); return r.arrayBuffer(); })
@@ -1022,14 +1024,14 @@
   }
   function playBaked(k, t, offset, loop, dest) {
     var s = ctx.createBufferSource(); s.buffer = BAKE[k]; s.loop = !!loop;
-    s.connect(dest); s.start(t, offset || 0); playing.push(s); return s;
+    s.connect(dest); s.start(t, offset || 0); return s;
   }
   /* the loading song: in on the loading screen, out when the city appears; loops if loading runs long */
-  var SONG = { src: null, want: false };
+  var SONG = { src: null, want: false, t0: 0 };
   function songPlay(fade) {
     if (!ctx) return; SONG.want = true;
     if (!BAKE.song || SONG.src) return;   // not decoded yet: starts when it is (loadBaked resolves, then call again)
-    var t = now() + 0.02; SONG.src = playBaked("song", t, 0, true, B.song);
+    var t = now() + 0.02; SONG.src = playBaked("song", t, 0, true, B.song); SONG.t0 = t;
     B.song.gain.cancelScheduledValues(t); B.song.gain.setValueAtTime(0, t); B.song.gain.linearRampToValueAtTime(0.9, t + (fade || 0.6));
   }
   function songStop(fade) {
@@ -1037,6 +1039,28 @@
     var t = now(), s = SONG.src; SONG.src = null; fade = fade || 1.5;
     B.song.gain.cancelScheduledValues(t); B.song.gain.setValueAtTime(B.song.gain.value, t); B.song.gain.linearRampToValueAtTime(0, t + fade);
     s.stop(t + fade + 0.05);
+  }
+  /* the song's ending (tools/music/ending.py): when the city is ready the song stops on its next beat, the way
+     a band would, then a two-beat riff and the last hit on D minor. Four endings in one file, END.slot s apart:
+     full or soft (soft inside the intro, where the band is behind the wall), falling (a V-i lick, when the beat
+     lands on a dominant bar) or rising (the hook's own motif). Returns the audio time the last hit lands. */
+  var END = { beats: 96, slot: 6, fall: [3, 7, 11, 18, 19, 23] };
+  function songEnd() {
+    SONG.want = false;
+    if (!ctx || !SONG.src || !BAKE.song || !BAKE.songEnd) { songStop(2.4); return 0; }
+    var len = BAKE.song.duration, beat = len / END.beats, t = now() + 0.06;
+    var pos = (t - SONG.t0) % len; if (pos < 0) pos += len;
+    var k = Math.ceil(pos / beat - 1e-6), tc = t + k * beat - pos, bar = Math.floor((k % END.beats) / 4);
+    var v = (bar < 4 ? 2 : 0) + (END.fall.indexOf(bar) >= 0 ? 0 : 1);
+    // the band chokes on the beat; its last moment rings on in the hall (sent before the fader)
+    var s = SONG.src, g = B.song.gain, thr = G(0); SONG.src = null;
+    s.connect(thr); thr.connect(hall);
+    thr.gain.setValueAtTime(0, tc - 0.12); thr.gain.linearRampToValueAtTime(0.35, tc - 0.02); thr.gain.linearRampToValueAtTime(0, tc + 0.06);
+    g.cancelScheduledValues(tc); g.setValueAtTime(0.9, tc); g.linearRampToValueAtTime(0, tc + 0.07);
+    s.stop(tc + 0.1);
+    var e = ctx.createBufferSource(), eg = G(0.9); e.buffer = BAKE.songEnd;
+    chain(e, eg, B.mtrim); e.start(tc, v * END.slot, END.slot);
+    return tc + 2 * beat;
   }
   // the intro film's soundtrack, positioned so buffer time p is heard when the video shows p
   function playIntro(t, offset) { return BAKE.intro ? playBaked("intro", t, offset, false, B.seq) : null; }
@@ -1068,7 +1092,7 @@
     },
     init: init, now: now, sfx: sfx, ui: ui, pause: pauseMix, mix: function (S) { mix(S || (window.LT_SET ? LT_SET.all() : {})); },
     cue: { intro: cueIntro, skip: cueSkip },
-    song: { play: songPlay, stop: songStop, get wanted() { return SONG.want; } },
+    song: { play: songPlay, stop: songStop, end: songEnd, get wanted() { return SONG.want; } },
     music: { start: musicStart, section: musicSection, stop: musicStop, get on() { return M.on; } },
     amb: { start: ambStart, stop: ambStop, get on() { return W.on; } },
     _pump: pump,

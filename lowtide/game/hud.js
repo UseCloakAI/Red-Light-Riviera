@@ -112,7 +112,7 @@ export class Hud {
     }
     if (open !== this.wOpen) { el.classList.toggle("on", open); this.wOpen = open; }
     if (!open) return;
-    const have = new Set(["null"].concat(list.map((w) => w.id))), key = sel + list.map((w) => w.ammo + w.left).join();
+    const have = new Set(["null"].concat(list.map((w) => w.id))), key = sel + "|" + list.map((w) => w.ammo + "/" + w.left).join(",");
     if (key === this.wK) return; this.wK = key;
     this.wsl.forEach((d, i) => { d.classList.toggle("on", i === sel); d.classList.toggle("empty", !have.has(d.dataset.id)); });
     const w = list.find((x) => x.id === this.wsl[sel].dataset.id);

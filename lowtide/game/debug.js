@@ -46,7 +46,8 @@ export class DebugMenu {
   close() { this.open = false; this.el.classList.remove("on"); this.input.active = this.wasActive !== false; this.input.keys.clear(); this.held = 0; }
   draw() {
     const rows = this.items.map((it, i) => `<li class="${i === this.sel ? "sel" : ""}"><span>${it.label}</span><b>${it.value()}</b></li>`).join("");
-    this.el.innerHTML = `<h2>Debug</h2><ul>${rows}</ul><p>↑ ↓ select · ← → change · Enter · Esc closes</p>`;
+    const html = `<h2>Debug</h2><ul>${rows}</ul><p>↑ ↓ select · ← → change · Enter · Esc closes</p>`;
+    if (html !== this._html) { this._html = html; this.el.innerHTML = html; }
   }
   update(dt) {
     // the combo, held

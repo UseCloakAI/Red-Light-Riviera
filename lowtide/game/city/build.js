@@ -348,7 +348,7 @@ export class Frame {
   }
   // an extruded box; front (v0) faces the street. faces: which walls to draw
   box(Bw, Br, u0, u1, v0, v1, y0, y1, col, roofCol, tw, th, faces = "fblr") {
-    const uo = Math.random();
+    const uo = Math.abs(Math.sin(this.o[0] * 12.9898 + this.o[2] * 78.233 + u0 * 37.719 + v0 * 17.13 + y0 * 5.7) * 43758.5453) % 1;
     if (faces.includes("f")) this.wall(Bw, u0, v0, u1, v0, y0, y1, col, tw, th, uo);
     if (faces.includes("r")) this.wall(Bw, u1, v0, u1, v1, y0, y1, col, tw, th, uo);
     if (faces.includes("b")) this.wall(Bw, u1, v1, u0, v1, y0, y1, col, tw, th, uo);

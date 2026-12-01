@@ -125,12 +125,16 @@ export async function spawnPeds(scene, world, o = {}) {
     m.st = { x: bx, z: bz, yaw: yawB - open * Math.sign(Math.sin(yawB - out)), t, lead: false, mate: pd, l, s: Math.min(l.L, s + 0.55) };
   }
   // back into the crowd as a fresh face somewhere out of sight
+  function clearPhone(pd) { if (pd.phoneOn) { pd.phoneOn = false; if (phone && phone.userData.pd === pd) phone.visible = false; } }
   function revive(pd, near) {
+    clearPhone(pd);
     pd.dead = false; pd.rag = null; pd.hp = 100; pd.fear = null; pd.cower = 0; pd.stagger = 0; pd.pause = 0; pd.st = null; pd.down = 0; pd.free = null; pd.anger = 0;
+    pd.calling = null; pd.hands = 0; pd.gunK = 0; if (pd.baseSpeed) pd.speed = pd.baseSpeed;
     place(pd, near); pd.h.group.visible = false;
   }
   function die(pd, hit) {
-    pd.down = 0; pd.free = null;
+    clearPhone(pd);
+    pd.down = 0; pd.free = null; pd.calling = null; pd.hands = 0; pd.gunK = 0;
     if (pd.st) breakUp(pd.st.lead ? pd : pd.st.mate);
     pd.B = pd.B || findBones(pd.h.group);
     pd.dead = true; pd.fear = null;
@@ -156,7 +160,8 @@ export async function spawnPeds(scene, world, o = {}) {
     const mixer = new THREE.AnimationMixer(h.group), act = {};
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
     const head = h.bones.find((b) => b.name === "head"), neck = h.bones.find((b) => b.name === "neck01");
-    const pd = { voice: { female: p.sex < 0.5, pitch: 0.92 + R() * 0.16, age: p.age }, h, mixer, act, head, neck, w: null, s: 0, speed: 1.15 + R() * 0.45, run: 4.3 + R() * 1.4, pause: 0, wW: 1, rW: 0, cW: 0, first: true, fear: null, cower: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0,
+    const spd = 1.15 + R() * 0.45;
+    const pd = { voice: { female: p.sex < 0.5, pitch: 0.92 + R() * 0.16, age: p.age }, h, mixer, act, head, neck, w: null, s: 0, speed: spd, baseSpeed: spd, run: 4.3 + R() * 1.4, pause: 0, wW: 1, rW: 0, cW: 0, first: true, fear: null, cower: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0,
       side: 0, look: 0, stagger: 0, st: null, gW: 0, gT: 0, gest: null,
       brave: R(), anger: 0, bumpT: -9, down: 0, free: null };   // brave: who squares up, who shoves back, who runs
     place(pd, near); pd.first = false;
@@ -174,7 +179,7 @@ export async function spawnPeds(scene, world, o = {}) {
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
     act.idle.setEffectiveWeight(1);
     const pd = { cop: true, active: false, voice: { female: p.sex < 0.5, pitch: 0.95 + R() * 0.1, age: p.age }, h, mixer, act, head: h.bones.find((b) => b.name === "head"), neck: h.bones.find((b) => b.name === "neck01"),
-      speed: 1.6, run: 5.2 + R() * 0.6, wW: 0, rW: 0, cW: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0, side: 0, stagger: 0, down: 0, free: null, anger: 0, bumpT: -9, brave: 1, fear: null, cower: 0, pause: 0 };
+      speed: 1.6, baseSpeed: 1.6, run: 5.2 + R() * 0.6, wW: 0, rW: 0, cW: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0, side: 0, stagger: 0, down: 0, free: null, anger: 0, bumpT: -9, brave: 1, fear: null, cower: 0, pause: 0 };
     h.group.visible = false; scene.add(h.group); peds.push(pd); return pd;
   }
   // someone behind a counter: an ordinary person, kept off the street (interiors.js places them)
@@ -185,13 +190,16 @@ export async function spawnPeds(scene, world, o = {}) {
     const mixer = new THREE.AnimationMixer(h.group), act = {};
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
     act.idle.setEffectiveWeight(1);
+    const spd = 1.2 + R() * 0.4;
     const pd = { driver: true, out: false, inCar: null, voice: { female: p.sex < 0.5, pitch: 0.92 + R() * 0.16, age: p.age }, h, mixer, act, head: h.bones.find((b) => b.name === "head"), neck: h.bones.find((b) => b.name === "neck01"),
-      speed: 1.2 + R() * 0.4, run: 4.3 + R() * 1.4, wW: 0, rW: 0, cW: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0, side: 0, stagger: 0, down: 0, free: null, anger: 0, bumpT: -9, brave: R(), fear: null, cower: 0, pause: 0, w: null, s: 0, gW: 0, gT: 0, gest: null, look: 0, st: null };
+      speed: spd, baseSpeed: spd, run: 4.3 + R() * 1.4, wW: 0, rW: 0, cW: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0, side: 0, stagger: 0, down: 0, free: null, anger: 0, bumpT: -9, brave: R(), fear: null, cower: 0, pause: 0, w: null, s: 0, gW: 0, gT: 0, gest: null, look: 0, st: null };
     h.group.visible = false; scene.add(h.group); peds.push(pd); return pd;
   }
   // a driver back in the pool (out of sight, ready for the next car)
   function toPool(pd) {
-    Object.assign(pd, { out: false, inCar: null, dead: false, rag: null, hp: 100, fear: null, cower: 0, stagger: 0, pause: 0, down: 0, free: null, anger: 0 });
+    clearPhone(pd);
+    Object.assign(pd, { out: false, inCar: null, dead: false, rag: null, hp: 100, fear: null, cower: 0, stagger: 0, pause: 0, down: 0, free: null, anger: 0, calling: null, hands: 0, gunK: 0 });
+    if (pd.baseSpeed) pd.speed = pd.baseSpeed;
     pd.h.group.visible = false;
   }
   // the nearest pavement lane to where they are, to walk on from (without moving them)
@@ -369,8 +377,8 @@ export async function spawnPeds(scene, world, o = {}) {
         if (!f.hit && t > 0.42) { f.hit = true; if (dp < 1.45 && (dxp * F.x + dzp * F.z) / (dp || 1) > 0.5 && o.onHitPlayer) o.onHitPlayer(pd, 6 + R() * 5, F.clone()); }
         if (t >= 1) f.punch = 0;
       }
-      for (const [arm, sgn] of [[B.armR, -1], [B.armL, 1]]) {
-        const hit = f.punch && (f.hand === "R") === (sgn < 0) ? ext : 0;
+      for (const [arm, sgn] of [[B.armR, 1], [B.armL, -1]]) {
+        const hit = f.punch && (f.hand === "R") === (sgn > 0) ? ext : 0;
         A.copy(C).addScaledVector(F, 0.26 + hit * 0.42).addScaledVector(U, 0.2 - hit * 0.05).addScaledVector(RT, sgn * (0.13 - hit * 0.1));
         POLE.set(0, -1, 0).addScaledVector(RT, sgn * 0.8);
         ik(arm, A, POLE, 1);
@@ -401,7 +409,7 @@ export async function spawnPeds(scene, world, o = {}) {
     const wantUp = pd.hands > 0.12 ? 1 : 0;
     pd.gunK += (wantUp - pd.gunK) * Math.min(1, dt * (wantUp ? 9 : 5.5));
     if (pd.gunK < 0.001) pd.gunK = 0;
-    if (!(pd.gunK > 0) && !pd.calling && !pd.waiting) { if (pd.phoneOn) { pd.phoneOn = false; if (phone && phone.userData.pd === pd) phone.visible = false; } return; }
+    if (!(pd.gunK > 0) && !pd.calling && !pd.waiting) { clearPhone(pd); return; }
     const B = pd.B || (pd.B = findBones(g)); if (!B) return; g.updateMatrixWorld(true);
     wpos(B.head, A); F.set(Math.sin(g.rotation.y), 0, Math.cos(g.rotation.y)); RT.set(-F.z, 0, F.x);
     // only on a frame the mixer just wrote the bones: the pose adds to that, and would pile up otherwise
@@ -417,8 +425,8 @@ export async function spawnPeds(scene, world, o = {}) {
           ik(arm, Bv, POLE, Math.min(1, pd.gunK * 2.6));
         }
       }
-    } else if (pd.calling) {   // the phone at the ear
-      Bv.copy(A).addScaledVector(RT, -0.1).addScaledVector(U, -0.02).addScaledVector(F, 0.03); POLE.set(0, -1, 0).addScaledVector(RT, -1); ik(B.armR, Bv, POLE, 1);
+    } else if (pd.calling) {   // the phone at the right ear
+      Bv.copy(A).addScaledVector(RT, 0.1).addScaledVector(U, -0.02).addScaledVector(F, 0.03); POLE.set(0, -1, 0).addScaledVector(RT, 1); ik(B.armR, Bv, POLE, 1);
       if (!phone) { phone = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.11, 0.015), new THREE.MeshLambertMaterial({ color: 0x141418, emissive: 0x223344 })); scene.add(phone); }
       wpos(B.armR[2], C); phone.position.copy(C).addScaledVector(U, 0.04); phone.rotation.set(0, g.rotation.y, 0); phone.visible = true; phone.userData.pd = pd; pd.phoneOn = true;
     } else if (pd.waiting && pd.mixed) {   // looking up and down the road (only on a frame the clips set the head)
@@ -472,7 +480,7 @@ export async function spawnPeds(scene, world, o = {}) {
         // camped (streetlife.js has them): stay down until something happens, then stand up before the clips take over.
         // a ragdoll skips the stand — they're already on the ground.
         if (pd.extra && !pd.out) {
-          if (pd.homeless && !(pd.rag || pd.dead || pd.down > 0 || pd.fear || pd.free) && refs.armed && player.aimYaw !== null && refs.armed()) {
+          if (pd.homeless && !(pd.rag || pd.dead || pd.down > 0 || pd.fear || pd.free) && refs.armed && player.aimYaw !== null && !player.talking && refs.armed()) {
             const gp = g.position, dAim = Math.hypot(gp.x - px, gp.z - pz);
             if (g.visible && dAim < 14) {
               const want = Math.atan2(gp.x - px, gp.z - pz), off = Math.abs(Math.atan2(Math.sin(want - player.aimYaw), Math.cos(want - player.aimYaw)));
@@ -492,13 +500,13 @@ export async function spawnPeds(scene, world, o = {}) {
         }
         pd.anger = Math.max(0, pd.anger - dt * 0.08);
         // on the phone to the police (whatever else they're doing): done when the time's up, unless they're down first
-        if (pd.calling) { if (pd.down > 0) pd.calling = null; else if ((pd.calling.t -= dt) <= 0) { const c = pd.calling; pd.calling = null; c.go(); } }
+        if (pd.calling) { if (pd.down > 0) { pd.calling = null; clearPhone(pd); } else if ((pd.calling.t -= dt) <= 0) { const c = pd.calling; pd.calling = null; clearPhone(pd); c.go(); } }
         if (pd.down > 0) {   // on the floor; then up again
           pd.down -= dt; if (!pd.rag) { pd.down = 0; return; } if (pd.rag.step(dt)) pd.rag.pose();
           if (pd.down <= 0) getUp(pd);
           return;
         }
-        if (pd.free) return freeStep(pd, g, dt, player);
+        if (pd.free) { clearPhone(pd); return freeStep(pd, g, dt, player); }
         let x, z, hx, hz;
         const st = pd.st, lead = st && (st.lead ? pd : st.mate);
         if (st) {
@@ -517,7 +525,8 @@ export async function spawnPeds(scene, world, o = {}) {
           if (!pd.st) return;                                        // the lead just walked off with us
           return standing(pd, g, x, z, d, px, pz, dt);
         }
-        if (d > FAR) { if (pd.driver || pd.extra) { toPool(pd); return; } place(pd, player.pos); pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
+        if (d > FAR) { clearPhone(pd); if (pd.driver || pd.extra) { toPool(pd); return; } place(pd, player.pos); pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
+        if (d >= NEAR) clearPhone(pd);
 
         // the player a step ahead: wait; the player running at us: sidestep instead
         const rx = -hz, rz = hx;                                       // our right-hand side
@@ -536,7 +545,7 @@ export async function spawnPeds(scene, world, o = {}) {
         { const rate = pd.fear ? 2.2 : 0.75, ds = wantSide - pd.side; pd.side += Math.max(-rate * dt, Math.min(rate * dt, ds)); }
         if (pd.fear && (pd.fear.t -= dt) <= 0) pd.fear = null;
         // a gun pointed at them: hands up, frozen; when it's lowered, they run
-        if (refs.armed && player.aimYaw !== null && refs.armed() && d < 20) {
+        if (refs.armed && player.aimYaw !== null && !player.talking && refs.armed() && d < 20) {
           const want = Math.atan2(g.position.x - px, g.position.z - pz), off = Math.abs(Math.atan2(Math.sin(want - player.aimYaw), Math.cos(want - player.aimYaw)));
           if (off < 0.12 + 1.2 / Math.max(2, d)) { if (!(pd.hands > 0) && quiet <= 0.5) say(pick(HANDS), pd, "scared"); pd.hands = 1.4; }
         }
@@ -676,7 +685,7 @@ export async function spawnPeds(scene, world, o = {}) {
     alarm(x, z, r = 40, shout = true, kind = "gun") {
       let nearest = null, nd = Infinity;
       for (let i = 0; i < peds.length; i++) {
-        const pd = peds[i]; if (i >= limit && !pd.homeless) continue;
+        const pd = peds[i]; if (i >= limit && !pd.homeless && !(pd.driver && pd.out)) continue;
         const g = pd.h.group.position, d = Math.hypot(g.x - x, g.z - z);
         if (d > r || pd.dead || pd.down > 0 || pd.inCar || !pd.h.group.visible) continue;
         if (pd.free && pd.free.mode === "fight") { if (kind === "fight") continue; pd.free.mode = "back"; }
@@ -696,7 +705,7 @@ export async function spawnPeds(scene, world, o = {}) {
     // keep the player from walking through people; a sprinting player knocks them off their stride
     push(p, r, speed) {
       for (let i = 0; i < peds.length; i++) {
-        const pd = peds[i]; if (i >= limit && !pd.homeless) continue;
+        const pd = peds[i]; if (i >= limit && !pd.homeless && !(pd.driver && pd.out)) continue;
         if (pd.dead || pd.down > 0 || pd.inCar || !pd.h.group.visible) continue;
         const g = pd.h.group.position, dx = p.x - g.x, dz = p.z - g.z, dd = Math.hypot(dx, dz), m = r + 0.3;
         if (dd < m && dd > 1e-4) {

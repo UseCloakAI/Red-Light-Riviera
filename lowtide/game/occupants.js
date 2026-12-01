@@ -99,10 +99,12 @@ export class Seats {
   fit(w, c) {
     const id = c.m.id; w.fits = w.fits || {}; if (w.fits[id]) return w.fits[id];
     const k = this.keys(c), f = { down: 0, back: 0 }; w.fits[id] = f;
+    if (!w.body || !w.body.ok) return f;
     const M = this.fleet.matrix({ x: 0, z: 0, a: 0, y: 0 }, new THREE.Matrix4()), g = w.g, p0 = g.position.clone(), r0 = g.rotation.clone();
     g.position.set(k.sx, k.floor - 0.1, k.sz - 0.1); g.rotation.set(0, 0, 0); g.updateMatrixWorld(true);
     w.body.place({ hip: k.S.clone().applyMatrix4(M), lean: -0.22 });
-    const top = w.body.pos("head").y + 0.16, room = k.roof - 0.06;
+    const head = w.body.pos("head");
+    const top = (head ? head.y : k.sy + 0.72) + 0.16, room = k.roof - 0.06;
     if (top > room) { const over = top - room; f.down = Math.min(0.14, over * 0.6); f.back = Math.min(0.3, over * 1.4); }
     clips(w, 0, 0); w.body.reset(); g.position.copy(p0); g.rotation.copy(r0); g.updateMatrixWorld(true);
     return f;
@@ -161,7 +163,7 @@ export class Seats {
       hipStand.add(this.dir(c, 0.15 * reach - 0.0 * pull, -0.25 * reach * (1 - pull)));
       floor.add(this.dir(c, 0.45 * pull * (1 - recover), -0.25 * pull * (1 - recover))); hipStand.add(this.dir(c, 0.45 * pull * (1 - recover), -0.25 * pull * (1 - recover)));
       yaw = angLerp(yaw, -Math.PI / 2 - 0.9 * pull, 1 - recover);
-      if (v) this.victimPose(a, v, c, k, t, reach, pull, dt);
+      if (v && !a.fired.throw) this.victimPose(a, v, c, k, t, reach, pull, dt);
       fire("throw", 1.62, () => a.onThrow && a.onThrow(a));
       if (t > 1.62 + 0.13) yaw = angLerp(-Math.PI / 2 + 0.2, 0, seg(t, 1.62, 1.85));
     }
@@ -182,9 +184,9 @@ export class Seats {
     const lw = sd > 0 ? seg(t, 1.97 + J, 2.13 + J) : 0; if (lw > 0) { hands.L = this.rim(c, 1.05); handW.L = lw; }
     if (sd > 0 && t > t0 + 0.7 && grab <= 0 && lw <= 0) { hands.L = this.rim(c, 1.05); handW.L = 0.3; }
     // pose
-    clips(w, walk, dt); B.reset();
+    clips(w, walk, dt); if (B && B.ok) B.reset();
     this.put(w, c, fl, yaw, inside);
-    B.place({ hip: t < t0 ? hipStand : hip, hipW: t < 0.36 && !jack ? 0 : 1, lean, twist, feet: t >= t0 ? feet : null, hands, handW, grip: 0.7 });
+    if (B && B.ok) B.place({ hip: t < t0 ? hipStand : hip, hipW: t < 0.36 && !jack ? 0 : 1, lean, twist, feet: t >= t0 ? feet : null, hands, handW, grip: 0.7 });
   }
   // the driver being hauled out (a carjack)
   victimPose(a, v, c, k, t, reach, pull, dt) {
@@ -231,18 +233,18 @@ export class Seats {
     const away = seg(t, 1.12, 1.5), yaw = angLerp(0, Math.PI * 0.62 * sd, away);
     const floor = V3(V3(this.body(c, _v.set(k.sx * sd, k.floor - 0.1, k.sz - 0.1)), Gp, 1 - inside), Out, away);
     const shove = seg(t, 1.18, 1.32) * (1 - seg(t, 1.5, 1.62)); if (shove > 0) { hands[Rr] = this.handle(c, c[dk], false, undefined, sd).add(this.dir(c, 0.02 * sd, -0.25)); handW[Rr] = shove; }
-    clips(w, away > 0 && away < 1 ? Math.sin(Math.PI * away) * 0.8 : 0, dt); B.reset();
+    clips(w, away > 0 && away < 1 ? Math.sin(Math.PI * away) * 0.8 : 0, dt); if (B && B.ok) B.reset();
     this.put(w, c, floor, yaw, inside);
-    B.place({ hip: away > 0 ? floor.clone().add(_v.set(0, hs, 0)) : hip, hipW: away > 0 ? 1 - away : 1, lean: away > 0 ? 0 : lean, feet: away > 0 ? null : feet, legW: 1 - away, hands, handW, grip: 0.6 });
+    if (B && B.ok) B.place({ hip: away > 0 ? floor.clone().add(_v.set(0, hs, 0)) : hip, hipW: away > 0 ? 1 - away : 1, lean: away > 0 ? 0 : lean, feet: away > 0 ? null : feet, legW: 1 - away, hands, handW, grip: 0.6 });
   }
   bailPose(a, t, fire, dt) {
     const c = a.c, w = a.w, k = this.keys(c), B = w.body;
     const open = seg(t, 0.02, 0.12) * 0.25 + seg(t, 0.12, 0.26) * 0.65; c.door = Math.max(c.door || 0, open);
     fire("click", 0.04, () => a.onSfx && a.onSfx("open"));
     const go = seg(t, 0.06, 0.32), hip = V3(this.body(c, this.seatS(w, c)), this.body(c, _v.set(k.hw - 0.02, k.sy + 0.34, k.sz + 0.1)), go);
-    clips(w, 0, dt); B.reset();
+    clips(w, 0, dt); if (B && B.ok) B.reset();
     this.put(w, c, this.body(c, _v.set(k.sx, k.floor - 0.1, k.sz - 0.1)), 0.9 * go, 1);
-    B.place({ hip, lean: 0.55 * go, twist: 0.5 * go, feet: { L: this.body(c, k.footL), R: this.body(c, k.footR) }, legW: 1 - go * 0.6,
+    if (B && B.ok) B.place({ hip, lean: 0.55 * go, twist: 0.5 * go, feet: { L: this.body(c, k.footL), R: this.body(c, k.footR) }, legW: 1 - go * 0.6,
       hands: { L: this.handle(c, c.door, true), R: this.rim(c, -1.05) }, handW: { L: seg(t, 0, 0.08), R: 1 - go } });
     fire("launch", 0.3, () => a.onLaunch && a.onLaunch(a));
   }

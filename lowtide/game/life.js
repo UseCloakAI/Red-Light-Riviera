@@ -21,7 +21,7 @@ export class Life {
   }
   // amount: health to take. hit: { point, dir (THREE.Vector3), force, cause }
   damage(amount, hit = {}) {
-    if (this.dead || amount <= 0 || this.iframes > 0) return;
+    if (this.dead || this.busted || amount <= 0 || this.iframes > 0) return;
     this.health = Math.max(0, this.health - amount); this.sync();
     if (this.gore && !(this.vehicles && this.vehicles.driving)) this.gore.hit(hit.point || this.player.pos.clone().setY(this.player.pos.y + 1.1), hit.dir || new THREE.Vector3(0, 0, 1), Math.min(2.5, 0.6 + amount / 30));
     if (this.sfx.grunt && this.health > 0) this.sfx.grunt({ female: true, pitch: 1 }, 0);
@@ -87,7 +87,7 @@ export class Life {
     this.busted = false; if (this.el) this.el.classList.remove("busted");
     if (this.onRespawn) this.onRespawn(jail);
     this.dead = false; this.rag = null; this.knock = 0; this.health = 100; this.iframes = 3; this.sync();
-    P.pos.set(H.x, this.world.heightAt(H.x, H.z), H.z); P.vel.set(0, 0, 0); P.yaw = H.yaw;
+    P.pos.set(H.x, this.world.heightAt(H.x, H.z), H.z); if (this.world.grid) this.world.grid.resolve(P.pos, 0.45); P.pos.y = this.world.heightAt(P.pos.x, P.pos.z); P.vel.set(0, 0, 0); P.yaw = H.yaw;
     if (P.model) P.model.visible = true;
     if (this.rig) { this.rig.yaw = H.yaw + Math.PI; this.rig.cur = null; }
     if (this.el) this.el.classList.remove("on");
