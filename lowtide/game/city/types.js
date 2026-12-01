@@ -217,7 +217,7 @@ export function longshoreHall(kit, F, W, D, R) {
 // a ship-to-shore crane on the quay: legs, a boom out over the water, the cab
 export function crane(kit, F, R) {
   const B = kit.B, red = C("#C23B2A"), white = C("#EDEBE6"), g = 16, H = 26;
-  for (const [u, v] of [[0, 0], [g, 0], [0, 12], [g, 12]]) F.box(B.plain, null, u, u + 0.9, v, v + 0.9, 0, H, (u + v) % 2 ? red : white, null, 8, 8);
+  for (const [u, v] of [[0, 0], [g, 0], [0, 12], [g, 12]]) F.box(B.plain, null, u, u + 0.9, v, v + 0.9, 0, H, ((u ? 1 : 0) + (v ? 1 : 0)) % 2 ? red : white, null, 8, 8);
   F.box(B.plain, B.plain, -1, g + 2, -1, 13.5, H, H + 2.2, red, red, 8, 8);
   F.box(B.plain, B.plain, g / 2 - 1, g / 2 + 1.5, -38, 26, H + 2.2, H + 3.4, white, white, 8, 8);
   F.box(B.plain, B.plain, g / 2 - 1.5, g / 2 + 2, -6, -2, H - 3.5, H, C("#E0A030"), C("#E0A030"), 8, 8);

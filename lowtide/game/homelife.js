@@ -83,9 +83,11 @@ export class HomeLife {
     return best;
   }
   entered(e) {   // the first time in: the tour
-    if (!e || !e.home || this.toured || !this.props) return;
+    const I = this.I();
+    if (!e || !e.home || this.toured || !this.props || !I || I.w < 11 || I.d < 9) return;
     this.toured = true; try { localStorage.setItem("lowtide_home_tour", "1"); } catch (err) { /* once a session, then */ }
-    setTimeout(() => this.start("tour"), 450);
+    clearTimeout(this.tourT);
+    this.tourT = setTimeout(() => { this.tourT = 0; const cur = this.I(); if (cur && cur.kind === "home" && this.props) this.start("tour"); }, 450);
   }
 
   /* ---------------- the body ---------------- */
@@ -155,6 +157,8 @@ export class HomeLife {
     this.flash(0.25);
   }
   end() {
+    clearTimeout(this.tourT); this.tourT = 0;
+    clearTimeout(this.flashT); this.flashT = 0;
     const S = this.cs; if (!S) return;
     for (const h of S.loops || []) h.stop(0.2);
     if (S.done) S.done();
@@ -163,7 +167,7 @@ export class HomeLife {
     if (this.skipEl) this.skipEl.remove();
     this.flash(0.25);
   }
-  flash(sec) { const f = this.interiors.fadeEl; f.classList.add("on"); setTimeout(() => f.classList.remove("on"), sec * 1000); }
+  flash(sec) { const f = this.interiors.fadeEl; f.classList.add("on"); clearTimeout(this.flashT); this.flashT = setTimeout(() => f.classList.remove("on"), sec * 1000); }
   say(text, ms) { if (this.hud.notify) this.hud.notify(text, ms); else this.hud.tip(text, ms); }
   snd(name, o) { const h = this.sfx.sample ? this.sfx.sample(name, o) : { stop() {} }; if (o && o.loop && this.cs) (this.cs.loops || (this.cs.loops = [])).push(h); return h; }
 

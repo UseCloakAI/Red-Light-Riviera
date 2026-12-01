@@ -10,10 +10,11 @@
 import * as THREE from "three";
 
 export const PS1 = { h: 270, w: 480 };
-let patched = false;
+let patched = false, snapOn = true;
 // call once, before any material is built, with the screen's aspect
 export function configure(aspect, snap = true) {
   PS1.w = Math.round(PS1.h * aspect / 2) * 2;
+  snapOn = !!snap;
   if (patched || !snap) return; patched = true;   // the PS1 look off: no wobble
   // every built-in material: snap clip-space xy to the low-res pixel grid
   THREE.ShaderChunk.project_vertex = THREE.ShaderChunk.project_vertex + `
@@ -22,7 +23,7 @@ export function configure(aspect, snap = true) {
   #endif`;
 }
 // the same snap for hand-written shaders
-export const snapGLSL = () => `vec4 snap(vec4 c){if(c.w<=0.)return c;vec2 g=vec2(${PS1.w.toFixed(1)},${PS1.h.toFixed(1)});c.xy=floor(c.xy/c.w*g+.5)/g*c.w;return c;}`;
+export const snapGLSL = () => snapOn ? `vec4 snap(vec4 c){if(c.w<=0.)return c;vec2 g=vec2(${PS1.w.toFixed(1)},${PS1.h.toFixed(1)});c.xy=floor(c.xy/c.w*g+.5)/g*c.w;return c;}` : `vec4 snap(vec4 c){return c;}`;
 // flat ground layers: no snap, and a depth offset so they stack (lower factor = drawn over higher)
 // (built-in materials drop a `defines` passed to their constructor, so the opt-out goes in at compile time;
 // the depth buffer is logarithmic, so layers stack by real height gaps and the offset is only a fallback)

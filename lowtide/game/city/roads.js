@@ -167,7 +167,9 @@ export function buildRoads(mask) {
   }
   // how far each road stops short of a junction so the kerbs can turn the corner
   for (const n of nodes) {
-    n.deg = n.ends.length; n.r = n.deg === 1 ? 0 : Math.max(...n.ends.map((d) => d.e.w)) / 2 + SIDEWALK + 2;
+    n.deg = n.ends.length;
+    const maxR = n.deg > 1 ? Math.min(...n.ends.map((d) => d.e.L)) * 0.35 : 0;
+    n.r = n.deg === 1 ? 0 : Math.min(Math.max(...n.ends.map((d) => d.e.w)) / 2 + SIDEWALK + 2, maxR);
     for (const d of n.ends) {
       const p = at(d.e.pl, d.start ? n.r : d.e.L - n.r), sgn = d.start ? 1 : -1;
       d.dir = v2(p.tx * sgn, p.tz * sgn); d.p = v2(p.x, p.z); d.n = v2(-d.dir.z, d.dir.x);     // n: the counter-clockwise side
@@ -205,6 +207,7 @@ export function buildRoads(mask) {
   /* pedestrian lanes: down the middle of each pavement */
   const lanes = [];
   for (const e of E) for (const side of [1, -1]) {
+    if (e.s1 <= e.s0) continue;
     const pl = slice(e.pl, e.s0, e.s1, side * (e.w / 2 + SIDEWALK / 2));
     lanes.push({ e, side, ...pl, L: pl.cum[pl.cum.length - 1], ends: [null, null] });
   }

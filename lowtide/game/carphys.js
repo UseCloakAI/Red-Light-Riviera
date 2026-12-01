@@ -175,7 +175,7 @@ export function ride(c, h, heightAt) {
     else {
       // a kerb or a step: the springs take it (a jolt through the body); a slope carries it up and down
       if (Math.abs(dy) > 0.07) c.hv -= clamp(dy, -0.3, 0.3) * 7;
-      else c.vy += (dy / h - c.vy) * Math.min(1, h * 20);
+      else if (h > 1e-6) c.vy += (dy / h - c.vy) * Math.min(1, h * 20);
       c.y = gy;
     }
   }
@@ -227,7 +227,7 @@ export function circleBox(c, x, z, r) {
   const qx = clamp(lx, -S.hw, S.hw), qz = clamp(lz, -S.hl, S.hl); let ex = lx - qx, ez = lz - qz, d = Math.hypot(ex, ez);
   let nlx, nlz, depth;
   if (d > 1e-6) { if (d >= r) return null; nlx = -ex / d; nlz = -ez / d; depth = r - d; }
-  else { const px = S.hw - Math.abs(lx), pz = S.hl - Math.abs(lz); if (px < pz) { nlx = -Math.sign(lx); nlz = 0; depth = px + r; } else { nlx = 0; nlz = -Math.sign(lz); depth = pz + r; } }
+  else { const px = S.hw - Math.abs(lx), pz = S.hl - Math.abs(lz); if (px < pz) { nlx = lx >= 0 ? -1 : 1; nlz = 0; depth = px + r; } else { nlx = 0; nlz = lz >= 0 ? -1 : 1; depth = pz + r; } }
   // back to the world (the normal points from the post into the car)
   const n = [nlx * cs + nlz * sn, -nlx * sn + nlz * cs], p = [c.x + qx * cs + qz * sn, c.z - qx * sn + qz * cs];
   return { n, depth, p };
