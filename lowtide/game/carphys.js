@@ -117,7 +117,7 @@ export function step(c, ctl, h, env) {
   const drive = engine(c, ctl, u, h);
   // engine braking off the throttle, through the driven wheels
   let eb = 0;
-  if (!ctl.thr && c.gear > 0 && Math.abs(u) > 0.8 && !air) eb = -Math.sign(u) * W * (0.04 + 0.035 * Math.min(1, (c.rpm - IDLE) / 4000));
+  if (!ctl.thr && c.gear > 0 && Math.abs(u) > 0.8 && !air) eb = -Math.sign(u) * W * (c.stalled ? 0.025 : 0.04 + 0.035 * Math.min(1, (c.rpm - IDLE) / 4000));
   const Breq = c.bp * W * 1.12 * S.brake;
   const locked = !!ctl.hand && sp > 0.6;
 
@@ -264,8 +264,10 @@ function engine(c, ctl, u, h) {
   c.rpm += (target - c.rpm) * Math.min(1, h * (c.shift > 0 ? 5 : 12));
   // the limiter: cuts the spark for a moment at the redline
   if (c.rpm >= REDLINE) c.limiter = 0.06; else if (c.limiter > 0) c.limiter -= h;
+  // a dead engine (cardamage.js): the revs die away and it drives nothing; a hurt one has less, and misfires
+  if (c.stalled) { c.rpm += (0 - c.rpm) * Math.min(1, h * 2.5); return 0; }
   if (!ctl.thr) return 0;
-  const rpm = Math.max(c.rpm, 2200), T = S.tq * curve(rpm) * ctl.thr * (c.shift > 0 ? 0.15 : 1) * (c.limiter > 0 ? 0.2 : 1);
+  const rpm = Math.max(c.rpm, 2200), T = S.tq * curve(rpm) * ctl.thr * (c.shift > 0 ? 0.15 : 1) * (c.limiter > 0 ? 0.2 : 1) * (c.pwr ?? 1) * (c.miss > 0 ? 0.05 : 1);
   const F = T * ratio * S.final * 0.88 / R;
   if (c.gear < 0) return -Math.min(F, 7000) * (u < -9 ? 0 : 1);
   return u < -0.5 ? 0 : F;

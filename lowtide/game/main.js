@@ -144,8 +144,10 @@ export async function start(o) {
     for (let t = 0.5; t < L; t += 0.35) {
       const x = pos.x + dx * t / L, z = pos.z + dz * t / L, y = pos.y + 1.4 + (hit.point.y - pos.y - 1.4) * t / L;
       const c = all.find((k) => k !== vehicles.car && !k.hidden && Math.abs(k.x - x) < 3 && Math.abs(k.z - z) < 3 && vehicles.touching(k, x, z, 0) && y < (k.y || 0) + (k.m ? k.m.cab.roof : 1.5));
-      if (c) { c.byPlayerT = performance.now(); if (!c.wreck) vehicles.shot(c, x, y, z, dx / L, dz / L); break; }
+      if (c) { c.byPlayerT = performance.now(); if (!c.wreck) vehicles.shot(c, x, y, z, dx / L, dz / L); return; }
     }
+    // a round into spilt fuel on the road can light it
+    if (vehicles.damage) vehicles.damage.shotAt(hit.point.x, hit.point.z);
   };
   /* ---- what the pause menu shows: stats, the brief (everything said and shown), the clock ---- */
   const stats = { played: 0, foot: 0, drive: 0, shots: 0, downed: 0, deaths: 0, bills: 0, wrecks: 0, lamps: 0, hydrants: 0, trips: 0, hijacks: 0, maxWanted: 0, busted: 0, copsDowned: 0, headshots: 0 };
@@ -425,7 +427,8 @@ export async function start(o) {
   SET.on((k, v, S) => { if (k && k !== "fps") return; fpsEl.style.display = S.fps ? "block" : "none"; fpsN = 0; fpsT0 = 0; fpsEl.textContent = "-- FPS"; });
 
   const syncAtmosphere = (dt, indoors) => {
-    sky.update(t, player.pos, camera.position, clockMin, dt);
+    const inLight = indoors && interiors && interiors.inside ? interiors.inside.light : null;
+    sky.update(t, player.pos, camera.position, clockMin, dt, inLight);
     FOG0 = sky.fogDensity * (low ? 1.45 : 1);
     if (!travel.active) setFog(0);
     blit.mat.uniforms.uTime.value = t;
