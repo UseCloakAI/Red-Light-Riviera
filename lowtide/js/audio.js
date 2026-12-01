@@ -739,6 +739,32 @@
       });
       return h;
     },
+    /* store hold-up alarm: an electric bell under the counter (two struck partials, hammered ~18x a second) */
+    alarmBell: function () {
+      if (!ctx) return { stop: function () {} };
+      var t = now(), bus = G(0), lp = F("lowpass", 5200, 0.7); chain(bus, lp, B.sfx); send(lp, plate, 0.25);
+      bus.gain.setValueAtTime(0, t); bus.gain.linearRampToValueAtTime(0.16, t + 0.04);
+      var am = G(0), lfo = O("square", 18, t), lg = G(0.5), dc = ctx.createConstantSource ? ctx.createConstantSource() : null;
+      chain(lfo, lg, am.gain); if (dc) { dc.offset.value = 0.5; dc.connect(am.gain); dc.start(t); }
+      am.connect(bus);
+      var os = [O("square", 1180, t), O("triangle", 2470, t), O("sine", 3310, t)], vs = [0.35, 0.3, 0.15];
+      os.forEach(function (o, i) { var g = G(vs[i]); chain(o, g, am); o.start(t); });
+      lfo.start(t);
+      return { stop: function () { var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.05); os.concat([lfo]).forEach(function (o) { try { o.stop(t2 + 0.4); } catch (e) { /* */ } }); if (dc) try { dc.stop(t2 + 0.4); } catch (e) { /* */ } } };
+    },
+    /* cash drawer: the bell ding, then the drawer rolling out and hitting its stop */
+    till: function () {
+      if (!ctx) return; var t = now();
+      var o = O("sine", 2093, t), g = G(0); perc(g, t, 0.002, 0.22, 0.9); chain(o, g, B.sfx); o.start(t); o.stop(t + 1);
+      var o2 = O("sine", 4186, t), g2 = G(0); perc(g2, t, 0.002, 0.06, 0.4); chain(o2, g2, B.sfx); o2.start(t); o2.stop(t + 0.5);
+      var n = noise("brown", t + 0.05, 0.22), bp = F("bandpass", 420, 1.2), ng = G(0); perc(ng, t + 0.05, 0.03, 0.4, 0.18); chain(n, bp, ng, B.sfx);
+      var k = noise("white", t + 0.27, 0.04), kb = F("bandpass", 1800, 2), kg = G(0); perc(kg, t + 0.27, 0.001, 0.35, 0.05); chain(k, kb, kg, B.sfx);
+    },
+    /* a handful of bills: paper riffle */
+    cash: function () {
+      if (!ctx) return; var t = now();
+      for (var i = 0; i < 4; i++) { var t2 = t + i * 0.055, n = noise("white", t2, 0.05), b = F("bandpass", 3800 + rnd() * 1500, 1.5), g = G(0); perc(g, t2, 0.002, 0.12, 0.04); chain(n, b, g, B.sfx); }
+    },
     roomTone: function (kind) {
       if (!ctx) return { stop: function () {} };
       var t = now(), bus = G(0), nodes = [], timers = []; bus.connect(B.under); send(bus, plate, 0.2);

@@ -144,8 +144,10 @@ export async function start(o) {
     for (let t = 0.5; t < L; t += 0.35) {
       const x = pos.x + dx * t / L, z = pos.z + dz * t / L, y = pos.y + 1.4 + (hit.point.y - pos.y - 1.4) * t / L;
       const c = all.find((k) => k !== vehicles.car && !k.hidden && Math.abs(k.x - x) < 3 && Math.abs(k.z - z) < 3 && vehicles.touching(k, x, z, 0) && y < (k.y || 0) + (k.m ? k.m.cab.roof : 1.5));
-      if (c) { c.byPlayerT = performance.now(); if (!c.wreck) vehicles.shot(c, x, y, z, dx / L, dz / L); break; }
+      if (c) { c.byPlayerT = performance.now(); if (!c.wreck) vehicles.shot(c, x, y, z, dx / L, dz / L); return; }
     }
+    // a round into spilt fuel on the road can light it
+    if (vehicles.damage) vehicles.damage.shotAt(hit.point.x, hit.point.z);
   };
   /* ---- what the pause menu shows: stats, the brief (everything said and shown), the clock ---- */
   const stats = { played: 0, foot: 0, drive: 0, shots: 0, downed: 0, deaths: 0, bills: 0, wrecks: 0, lamps: 0, hydrants: 0, trips: 0, hijacks: 0, maxWanted: 0, busted: 0, copsDowned: 0, headshots: 0 };
@@ -496,7 +498,7 @@ export async function start(o) {
     const fading = interiors.fadeT > 0;
     const menuNow = !!interiors.shopMenu;
     if (input.locked && !down) {
-      const used = usedDoor || fading || interiors.watching || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, input));
+      const used = usedDoor || fading || interiors.watching || interiors.grabbing || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, input));
       inCar = vehicles.driving;
       if (!inCar && !used && !talking) arsenal.update(dt, input);
       else arsenal.suspend(inCar || homeLife.active || interiors.watching || menuNow || fading);
@@ -511,6 +513,7 @@ export async function start(o) {
     rig.car = vehicles.car;
     if (homeLife.active) { player.animate(dw); homeLife.pose(dt); }
     else if (interiors.watching) { interiors.watchStep(dt); player.animate(dw); interiors.poseWatcher(dt); }
+    else if (interiors.grabbing) { interiors.grabStep(dt); player.animate(dw); interiors.poseGrab(dt); }
     else if (menuNow) { player.animate(dw); }
     else if (input.locked && !inCar && !down && !vehicles.busy) { player.update(dw, input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
     else if (!inCar && !down && !vehicles.busy) player.animate(dw);

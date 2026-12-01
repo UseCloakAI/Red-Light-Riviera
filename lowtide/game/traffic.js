@@ -389,7 +389,7 @@ export class Traffic {
     this.fresh(c, src.m); c.paint = src.paint;
     const s1 = Math.min(l.L - 1, s + 9), Q = pointOn(l, s1);
     Object.assign(c, { active: true, ai: true, w: l, next: null, s: s1, x: src.x, z: src.z, y: src.y, a: src.a, speed: 0, steer: 0, wait: 0, still: 0, honk: 0, stun: 0, panic: 0,
-      health: src.health, wreck: false, go: false, bend: 0, lift: 0, taken: false, gp: src.gp, gr: src.gr, wy: src.wy ? src.wy.slice() : null, camber: src.camber, bent: src.bent, flats: src.flats });
+      health: src.health, wreck: false, go: false, bend: 0, lift: 0, taken: false, gp: src.gp, gr: src.gr, wy: src.wy ? src.wy.slice() : null, camber: src.camber, bent: src.bent, flats: src.flats, dmg: src.dmg || null, stalled: !!src.stalled });
     this.driver(c); c.style = "calm"; c.v0 = 0.9;
     c.unpark = { w: curve(src.x, src.z, src.a, Q.x, Q.z, Math.atan2(Q.dx, Q.dz), 2.5, 4), s: 0 };
     return c;

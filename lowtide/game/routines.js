@@ -266,11 +266,13 @@ export class Routines {
   watch(pd, dt, player) {
     if (pd.dead || pd.incap || pd.down > 0) return;
     const g = pd.h.group;
-    g.rotation.y += wrap(Math.atan2(player.x - g.position.x, player.z - g.position.z) - g.rotation.y) * Math.min(1, dt * 5);
+    const faceTo = pd.faceYaw != null ? pd.faceYaw : Math.atan2(player.x - g.position.x, player.z - g.position.z);
+    g.rotation.y += wrap(faceTo - g.rotation.y) * Math.min(1, dt * 5);
     this.anim(pd, dt, 0);
     const B = this.body(pd); if (!B || !B.ok) return;
     B.reset();
     const { f, r } = B.dirs(), shR = B.pos("upperarm01_R"), shL = B.pos("upperarm01_L");
+    if (pd.pose) { g.position.y = 0; g.updateMatrixWorld(true); pd.pose(B, f, r, dt); return; }   // scripted (hold-up) poses from the interior
     if (pd.armed || pd.breachCop) {
       g.position.y = 0;
       B.arm("R", shR.clone().addScaledVector(f, 0.56).add(new THREE.Vector3(0, 0.04, 0)), B.armPole("R", 0.6), 1);
