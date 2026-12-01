@@ -606,6 +606,7 @@ export class Interiors {
       pd.dead = false; pd.rag = null; pd.hp = 100; pd.stagger = 0; pd.down = 0;
       pd.incap = false; pd.limp = 0; pd.legDmg = 0; pd.armDmg = 0; pd.armHurt = 0; pd.headless = false;
       pd.free = null; pd.paying = false; pd.paid = false; pd.surrender = false; pd.armed = false;
+      pd.hospitalStaff = false; pd.staffRole = null; pd.pleaT = 0;
     }
     this.people = []; this.breachCops = [];
     if (this.tone) { this.tone.stop(); this.tone = null; }
@@ -624,15 +625,78 @@ export class Interiors {
       } else if (pd.hp < 100) alarm = true;
     }
 
-    // Gunpoint register hold-up mechanic
+    // Gunpoint hold-up & authentic hospital-staff reactions
     const wk = this.people.find((q) => q.worker && !q.dead && !q.incap);
     const st = this.saved(I.e);
     const now0 = performance.now() / 1000;
     const aimingGun = !!(this.arsenal && this.arsenal.aim > 0.65 && this.arsenal.weapon && !this.arsenal.weapon.melee);
-    if (wk && aimingGun && !this.shopMenu && !this.watch && SHOP_MENUS[I.kind]) {
+    const look = this.camera ? this.camera.getWorldDirection(new THREE.Vector3()) : new THREE.Vector3(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
+    const eyeP = new THREE.Vector3(P.x, 1.45, P.z);
+
+    if (I.kind === "hospital" && aimingGun && !this.shopMenu && !this.watch) {
+      const HOSP_FIRST = {
+        triage: [
+          "Whoa—put the gun down! This is an ER, there's no cash here—we have patients!",
+          "Code Silver! Don't shoot, I'm just triage—please lower the weapon!"
+        ],
+        nurse: [
+          "Hands up, okay?! Please—there are critical patients right behind this wall!",
+          "Don't shoot! I'm an ER nurse—Code Silver! Security to the main corridor!"
+        ],
+        doctor: [
+          "Step back! I'm a doctor—don't bring a gun into the exam wing!",
+          "Please, we're trying to save lives in here! Keep the barrel down!"
+        ],
+        tech: [
+          "Easy, easy! I'm just pharmacy—take the trauma supplies, just don't shoot!",
+          "Hands are up! The narcotics locker is time-locked—please don't pull that trigger!"
+        ]
+      };
+      const HOSP_PLEA = [
+        "Please, don't shoot—we have patients in the ICU!",
+        "My hands are up! Just take the med-kit and walk out!",
+        "Code Silver's already on the wire—please keep everyone safe!",
+        "I'm not touching the alarm, I swear—just lower the gun!"
+      ];
+      for (const staff of this.people) {
+        if (staff.dead || staff.incap || (!staff.worker && !staff.hospitalStaff)) continue;
+        const wp = staff.h.group.position;
+        const dist = Math.hypot(wp.x - P.x, wp.z - P.z);
+        if (dist > 7.5) continue;
+        const toW = new THREE.Vector3(wp.x - P.x, 0, wp.z - P.z).normalize();
+        if (look.x * toW.x + look.z * toW.z <= 0.72) continue;
+        // Require clear line-of-sight across hospital partition walls
+        if (this.world.grid.hit(eyeP, new THREE.Vector3(wp.x, 1.4, wp.z)).t < 0.94) continue;
+        alarm = true;
+        const now = performance.now() / 1000;
+        if (!staff.surrender) {
+          staff.surrender = true; staff.pleaT = 4.2;
+          const pool = HOSP_FIRST[staff.staffRole || "triage"] || HOSP_FIRST.triage;
+          if (this.say) this.say(pool[(I.R() * pool.length) | 0], staff);
+          if (!I.alarmed) this.reportCrime("assault");
+        } else {
+          staff.pleaT = (staff.pleaT || 0) - dt;
+          if (staff.pleaT <= 0) {
+            staff.pleaT = 4.8 + I.R() * 2.4;
+            if (this.say) this.say(HOSP_PLEA[(I.R() * HOSP_PLEA.length) | 0], staff);
+          }
+        }
+        // Holding triage or pharmacy staff at gunpoint yields trauma supplies + petty cash and triggers Code Silver breach
+        if ((staff.worker || staff.staffRole === "tech") && now - (st.robbedAt || -1e9) > 120) {
+          I.holdT += dt;
+          if (I.holdT >= 2.6) {
+            st.robbedAt = now;
+            const haul = 90 + ((I.R() * 85) | 0);
+            if (this.playerLife) { this.playerLife.health = Math.min(100, (this.playerLife.health || 100) + 50); this.playerLife.sync(); }
+            if (this.hud) { this.hud.addCash(haul); this.hud.subtitle(`Grabbed trauma supplies & petty cash (+50 HP, +$${haul}) — Code Silver called in!`); }
+            if (this.sfx.click) this.sfx.click();
+            this.reportCrime("shots");
+          }
+        }
+      }
+    } else if (wk && aimingGun && !this.shopMenu && !this.watch && SHOP_MENUS[I.kind]) {
       const wp = wk.h.group.position;
       const dist = Math.hypot(wp.x - P.x, wp.z - P.z);
-      const look = this.camera ? this.camera.getWorldDirection(new THREE.Vector3()) : new THREE.Vector3(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
       const toW = new THREE.Vector3(wp.x - P.x, 0, wp.z - P.z).normalize();
       if (dist < 6.5 && look.x * toW.x + look.z * toW.z > 0.72) {
         alarm = true;
@@ -965,6 +1029,13 @@ export class Interiors {
     if (kind === "club") lights.push({ x: w / 2, y: 1.6, z: d - 2.0, col: C("#30f0ff"), pow: 0.85 }, { x: w / 2, y: 0.5, z: d * 0.5, col: C("#ff2090"), pow: 0.75 });
     if (kind === "gunshop") lights.push({ x: w / 2, y: 2.2, z: d - 2.0, col: C("#ffaa50"), pow: 0.55 });
     if (kind === "baitshop") lights.push({ x: 1.2, y: 1.3, z: d * 0.5, col: C("#40c8e8"), pow: 0.5 });
+    if (kind === "hospital") {
+      lights.push(
+        { x: w - 4.2, y: H - 0.5, z: d - 3.0, col: C("#f2fcff"), pow: 0.95 }, // bright surgical lamp over Trauma Bay
+        { x: w - 3.2, y: 1.6, z: d * 0.6, col: C("#52d8f4"), pow: 0.52 },     // Pharmacy blood-bank cooler glow
+        { x: w / 2, y: 1.8, z: d - 2.8, col: C("#4af09a"), pow: 0.44 }        // ICU vital monitors glow
+      );
+    }
 
     const _lc = new THREE.Color();
     const sampleLight = (x, y, z, out) => {
@@ -1227,7 +1298,19 @@ export class Interiors {
     const cast = [];
     if (spots.worker && !(home && R() < 0.3)) {
       const pd = place(home ? null : spots.worker, true, "w");
-      if (pd) cast.push({ pd, role: home ? "sitter" : ["diner", "cafe"].includes(kind) ? "waiter" : "clerk", act: home ? acts.find((a) => a.type === "sit" && a.does === "watch") : null });
+      if (pd) {
+        if (kind === "hospital") { pd.hospitalStaff = true; pd.staffRole = "triage"; }
+        cast.push({ pd, role: home ? "sitter" : ["diner", "cafe"].includes(kind) ? "waiter" : "clerk", act: home ? acts.find((a) => a.type === "sit" && a.does === "watch") : null, face: spots.worker[2] ?? 0 });
+      }
+    }
+    if (spots.staff && spots.staff.length) {
+      spots.staff.forEach((sp, idx) => {
+        const pd = place(sp, false, "s" + idx);
+        if (pd) {
+          pd.hospitalStaff = true; pd.staffRole = sp[3] || "nurse";
+          cast.push({ pd, role: "clerk", act: null, face: sp[2] ?? 0 });
+        }
+      });
     }
     let n = 0;
     for (const [role, k] of CROWD) for (let i = 0; i < k; i++) { const pd = place(null, false, "e" + n++); if (pd) cast.push({ pd, role }); }
@@ -1239,7 +1322,7 @@ export class Interiors {
       homeFace: spots.worker ? spots.worker[2] : 0,
       say: (t, pd) => this.say && this.say(t, pd)
     });
-    for (const c of cast) if (c.role === "clerk" || c.role === "waiter") { c.pd.mode = "stand"; c.pd.wait = 10 + R() * 10; c.pd.h.group.rotation.y = spots.worker[2] ?? 0; }
+    for (const c of cast) if (c.role === "clerk" || c.role === "waiter") { c.pd.mode = "stand"; c.pd.wait = 10 + R() * 10; c.pd.h.group.rotation.y = c.face ?? (spots.worker ? spots.worker[2] ?? 0 : 0); }
   }
 }
 
@@ -1906,28 +1989,214 @@ const FURNISH = {
     o.spots.worker = [cx0 + cw / 2, 5.55, Math.PI];
   },
 
-  // NEW: Marlowe General ER — triage desk, curtained exam bays, gurneys, heart monitors
+  // Multi-Room Marlowe General Hospital: ER Lobby + Triage + Double-Door ER Hallways + Nurses Station + Exam Rooms + Pharmacy + Trauma Bay + ICU Ward
   hospital(o) {
-    const { w, d } = o, dx = o.door ?? w / 2;
-    const zc0 = d - 2.4, zc1 = d - 1.65;
-    counter(o, Math.max(1.2, dx - 2.4), Math.min(w - 1.2, dx + 2.4), zc0, zc1, "#dce6e8", "#5a8890");
-    register(o, dx, (zc0 + zc1) / 2);
-    // Waiting chairs near front-left
-    for (let z = 2.6; z < Math.min(zc0 - 1.8, 7.2); z += 1.4) chair4(o, 0.9, z, Math.PI / 2, "#3a7a84", "watch");
-    // Curtained ER exam bays with hospital gurneys & glowing green vital monitors on right
-    for (let z = 3.4; z < zc0 - 1.5; z += 3.2) {
-      // privacy curtain partition
-      o.box(w - 3.2, w - 0.1, 0.4, 2.4, z - 0.08, z, "#a8ccd0", { tex: "fabric", solid: false });
-      // hospital gurney on legs
-      table4(o, w - 2.6, w - 0.6, z + 0.5, z + 1.55, 0.72, "#e8ecee", "#9aa0a6", "fabric");
-      o.box(w - 1.0, w - 0.65, 0.72, 0.86, z + 0.62, z + 1.42, "#ffffff", { solid: false });
-      // glowing vital monitor on IV stand
-      o.box(w - 0.55, w - 0.2, 1.2, 1.6, z + 1.7, z + 2.05, "#262c30", { solid: false });
-      o.box(w - 0.57, w - 0.55, 1.26, 1.54, z + 1.75, z + 2.0, "#46f092", { glow: true, solid: false });
+    const { w, d, H } = o, dx = o.door ?? w / 2;
+    const B = (x0, x1, y0, y1, z0, z1, c, opt) => o.box(x0, x1, y0, y1, z0, z1, c, opt);
+    const nb = { solid: false };
+
+    // Fallback for any small clinic footprint (< 16m x 14m)
+    if (w < 16 || d < 14) {
+      const zc0 = d - 2.4, zc1 = d - 1.65;
+      counter(o, Math.max(1.2, dx - 2.4), Math.min(w - 1.2, dx + 2.4), zc0, zc1, "#dce6e8", "#5a8890");
+      register(o, dx, (zc0 + zc1) / 2);
+      for (let z = 2.6; z < Math.min(zc0 - 1.8, 7.2); z += 1.4) chair4(o, 0.9, z, Math.PI / 2, "#3a7a84", "watch");
+      o.spots.worker = [dx, Math.min(d - 0.5, zc1 + 0.55), Math.PI];
+      return;
     }
-    tvSet(o, 0.02, 0.14, 1.9, 2.5, 4.0, 5.1, "+x", true);
-    o.plaque("b", w / 2, Math.min(3.6, w - 1.2), 0.6, 2.6, o.board(["MARLOWE GENERAL · EMERGENCY", "TRIAGE & TRAUMA"], { bg: "#e8ecee", fg: "#b82424", big: 12 }), true);
-    o.spots.worker = [dx, Math.min(d - 0.5, zc1 + 0.55), Math.PI];
+
+    const wallCol = "#d4e2e4", trimCol = "#3a7882", frameCol = "#4c5a62", doorCol = "#b8ced2";
+    const tW = 0.22; // partition wall thickness
+
+    // Helper: horizontal partition wall along z from x0..x1 with framed doorway gaps [[gx0, gx1], ...]
+    const wallX = (x0, x1, z, gaps = [], doubleDoors = false) => {
+      let cur = x0;
+      const sorted = gaps.slice().sort((a, b) => a[0] - b[0]);
+      for (const [gx0, gx1] of sorted) {
+        if (gx0 > cur + 0.05) {
+          B(cur, gx0, 0, H, z - tW / 2, z + tW / 2, wallCol, { tex: "hospitaltile" });
+          B(cur, gx0, 0.92, 1.04, z - tW / 2 - 0.02, z + tW / 2 + 0.02, trimCol, nb);
+        }
+        // doorway header + brushed steel jambs
+        B(gx0, gx1, 2.38, H, z - tW / 2, z + tW / 2, wallCol, { tex: "hospitaltile" });
+        B(gx0 - 0.06, gx0 + 0.06, 0, 2.42, z - tW / 2 - 0.04, z + tW / 2 + 0.04, frameCol);
+        B(gx1 - 0.06, gx1 + 0.06, 0, 2.42, z - tW / 2 - 0.04, z + tW / 2 + 0.04, frameCol);
+        B(gx0 - 0.06, gx1 + 0.06, 2.34, 2.46, z - tW / 2 - 0.04, z + tW / 2 + 0.04, frameCol, nb);
+        // propped-open swinging double ER doors (visual only, walkway completely clear!)
+        if (doubleDoors) {
+          B(gx0 + 0.06, gx0 + 0.14, 0.04, 2.32, z + 0.05, z + 1.05, doorCol, nb);
+          B(gx0 + 0.05, gx0 + 0.15, 1.25, 1.85, z + 0.35, z + 0.85, "#8ec4d4", nb);
+          B(gx1 - 0.14, gx1 - 0.06, 0.04, 2.32, z + 0.05, z + 1.05, doorCol, nb);
+          B(gx1 - 0.15, gx1 - 0.05, 1.25, 1.85, z + 0.35, z + 0.85, "#8ec4d4", nb);
+        }
+        cur = gx1;
+      }
+      if (x1 > cur + 0.05) {
+        B(cur, x1, 0, H, z - tW / 2, z + tW / 2, wallCol, { tex: "hospitaltile" });
+        B(cur, x1, 0.92, 1.04, z - tW / 2 - 0.02, z + tW / 2 + 0.02, trimCol, nb);
+      }
+    };
+
+    // Helper: vertical partition wall along x from z0..z1 with framed doorway gaps [[gz0, gz1], ...]
+    const wallZ = (x, z0, z1, gaps = []) => {
+      let cur = z0;
+      const sorted = gaps.slice().sort((a, b) => a[0] - b[0]);
+      for (const [gz0, gz1] of sorted) {
+        if (gz0 > cur + 0.05) {
+          B(x - tW / 2, x + tW / 2, 0, H, cur, gz0, wallCol, { tex: "hospitaltile" });
+          B(x - tW / 2 - 0.02, x + tW / 2 + 0.02, 0.92, 1.04, cur, gz0, trimCol, nb);
+        }
+        B(x - tW / 2, x + tW / 2, 2.38, H, gz0, gz1, wallCol, { tex: "hospitaltile" });
+        B(x - tW / 2 - 0.04, x + tW / 2 + 0.04, 0, 2.42, gz0 - 0.06, gz0 + 0.06, frameCol);
+        B(x - tW / 2 - 0.04, x + tW / 2 + 0.04, 0, 2.42, gz1 - 0.06, gz1 + 0.06, frameCol);
+        B(x - tW / 2 - 0.04, x + tW / 2 + 0.04, 2.34, 2.46, gz0 - 0.06, gz1 + 0.06, frameCol, nb);
+        cur = gz1;
+      }
+      if (z1 > cur + 0.05) {
+        B(x - tW / 2, x + tW / 2, 0, H, cur, z1, wallCol, { tex: "hospitaltile" });
+        B(x - tW / 2 - 0.02, x + tW / 2 + 0.02, 0.92, 1.04, cur, z1, trimCol, nb);
+      }
+    };
+
+    // Helper: hospital bed/gurney + IV pole + glowing EKG monitor
+    const medBed = (bx, bz, horizontal = true) => {
+      if (horizontal) {
+        table4(o, bx - 1.05, bx + 1.05, bz - 0.52, bz + 0.52, 0.72, "#e8ecee", "#889298", "fabric");
+        B(bx - 0.98, bx - 0.52, 0.72, 0.86, bz - 0.42, bz + 0.42, "#ffffff", nb); // pillow
+        B(bx - 0.45, bx + 0.98, 0.72, 0.78, bz - 0.48, bz + 0.48, "#8ab8c2", { tex: "fabric", solid: false }); // blanket
+        // IV stand & glowing green EKG monitor
+        B(bx - 1.15, bx - 1.08, 0, 1.95, bz - 0.72, bz - 0.65, "#9ea6ac", nb);
+        B(bx - 1.24, bx - 0.98, 1.25, 1.62, bz - 0.82, bz - 0.54, "#242c30", nb);
+        B(bx - 1.25, bx - 0.99, 1.32, 1.56, bz - 0.53, bz - 0.51, "#46f092", { glow: true, solid: false });
+      } else {
+        table4(o, bx - 0.52, bx + 0.52, bz - 1.05, bz + 1.05, 0.72, "#e8ecee", "#889298", "fabric");
+        B(bx - 0.42, bx + 0.42, 0.72, 0.86, bz + 0.55, bz + 0.98, "#ffffff", nb);
+        B(bx - 0.48, bx + 0.48, 0.72, 0.78, bz - 0.98, bz + 0.48, "#8ab8c2", { tex: "fabric", solid: false });
+        B(bx + 0.65, bx + 0.72, 0, 1.95, bz + 0.75, bz + 0.82, "#9ea6ac", nb);
+        B(bx + 0.52, bx + 0.85, 1.25, 1.62, bz + 0.62, bz + 0.92, "#242c30", nb);
+        B(bx + 0.50, bx + 0.52, 1.32, 1.56, bz + 0.68, bz + 0.86, "#46f092", { glow: true, solid: false });
+      }
+    };
+
+    // Room coordinates scaled cleanly to the hospital footprint (28m x 22m)
+    const zLobby = Math.min(7.8, d * 0.36);
+    const xLeft = Math.min(8.6, w * 0.31);
+    const xRight = w - xLeft;
+    const zHallS = zLobby + 3.0;
+    const zMid = zHallS + (d - zHallS) * 0.5;
+    const zICU = Math.max(zHallS + 4.4, d - 6.6);
+
+    /* ==================== 1. ER LOBBY & WAITING ROOM (z = 0..zLobby) ==================== */
+    // Central Triage & Admissions Desk facing the entrance
+    const tc0 = Math.max(xLeft + 1.8, dx - 3.2), tc1 = Math.min(xRight - 1.8, dx + 3.2);
+    const tz0 = zLobby - 2.6, tz1 = zLobby - 1.8;
+    counter(o, tc0, tc1, tz0, tz1, "#dce6e8", "#3a7882");
+    register(o, dx, (tz0 + tz1) / 2);
+    // Triage reception monitor + red cross emblem on desk front
+    B(dx - 1.4, dx - 0.95, 1.0, 1.38, tz0 + 0.15, tz0 + 0.25, "#222830", nb);
+    B(dx - 1.36, dx - 0.99, 1.05, 1.34, tz0 + 0.13, tz0 + 0.15, "#5ce0f0", { glow: true, solid: false });
+    B(dx - 0.22, dx + 0.22, 0.42, 0.72, tz0 - 0.02, tz0, "#c82626", nb);
+    B(dx - 0.08, dx + 0.08, 0.30, 0.84, tz0 - 0.02, tz0, "#c82626", nb);
+
+    // West Waiting Lounge (chairs + TV + coffee table + water cooler)
+    for (let z = 1.9; z < zLobby - 1.4; z += 1.35) chair4(o, 1.1, z, Math.PI / 2, "#3a7a84", "watch");
+    for (let x = 3.2; x < xLeft - 1.4; x += 1.35) chair4(o, x, 1.2, 0, "#3a7a84", "wait");
+    table4(o, 3.6, 5.2, 3.4, 4.4, 0.48, "#d4dce0", "#4a5a62");
+    tvSet(o, 0.02, 0.14, 1.95, 2.55, 3.2, 4.4, "+x", true);
+    // Water cooler & hospital vending machine on west-front corner
+    B(0.2, 0.75, 0, 1.0, zLobby - 1.0, zLobby - 0.45, "#e6ecee");
+    B(0.28, 0.67, 1.0, 1.45, zLobby - 0.92, zLobby - 0.53, "#78d2f0", { glow: true, solid: false });
+
+    // East Waiting & Ambulance Check-In (chairs + vending machine + wheelchair alcove)
+    for (let z = 1.9; z < zLobby - 1.4; z += 1.35) chair4(o, w - 1.1, z, -Math.PI / 2, "#3a7a84", "wait");
+    B(w - 1.1, w - 0.2, 0, 2.05, zLobby - 1.2, zLobby - 0.3, "#2c4654");
+    B(w - 1.12, w - 1.08, 0.55, 1.75, zLobby - 1.1, zLobby - 0.4, "#88e6f4", { glow: true, solid: false });
+
+    // Lobby wall signage
+    o.plaque("b", w / 2, Math.min(4.2, w - 1.2), 0.62, 2.75, o.board(["MARLOWE GENERAL HOSPITAL", "EMERGENCY · TRIAGE & TRAUMA"], { bg: "#e8ecee", fg: "#b82424", big: 12 }), true);
+
+    /* ==================== 2. LOBBY → ER CORRIDOR PARTITION WALL (z = zLobby) ==================== */
+    const dL0 = Math.max(2.6, xLeft - 2.6), dL1 = dL0 + 2.2;
+    const dR1 = Math.min(w - 2.6, xRight + 2.6), dR0 = dR1 - 2.2;
+    wallX(0, w, zLobby, [[dL0, dL1], [dR0, dR1]], true);
+    // Glowing red ER transom signs above BOTH swinging double-door entries
+    B(dL0 + 0.15, dL1 - 0.15, 2.54, 2.86, zLobby - 0.18, zLobby - 0.12, "#b82222", { glow: true, solid: false });
+    B(dR0 + 0.15, dR1 - 0.15, 2.54, 2.86, zLobby - 0.18, zLobby - 0.12, "#b82222", { glow: true, solid: false });
+
+    /* ==================== 3. CENTRAL ER HALLWAY & NURSES STATION ==================== */
+    // Turquoise wayfinding floor stripe running down the central ER hallway
+    o.quad([xLeft + 0.8, 0.015, zLobby + 0.4], [xRight - 0.8, 0.015, zLobby + 0.4], [xRight - 0.8, 0.015, zLobby + 1.1], [xLeft + 0.8, 0.015, zLobby + 1.1], o.C("#5ca8b4"));
+    o.quad([w / 2 - 0.45, 0.015, zLobby + 1.1], [w / 2 + 0.45, 0.015, zLobby + 1.1], [w / 2 + 0.45, 0.015, zICU - 0.3], [w / 2 - 0.45, 0.015, zICU - 0.3], o.C("#5ca8b4"));
+    // Central Nurses' Station Island
+    const nsX0 = w / 2 - 2.2, nsX1 = w / 2 + 2.2, nsZ0 = zLobby + 3.2, nsZ1 = zLobby + 4.1;
+    counter(o, nsX0, nsX1, nsZ0, nsZ1, "#dce6e8", "#2d6470");
+    B(w / 2 - 1.3, w / 2 - 0.85, 1.0, 1.36, nsZ0 + 0.25, nsZ0 + 0.35, "#222830", nb);
+    B(w / 2 - 1.26, w / 2 - 0.89, 1.05, 1.32, nsZ0 + 0.23, nsZ0 + 0.25, "#46f092", { glow: true, solid: false });
+    // Rolling red crash cart in the corridor
+    B(xLeft + 0.3, xLeft + 1.1, 0.1, 0.95, zHallS + 0.6, zHallS + 1.3, "#c4302a");
+    B(xLeft + 0.35, xLeft + 1.05, 0.95, 1.18, zHallS + 0.68, zHallS + 1.22, "#e8ecee", nb);
+
+    /* ==================== 4. WEST WING: EXAM ROOM 1 & PATIENT WARD ==================== */
+    wallX(0, xLeft, zHallS, []);
+    wallX(0, xLeft, zMid, []);
+    wallZ(xLeft, zHallS, d, [[zHallS + 1.8, zHallS + 3.4], [zMid + 1.8, zMid + 3.4]]);
+
+    // Exam Room 1 (x = 0..xLeft, z = zHallS..zMid)
+    medBed(2.6, zHallS + 2.6, true);
+    // Illuminated X-Ray lightbox on north wall of Exam Room 1
+    B(4.6, 6.2, 1.35, 2.05, zHallS + 0.14, zHallS + 0.22, "#d8f6ff", { glow: true, solid: false });
+    B(4.55, 6.25, 1.3, 1.35, zHallS + 0.12, zHallS + 0.24, "#3a444a", nb);
+    // Stainless exam counter & sink
+    counter(o, 0.2, 3.6, zMid - 1.0, zMid - 0.25, "#cfd8dc", "#5a727a");
+
+    // Patient Ward / Exam Room 2 (x = 0..xLeft, z = zMid..d)
+    medBed(2.6, zMid + 2.8, true);
+    chair4(o, 5.4, zMid + 2.8, -Math.PI / 2, "#3a7a84", "wait");
+    // Privacy curtain rail inside Patient Ward
+    B(0.2, 4.4, 0.45, 2.35, zMid + 1.2, zMid + 1.26, "#a8ccd0", { tex: "fabric", solid: false });
+    counter(o, 0.2, 2.8, d - 0.95, d - 0.2, "#dce6e8", "#5a8890");
+
+    /* ==================== 5. EAST WING: PHARMACY & TRAUMA BAY ==================== */
+    wallX(xRight, w, zHallS, []);
+    wallX(xRight, w, zMid, []);
+    wallZ(xRight, zHallS, d, [[zHallS + 1.8, zHallS + 3.4], [zMid + 1.6, zMid + 3.6]]);
+
+    // Hospital Pharmacy & Med Supply (x = xRight..w, z = zHallS..zMid)
+    counter(o, xRight + 1.2, w - 1.2, zHallS + 1.2, zHallS + 1.95, "#d8e4e6", "#3a7882");
+    // Stainless medication shelving & narcotics locker
+    B(w - 0.95, w - 0.2, 0, 2.25, zHallS + 2.4, zMid - 0.4, "#9aa6ae", { tex: "steel" });
+    // Glowing cyan Blood Bank Refrigerator
+    B(xRight + 1.4, xRight + 2.6, 0, 2.1, zMid - 1.05, zMid - 0.25, "#dce4e8");
+    B(xRight + 1.48, xRight + 2.52, 0.55, 1.95, zMid - 1.08, zMid - 1.04, "#54d8f2", { glow: true, solid: false });
+
+    // Trauma Bay / Operating Prep (x = xRight..w, z = zMid..d)
+    const tbX = (xRight + w) / 2, tbZ = (zMid + d) / 2;
+    medBed(tbX, tbZ, true);
+    // Overhead surgical lamp ring above Trauma Bay gurney
+    B(tbX - 0.08, tbX + 0.08, 2.45, H, tbZ - 0.08, tbZ + 0.08, "#8c969c", nb);
+    B(tbX - 0.72, tbX + 0.72, 2.38, 2.48, tbZ - 0.72, tbZ + 0.72, "#f0fcff", { glow: true, solid: false });
+    // Red trauma crash cart & scrub sink
+    B(w - 1.15, w - 0.3, 0.1, 0.95, zMid + 0.5, zMid + 1.3, "#c4302a");
+    counter(o, xRight + 1.2, w - 1.2, d - 0.95, d - 0.2, "#cfd8dc", "#4e6870");
+
+    /* ==================== 6. REAR ICU / RECOVERY WARD (x = xLeft..xRight, z = zICU..d) ==================== */
+    wallX(xLeft, xRight, zICU, [[w / 2 - 1.4, w / 2 + 1.4]], true);
+    B(w / 2 - 1.2, w / 2 + 1.2, 2.54, 2.86, zICU - 0.18, zICU - 0.12, "#2e9a72", { glow: true, solid: false });
+    // Two curtained ICU beds flanking the rear ward
+    medBed(xLeft + 2.2, zICU + 3.2, false);
+    medBed(xRight - 2.2, zICU + 3.2, false);
+    // Privacy curtain divider between ICU beds
+    B(w / 2 - 0.04, w / 2 + 0.04, 0.45, 2.35, zICU + 1.6, d - 0.4, "#a8ccd0", { tex: "fabric", solid: false });
+
+    /* ==================== 7. STAFF ASSIGNMENTS ACROSS ROOMS ==================== */
+    // Primary Triage Receptionist behind Lobby desk (triggers ER Treatment shop menu + gunpoint hold-up)
+    o.spots.worker = [dx, tz1 + 0.55, Math.PI];
+    // Additional Clinical Staff stationed across ER Hallway, Exam Room 1, and Pharmacy
+    o.spots.staff = [
+      [w / 2, nsZ1 + 0.55, Math.PI, "nurse"],               // Central ER Nurses' Station Nurse
+      [4.2, zHallS + 2.5, Math.PI / 2, "doctor"],           // ER Doctor inside Exam Room 1
+      [(xRight + w) / 2, zHallS + 2.5, Math.PI, "tech"]     // Pharmacy & Trauma Med Tech
+    ];
   },
 
   // NEW: Ruelas Bait & Ice — pier wooden cabin, glowing live-bait tanks, fishing rods, ice chest
