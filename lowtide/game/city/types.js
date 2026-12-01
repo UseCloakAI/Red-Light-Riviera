@@ -432,7 +432,12 @@ export function hospital(kit, F, W, D, R, o = {}) {
   F.box(B.lamp, B.lamp, du - 2.2, du + 2.2, -0.25, 0.05, 9.85, 10.95, red, red, 4, 4);
   F.sign3D(B.signs, B.plain, kit, sign(kit, "MARLOWE GENERAL EMERGENCY"), du - 5.5, du + 5.5, -4.95, 4.35, 5.55, C("#ffffff"));
   clutter(kit, F, R, 2, W - 2, 2, D - 2, H);
-  return { h: H + 1.5, doors: [{ u: du, v: 0, kind: "hospital", name: "Marlowe General ER", u0: 0, u1: W, depth: D, face: "shop", ws: 0 }] };
+  const solid = [
+    [0, W, 0, D, H + 1.5],
+    [du - 6.0, du - 5.65, -4.5, -4.15, 4.3],
+    [du + 5.7, du + 6.05, -4.5, -4.15, 4.3]
+  ];
+  return { h: H + 1.5, solid, doors: [{ u: du, v: 0, kind: "hospital", name: "Marlowe General ER", u0: 0, u1: W, depth: D, face: "shop", ws: 0 }] };
 }
 
 export function precinct(kit, F, W, D, R, o = {}) {
@@ -440,19 +445,40 @@ export function precinct(kit, F, W, D, R, o = {}) {
   F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
   F.box(B.concrete_wall, B.roof, 0, W, 0, D, 0, H, stone, C("#5c5e62"));
   F.wall(B.shop, 3, -0.02, W - 3, -0.02, 0, 3.6, stone, 16, 3.6);
-  // civic portico & columns
+  // civic portico platform, broad front step, flanking cheek curbs & columns
   const du = W / 2;
   F.slab(B.concrete, B.concrete, du - 5.5, du + 5.5, -2.8, 0, 0, 0.32, C("#9c968c"));
+  F.slab(B.concrete, B.concrete, du - 3.6, du + 3.6, -3.35, -2.8, 0, 0.16, C("#a8a298"));
+  // low stone cheek walls flanking the front steps
+  F.slab(B.concrete, B.concrete, du - 5.5, du - 3.6, -2.8, -2.4, 0.32, 0.62, stone);
+  F.slab(B.concrete, B.concrete, du + 3.6, du + 5.5, -2.8, -2.4, 0.32, 0.62, stone);
   F.slab(B.plain, B.plain, du - 5.5, du + 5.5, -2.8, 0, 3.6, 4.3, navy);
-  for (const pu of [du - 5.0, du - 2.4, du + 2.1, du + 4.7]) F.box(B.concrete, null, pu, pu + 0.35, -2.5, -2.15, 0.32, 3.6, stone, null, 4, 4);
+  const cols = [du - 5.0, du - 2.4, du + 2.1, du + 4.7];
+  for (const pu of cols) F.box(B.concrete, null, pu, pu + 0.35, -2.5, -2.15, 0.32, 3.6, stone, null, 4, 4);
   // twin blue police precinct globes flanking the doors
-  for (const gu of [du - 1.7, du + 1.4]) {
+  const globes = [du - 1.7, du + 1.4];
+  for (const gu of globes) {
     F.box(B.plain, null, gu, gu + 0.25, -2.2, -1.95, 0.32, 2.2, C("#242830"), null, 4, 4);
     F.box(B.lamp, B.lamp, gu - 0.08, gu + 0.33, -2.28, -1.87, 2.2, 2.65, C("#3b88ff"), C("#3b88ff"), 4, 4);
   }
   F.sign3D(B.signs, B.plain, kit, sign(kit, "MARLOWE KEYS POLICE DEPT"), du - 5.2, du + 5.2, -2.9, 4.35, 5.5, C("#ffffff"));
   parapet(kit, F, 0, W, 0, D, H, navy);
-  return { h: H + 1.0, doors: [{ u: du, v: 0, kind: "precinct", name: "Marlowe Keys PD", u0: 0, u1: W, depth: D, face: "shop", ws: 3 }] };
+  const solid = [
+    [0, W, 0, D, H + 1.0],
+    // low vehicle-blocking platform slab (h=0.18 lets pedestrians step up onto the platform cleanly)
+    [du - 5.5, du + 5.5, -2.8, 0, 0.18],
+    // flanking cheek walls on left/right of the steps
+    [du - 5.5, du - 3.6, -2.8, -2.4, 0.62],
+    [du + 3.6, du + 5.5, -2.8, -2.4, 0.62],
+    // 4 portico columns + 2 blue precinct lamp pedestals
+    ...cols.map((pu) => [pu, pu + 0.35, -2.5, -2.15, 4.3]),
+    ...globes.map((gu) => [gu, gu + 0.25, -2.2, -1.95, 2.7])
+  ];
+  const platforms = [
+    [du - 5.5, du + 5.5, -2.8, 0.1, 0.32],
+    [du - 3.6, du + 3.6, -3.35, -2.75, 0.16]
+  ];
+  return { h: H + 1.0, solid, platforms, doors: [{ u: du, v: 0, kind: "precinct", name: "Marlowe Keys PD", u0: 0, u1: W, depth: D, face: "shop", ws: 3 }] };
 }
 
 export function club(kit, F, W, D, R, o = {}) {
@@ -466,8 +492,13 @@ export function club(kit, F, W, D, R, o = {}) {
   F.sign3D(B.signs, B.plain, kit, sign(kit, "CLUB VELVET"), du - 3.6, du + 3.6, -2.48, 3.75, 4.85, C("#ffffff"));
   F.vblade(B.blades, B.plain, kit, "VELVET", Math.max(1.5, du - 4.8), 0, 3.4, H + 2.6, 1.45, C("#ffffff"));
   // velvet rope stanchions flanking the entrance
-  for (const su of [du - 1.8, du + 1.6]) F.box(B.plain, null, su, su + 0.14, -2.1, -1.96, 0, 1.05, C("#c4a038"), null, 4, 4);
-  return { h: H + 2.6, doors: [{ u: du, v: 0, kind: "club", name: "Club Velvet", u0: 0, u1: W, depth: D, face: "none", ws: 0 }] };
+  const stans = [du - 1.8, du + 1.6];
+  for (const su of stans) F.box(B.plain, null, su, su + 0.14, -2.1, -1.96, 0, 1.05, C("#c4a038"), null, 4, 4);
+  const solid = [
+    [0, W, 0, D, H + 2.6],
+    ...stans.map((su) => [su, su + 0.14, -2.1, -1.96, 1.1])
+  ];
+  return { h: H + 2.6, solid, doors: [{ u: du, v: 0, kind: "club", name: "Club Velvet", u0: 0, u1: W, depth: D, face: "none", ws: 0 }] };
 }
 
 export function gunshop(kit, F, W, D, R, o = {}) {

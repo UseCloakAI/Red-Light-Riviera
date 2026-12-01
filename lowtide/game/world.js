@@ -372,6 +372,12 @@ export async function buildWorld(scene, opts = {}) {
     const c = F.p((u0 + u1) / 2, (v0 + v1) / 2, 0), ang = Math.atan2(F.t[2], F.t[0]);
     grid.obb(c[0], c[2], (u1 - u0) / 2, (v1 - v0) / 2, ang, F.o[1] + h, F.o[1] - 4);
   };
+  const platforms = [];
+  const platformOBB = (F, u0, u1, v0, v1, topY) => {
+    const c = F.p((u0 + u1) / 2, (v0 + v1) / 2, 0), ang = Math.atan2(F.t[2], F.t[0]);
+    platforms.push({ ob: true, cx: c[0], cz: c[2], hx: (u1 - u0) / 2, hz: (v1 - v0) / 2, cs: Math.cos(ang), sn: Math.sin(ang), y: F.o[1] + topY });
+  };
+  const platformBox = (x0, z0, x1, z1, y) => { platforms.push({ x0, z0, x1, z1, y }); };
   const lotsToPaint = [], specials = new Set(), cars = [], entrances = [], roomRows = [];
   const ROOM_KIND = {
     store: 1, liquor: 1, pharmacy: 1, hardware: 1, surf: 14, pawn: 13, checks: 17,
@@ -416,6 +422,7 @@ export async function buildWorld(scene, opts = {}) {
     if (r.solid) for (const s of r.solid) solid(F, ...s);
     else if (c.t === "motel") solid(F, 0, W, D - 11, D, r.h);
     else solid(F, 0, W, 0, D, r.h);
+    if (r.platforms) for (const pl of r.platforms) platformOBB(F, ...pl);
 
     if (!big || c.t === "house") map.buildings.push({ pts: corners4(F, W, c.t === "house" ? Math.min(D, 13) : D), h: r.h, d });
     else map.buildings.push({ pts: c.t === "motel" ? [F.p(0, D - 11, 0), F.p(W, D - 11, 0), F.p(W, D, 0), F.p(0, D, 0)].map((p) => ({ x: p[0], z: p[2] })) : corners4(F, W, D), h: r.h, d });
@@ -539,9 +546,11 @@ export async function buildWorld(scene, opts = {}) {
   const trees = [], palms = [], containers = [], dumpsters = [], shelters = [], streetSigns = [], utilBoxes = [];
   {
     const gx = -198, gz = -254, gy = terrainY(gx, gz);
-    // Hexagonal park gazebo
-    const Fg = new Frame(gx - 3.6, gz - 3.6, 0, 1, gy);
+    // Hexagonal park gazebo (Frame normal (0,1) has tangent (-1,0,0), so u=0 starts at +x)
+    const Fg = new Frame(gx + 3.6, gz - 3.6, 0, 1, gy);
     Fg.slab(B.wood, B.wood, 0, 7.2, 0, 7.2, 0, 0.35, new THREE.Color("#7d6246"));
+    platformOBB(Fg, 0, 7.2, 0, 7.2, 0.35);
+    platformOBB(Fg, -0.45, 7.65, -0.45, 7.65, 0.18);
     for (const [pu, pv] of [[0.4, 0.4], [6.6, 0.4], [0.4, 6.6], [6.6, 6.6]]) {
       Fg.box(B.plain, null, pu, pu + 0.24, pv, pv + 0.24, 0.35, 3.2, new THREE.Color("#d0c8b8"), null, 4, 4);
       grid.circle(Fg.p(pu + 0.12, pv + 0.12, 0)[0], Fg.p(pu + 0.12, pv + 0.12, 0)[2], 0.2, gy + 3.4);
@@ -549,7 +558,7 @@ export async function buildWorld(scene, opts = {}) {
     Fg.hip(B.shingle, -0.5, 7.7, -0.5, 7.7, 3.2, 2.2, new THREE.Color("#52565c"));
     // Murky reflecting pond south of gazebo
     const px = -200, pz = -218, py = terrainY(px, pz);
-    const Fp = new Frame(px - 12, pz - 7, 0, 1, py);
+    const Fp = new Frame(px + 12, pz - 7, 0, 1, py);
     Fp.slab(B.concrete, B.concrete, -0.6, 24.6, -0.6, 14.6, 0, 0.22, new THREE.Color("#8a857c"));
     Fp.top(B.water, 0, 24, 0, 14, 0.24, new THREE.Color("#7ca49e"), 6);
     map.pools.push([{ x: px - 12, z: pz - 7 }, { x: px + 12, z: pz - 7 }, { x: px + 12, z: pz + 7 }, { x: px - 12, z: pz + 7 }]);
@@ -566,17 +575,19 @@ export async function buildWorld(scene, opts = {}) {
   {
     const wood = ptex(canvas(32, 32, (g, w, h) => { g.fillStyle = "#7a5e44"; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 4) { g.fillStyle = `rgba(0,0,0,${0.12 + R() * 0.14})`; g.fillRect(0, y, w, 1); } speckle(g, w, h, 120, 0.16, R); }));
     const dockParts = [], slipPiles = [], boatHulls = [], boatCabs = [];
-    // North boardwalk quay + 4 long finger piers extending south into the basin
+    // North boardwalk quay + 4 long finger piers extending south into the basin (all walkable!)
     const dockY = 0.22;
     dockParts.push(new THREE.BoxGeometry(MARINA.x1 - MARINA.x0 + 4, 0.28, 4.2).translate((MARINA.x0 + MARINA.x1) / 2, dockY - 0.14, MARINA.z0 + 2.1));
+    platformBox(MARINA.x0 - 2, MARINA.z0 - 0.5, MARINA.x1 + 2, MARINA.z0 + 4.2, dockY);
     for (const fx of [MARINA.x0 + 24, MARINA.x0 + 60, MARINA.x0 + 96, MARINA.x0 + 130]) {
       const fl = 58;
       dockParts.push(new THREE.BoxGeometry(2.6, 0.24, fl).translate(fx, dockY - 0.12, MARINA.z0 + 4 + fl / 2));
+      platformBox(fx - 1.35, MARINA.z0 + 3.8, fx + 1.35, MARINA.z0 + 4 + fl, dockY);
       for (let z = MARINA.z0 + 8; z <= MARINA.z0 + fl; z += 9) {
         slipPiles.push(new THREE.CylinderGeometry(0.18, 0.2, 4.4, 6).translate(fx - 1.15, dockY - 1.6, z));
         slipPiles.push(new THREE.CylinderGeometry(0.18, 0.2, 4.4, 6).translate(fx + 1.15, dockY - 1.6, z));
       }
-      // 2-3 moored low-poly boats/yachts per slip
+      // 2-3 moored low-poly boats/yachts per slip (with hull collision)
       for (let slot = 0; slot < 3; slot++) {
         const bz = MARINA.z0 + 14 + slot * 16 + (R() - 0.5) * 2.5;
         for (const side of [-1, 1]) {
@@ -584,6 +595,7 @@ export async function buildWorld(scene, opts = {}) {
           const bx = fx + side * 4.6, big = R() < 0.45, bl = big ? 9.5 : 6.4, bw = big ? 3.1 : 2.3;
           boatHulls.push(new THREE.BoxGeometry(bw, 1.05, bl).translate(bx, SEA + 0.35, bz));
           boatCabs.push(new THREE.BoxGeometry(bw * 0.72, big ? 1.35 : 0.85, bl * 0.45).translate(bx, SEA + 1.25, bz - bl * 0.08));
+          grid.box(bx - bw / 2, bz - bl / 2, bx + bw / 2, bz + bl / 2, SEA + 2.2, SEA - 1);
         }
       }
     }
@@ -593,10 +605,12 @@ export async function buildWorld(scene, opts = {}) {
       add(new THREE.Mesh(mergeGeometries(boatHulls), L({ color: 0xc8c2b6 })), false, true);
       add(new THREE.Mesh(mergeGeometries(boatCabs), L({ color: 0x3b586e })), false, true);
     }
-    // Marina entrance sign at the north quay
+    // Marina entrance sign at the north quay (with post collision)
     const Fm = new Frame(MARINA.x0 + 66, MARINA.z0 - 1.5, 0, -1, 0);
     Fm.box(B.wood, null, 0, 0.3, 0, 0.3, 0, 4.2, new THREE.Color("#6a503a"), null, 4, 4);
     Fm.box(B.wood, null, 6.2, 6.5, 0, 0.3, 0, 4.2, new THREE.Color("#6a503a"), null, 4, 4);
+    solid(Fm, 0, 0.3, 0, 0.3, 4.2);
+    solid(Fm, 6.2, 6.5, 0, 0.3, 4.2);
     Fm.sign3D(B.signs, B.plain, kit, kit.signs.index("MARLOWE MARINA"), 0.2, 6.3, -0.05, 3.1, 4.2, new THREE.Color("#ffffff"));
     map.landmarks.push({ kind: "marina", label: "Marlowe Marina", x: (MARINA.x0 + MARINA.x1) / 2, z: MARINA.z0 + 30 });
   }
@@ -614,6 +628,7 @@ export async function buildWorld(scene, opts = {}) {
     add(new THREE.Mesh(mergeGeometries(redHull), L({ color: 0x7c2a22 })), false, true);
     add(new THREE.Mesh(mergeGeometries(darkHull), L({ color: 0x262d36 })), false, true);
     add(new THREE.Mesh(mergeGeometries(bridge), L({ color: 0xd0cbc0 })), false, true);
+    grid.box(fx - fw / 2 - 0.5, fz - fl / 2 - 2, fx + fw / 2 + 0.5, fz + fl / 2 + 2, SEA + 12, SEA - 2);
     // Deck containers on the freighter
     for (let z = fz - 18; z <= fz + 38; z += 13) for (let cx = -4.2; cx <= 4.2; cx += 4.2) {
       const h = 1 + ((R() * 2) | 0);
@@ -982,8 +997,31 @@ export async function buildWorld(scene, opts = {}) {
   }
   instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.04, 0.04, 2.4, 4).translate(0, 1.2, 0), new THREE.ConeGeometry(1.4, 0.6, 8).translate(0, 2.4, 0)]), L({ color: 0xffffff, flatShading: true }), umbrellas);
 
-  // Lit 220 m Tideline Pier + Enterable Ruelas Bait & Ice
+  // Elevated Tideline Timber Boardwalk (runs along south beach promenade, seamlessly joins Tideline Pier)
   const wood = ptex(canvas(32, 32, (g, w, h) => { g.fillStyle = "#7a5e44"; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 4) { g.fillStyle = `rgba(0,0,0,${0.12 + R() * 0.16})`; g.fillRect(0, y, w, 1); } speckle(g, w, h, 120, 0.16, R); }));
+  {
+    const bwWood = wood.clone(); bwWood.needsUpdate = true; bwWood.repeat.set(38, 1.5);
+    const bwDeck = [], bwPosts = [], bwY = 0.28;
+    const stepX = 12;
+    for (let x = -260; x < 148; x += stepX) {
+      const x1 = Math.min(148, x + stepX), xm = (x + x1) / 2, segW = x1 - x;
+      const zm = promenade(xm) + 2.6;
+      bwDeck.push(new THREE.BoxGeometry(segW + 0.15, 0.24, 4.4).translate(xm, bwY - 0.12, zm));
+      platformBox(x - 0.1, zm - 2.25, x1 + 0.1, zm + 2.25, bwY);
+      // support pilings beneath the timber deck
+      bwPosts.push(new THREE.CylinderGeometry(0.11, 0.13, 1.4, 5).translate(x + 1, bwY - 0.82, zm - 1.8));
+      bwPosts.push(new THREE.CylinderGeometry(0.11, 0.13, 1.4, 5).translate(x + 1, bwY - 0.82, zm + 1.8));
+      // wooden stair steps down onto Tideline Beach every ~60 m (skipping pier opening)
+      if (((Math.round(x + 260) % 60) === 0) && (xm < PIER.x0 - 8 || xm > PIER.x1 + 8)) {
+        bwDeck.push(new THREE.BoxGeometry(4.2, 0.14, 1.1).translate(xm, 0.08, zm + 2.75));
+        platformBox(xm - 2.1, zm + 2.2, xm + 2.1, zm + 3.3, 0.15);
+      }
+    }
+    add(new THREE.Mesh(mergeGeometries(bwDeck), L({ map: bwWood })), false, true);
+    add(new THREE.Mesh(mergeGeometries(bwPosts), L({ color: 0x4a382a })), false, false);
+  }
+
+  // Lit 220 m Tideline Pier + Enterable Ruelas Bait & Ice
   wood.repeat.set(2, 75);
   const pierParts = [new THREE.BoxGeometry(PIER.x1 - PIER.x0, 0.32, PIER.z1 - PIER.z0).translate((PIER.x0 + PIER.x1) / 2, PIER.y - 0.16, (PIER.z0 + PIER.z1) / 2)];
   const piles = [], pr = [], pierLampHeads = [];
@@ -1061,11 +1099,27 @@ export async function buildWorld(scene, opts = {}) {
     for (const c of cells.values()) { const m = add(new THREE.Mesh(geometry(c), kit.M[k]), false, true); m.geometry.computeBoundingSphere(); chunks.push(m); }
   }
 
-  /* ---- unified 3D height query (pier, bridge, beach, hills + curbs) ---- */
+  /* ---- unified 3D height query (pier, bridge, walkable platforms/docks, beach, hills + curbs) ---- */
+  const platformY = (x, z) => {
+    let best = -Infinity;
+    for (let i = 0; i < platforms.length; i++) {
+      const pl = platforms[i];
+      if (pl.ob) {
+        const dx = x - pl.cx, dz = z - pl.cz;
+        const lx = dx * pl.cs + dz * pl.sn, lz = -dx * pl.sn + dz * pl.cs;
+        if (Math.abs(lx) <= pl.hx && Math.abs(lz) <= pl.hz && pl.y > best) best = pl.y;
+      } else if (x >= pl.x0 && x <= pl.x1 && z >= pl.z0 && z <= pl.z1 && pl.y > best) {
+        best = pl.y;
+      }
+    }
+    return best;
+  };
   const heightAt = (x, z) => {
     const by = bridgeDeckY(x, z);
     if (by !== null) return by;
     if (x > PIER.x0 && x < PIER.x1 && z > PIER.z0 && z < PIER.z1) return PIER.y;
+    const py = platformY(x, z);
+    if (py > -1e6) return py;
     if (inMarina(x, z)) return SEA;
     if (z > promenade(x)) return beachY(x, z);
     return terrainY(x, z) + (mask.get(x, z) === 1 ? KERB : 0);

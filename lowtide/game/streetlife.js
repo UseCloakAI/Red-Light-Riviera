@@ -138,7 +138,7 @@ export class StreetLife {
   constructor(o) {
     Object.assign(this, o); this.t = 0; this.meshes = []; this.sfx = o.sfx || {};
     this.R = seeded(20261127);
-    this.buildBins(); this.buildLitter(); this.buildWind();
+    this.buildBins(); this.buildLitter(); this.buildWind(); this.buildBirds();
     this.homeless = []; this.spots = this.findSpots(); this.cats = [];
     this.lock = null; this.holdT = 0; this.cool = 0; this.gest = null; this.begT = 6;
     // the prompt over whoever you've locked onto
@@ -591,12 +591,58 @@ export class StreetLife {
     if (G.t > T) this.gest = null;
   }
 
+  /* ---- circling coastal gulls & crows above pier, beach & marina (1 draw call) ---- */
+  buildBirds() {
+    const N = this.low ? 8 : 16;
+    // simple crisp V-wing low-poly bird silhouette
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute([
+      0, 0, 0.34,  -0.62, 0.14, -0.06,  0, 0, -0.22,
+      0, 0, 0.34,   0, 0, -0.22,        0.62, 0.14, -0.06
+    ], 3));
+    g.computeVertexNormals();
+    const im = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide, flatShading: true }), N);
+    im.frustumCulled = false;
+    const anchors = [[42, 390, 26], [-80, 325, 38], [260, 255, 32], [-200, -240, 24]];
+    this.birds = [];
+    for (let i = 0; i < N; i++) {
+      const a = anchors[i % anchors.length], R = this.R;
+      const gull = i % 4 !== 0;
+      im.setColorAt(i, new THREE.Color(gull ? 0xd8dce0 : 0x26282e));
+      this.birds.push({
+        cx: a[0] + (R() - 0.5) * 28, cz: a[1] + (R() - 0.5) * 24,
+        rad: a[2] * (0.65 + R() * 0.65), y: 15 + R() * 16,
+        ang: R() * Math.PI * 2, spd: (0.28 + R() * 0.24) * (R() < 0.5 ? 1 : -1),
+        flap: 5.5 + R() * 3.5, ph: R() * 6, sc: gull ? 0.9 + R() * 0.35 : 0.72 + R() * 0.25
+      });
+    }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    this.scene.add(im); this.meshes.push(im); this.birdMesh = im;
+  }
+  stepBirds(dt) {
+    if (!this.birdMesh) return;
+    const t = this.t;
+    for (let i = 0; i < this.birds.length; i++) {
+      const b = this.birds[i];
+      b.ang += b.spd * dt;
+      const x = b.cx + Math.cos(b.ang) * b.rad, z = b.cz + Math.sin(b.ang) * b.rad;
+      const y = b.y + Math.sin(t * 0.8 + b.ph) * 1.4;
+      const yaw = Math.atan2(-Math.sin(b.ang) * b.spd, Math.cos(b.ang) * b.spd);
+      const bank = b.spd > 0 ? -0.28 : 0.28;
+      const flapY = 0.65 + Math.sin(t * b.flap + b.ph) * 0.45;
+      _q.setFromEuler(new THREE.Euler(0, yaw, bank, "YXZ"));
+      _m.compose(_p.set(x, y, z), _q, _s.set(b.sc, b.sc * flapY, b.sc));
+      this.birdMesh.setMatrixAt(i, _m);
+    }
+    this.birdMesh.instanceMatrix.needsUpdate = true;
+  }
+
   update(dt, input, o = {}) {
     this.t += dt;
     // somebody close enough to talk to: the tip, once
     if (this.on && o.onFoot && !this.tipped && (this.tipT = (this.tipT || 0) - dt) <= 0) { this.tipT = 1; if (this.target()) { this.tipped = true; this.on("near-person"); } }
     const locked = this.talk(dt, input, !!o.onFoot);
-    if (!o.indoors) { this.stepBins(dt); this.stepLitter(dt); this.stepWind(dt); this.stepHomeless(dt); this.stepCats(dt); }
+    if (!o.indoors) { this.stepBins(dt); this.stepLitter(dt); this.stepWind(dt); this.stepBirds(dt); this.stepHomeless(dt); this.stepCats(dt); }
     return locked;
   }
 }

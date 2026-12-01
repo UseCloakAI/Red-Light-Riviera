@@ -191,14 +191,17 @@ export class CamRig {
     this.shake = Math.max(0, this.shake - dt * 3);
     const target = new THREE.Vector3(player.pos.x, player.pos.y + (this.car ? 1.9 : 1.55 - this.aim * 0.05), player.pos.z);
     if (!this.cur) this.pivot.copy(target); else this.pivot.lerp(target, 1 - Math.exp(-dt * 18));
-    const cp = Math.cos(this.pitch), sh = 0.55 + this.aim * 0.2;
+    const cp = Math.cos(this.pitch), sh = (this.bounds ? 0.34 : 0.55) + this.aim * 0.2;
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     const back = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
     const look = this.pivot.clone().add(new THREE.Vector3(rx * sh, 0, rz * sh));
-    const want = look.clone().addScaledVector(back, this.car ? 7.2 + Math.min(2, Math.abs(this.car.speed) * 0.06) : THREE.MathUtils.lerp(this.dist + (player.sprinting ? 0.5 : 0), 1.75, this.aim));
+    // indoors or near walls: never push the shoulder pivot through a partition wall
+    const ts = this.w.grid.ray(this.pivot, look);
+    if (ts < 1) look.copy(this.pivot).lerp(look, Math.max(0, ts - 0.12));
+    const want = look.clone().addScaledVector(back, this.car ? 7.2 + Math.min(2, Math.abs(this.car.speed) * 0.06) : THREE.MathUtils.lerp((this.bounds ? Math.min(this.dist, 3.0) : this.dist) + (player.sprinting ? 0.5 : 0), 1.75, this.aim));
     // pull in when a wall is between the player and the camera
     const t = this.w.grid.ray(look, want), len = look.distanceTo(want);
-    const d = Math.max(0.6, t * len - 0.25);
+    const d = Math.max(0.55, t * len - 0.25);
     const pos = look.clone().addScaledVector(back, d);
     pos.y = Math.max(pos.y, this.w.heightAt(pos.x, pos.z) + 0.3);
     if (this.bounds) { const b = this.bounds; pos.x = Math.max(b.x0, Math.min(b.x1, pos.x)); pos.z = Math.max(b.z0, Math.min(b.z1, pos.z)); pos.y = Math.min(pos.y, b.y1); }   // indoors: never through a wall
