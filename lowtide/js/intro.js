@@ -572,8 +572,7 @@
     { k: "shake", label: "Camera shake", bool: true },
     { k: "subtitles", label: "Subtitles", bool: true },
     { k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High"], ["low", "Low"]], note: "Auto switches to low if the game runs slow. Low saves the most after a reload" },
-    { k: "ps1", label: "PS1 look", bool: true, note: "Applies PS1 vertex wobble & crunched textures directly to models (zero screen gridlines)" },
-    { k: "ps1Grit", label: "PS1 grit", choice: [["off", "Off"], ["classic", "Classic"], ["heavy", "Heavy"]], note: "Model vertex snap & affine texture warp intensity (live)" },
+    { k: "ps1", label: "PS1 look", bool: true, note: "Crisp nearest-neighbour PS1 textures & retro shading (zero screen gridlines or wobble)" },
     { k: "fps", label: "Show FPS", bool: true },
     { act: "tips", label: "Show tips again" },
     { act: "reset", label: "Restore defaults" }

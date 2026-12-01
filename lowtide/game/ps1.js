@@ -1,105 +1,48 @@
 /* Authentic Indie PS1 Horror pipeline — applied directly to 3D models & textures
-   with ZERO display gridlines or fullscreen Bayer crosshatch.
+   with ZERO display gridlines, ZERO vertex wobble, and ZERO affine UV distortion.
 
    - Clean full-resolution display blit (no 270p pixel lattice or 4x4 screen grid);
      post-processing handles only filmic tone-mapping, weather/horror vignette,
      chromatic fast-travel cuts, and ultra-fine native-pixel analog grain.
-   - Live uniform-driven clip-space vertex jitter (uPs1Grid / uPs1Snap) and exact
-     WebGL2-safe affine texture warping (vAffUv = vMapUv * w, divided by vAffW in
-     fragment) applied directly to scene materials so toggling PS1 Grit updates
-     immediately without reloading.
-   - Texture-space PS1 posterization, ordered micro-dithering, and grime baked
-     directly into 64x64 / 128x128 textures (bakePS1Canvas), plus fixed crunch()
-     covering human skin uniform maps (mapA/mapB/mapC) and aoMap. */
+   - Crisp nearest-neighbour textures, 15-bit posterization, micro-dithering,
+     and grime baked directly into texture canvases (bakePS1Canvas), plus fixed
+     crunch() covering human skin uniform maps (mapA/mapB/mapC) and aoMap. */
 import * as THREE from "three";
 
-export const PS1 = { h: 270, w: 480, grit: "classic" };
+export const PS1 = { h: 270, w: 480, grit: "off" };
 export const PS1_UNIFORMS = {
   uPs1Grid: { value: new THREE.Vector2(220, 124) },
-  uPs1Snap: { value: 1.0 },
-  uPs1Affine: { value: 0.36 }
+  uPs1Snap: { value: 0.0 },
+  uPs1Affine: { value: 0.0 }
 };
 
 let aspectNow = 16 / 9;
 
-export function setPs1Grit(mode = "classic", aspect = aspectNow) {
+export function setPs1Grit(mode = "off", aspect = aspectNow) {
   aspectNow = aspect || aspectNow;
-  PS1.grit = mode;
-  if (mode === "off" || mode === false) {
-    PS1_UNIFORMS.uPs1Snap.value = 0.0;
-    PS1_UNIFORMS.uPs1Affine.value = 0.0;
-    return;
-  }
-  const heavy = mode === "heavy";
-  const gy = heavy ? 96 : 132;
-  const gx = Math.round(gy * aspectNow);
-  PS1_UNIFORMS.uPs1Grid.value.set(gx, gy);
-  PS1_UNIFORMS.uPs1Snap.value = 1.0;
-  PS1_UNIFORMS.uPs1Affine.value = heavy ? 0.52 : 0.32;
+  PS1.grit = "off";
+  PS1_UNIFORMS.uPs1Snap.value = 0.0;
+  PS1_UNIFORMS.uPs1Affine.value = 0.0;
 }
 
 // call once at boot (and on resize) with viewport aspect
-export function configure(aspect, snap = true) {
+export function configure(aspect) {
   aspectNow = aspect || 16 / 9;
   PS1.w = Math.round(PS1.h * aspectNow / 2) * 2;
-  setPs1Grit(snap === false ? "off" : (typeof snap === "string" ? snap : "classic"), aspectNow);
+  setPs1Grit("off", aspectNow);
 }
 
-// hand-written vertex shader snap helper (reads live PS1 grid scale)
-export const snapGLSL = () =>
-  `vec4 snap(vec4 c){if(c.w<=0.)return c;vec2 g=vec2(${Math.round(132 * aspectNow).toFixed(1)},132.);c.xy=floor(c.xy/c.w*g+.5)/g*c.w;return c;}`;
+// hand-written vertex shader helper (identity — zero vertex wobble)
+export const snapGLSL = () => "vec4 snap(vec4 c){return c;}";
 
-// flat ground/road/decal opt-out: no vertex snap (prevents coplanar depth tilt) + optional polygonOffset
+// flat ground/road/decal helper with optional polygonOffset
 export const flat = (offset = 0) => ({
   userData: { ps1NoSnap: true },
   ...(offset ? { polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset } : {})
 });
 
-// apply live uniform-driven vertex jitter & optional affine UV swim to any Three.js material
-export function applyPS1(mat, opts = {}) {
-  if (!mat || mat.userData.ps1Applied || mat.isShaderMaterial || mat.isPointsMaterial || mat.isSpriteMaterial || mat.isLineBasicMaterial) return mat;
-  if (mat.userData && mat.userData.ps1NoSnap && !opts.affine) return mat;
-  const doSnap = opts.snap !== false && !(mat.userData && mat.userData.ps1NoSnap);
-  const doAffine = !!(opts.affine && mat.map);
-  if (!doSnap && !doAffine) return mat;
-
-  mat.userData.ps1Applied = true;
-  const prevCompile = mat.onBeforeCompile;
-  const prevKey = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
-
-  mat.onBeforeCompile = (sh, renderer) => {
-    if (prevCompile) prevCompile.call(mat, sh, renderer);
-    Object.assign(sh.uniforms, PS1_UNIFORMS);
-    if (doSnap) {
-      sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nuniform vec2 uPs1Grid; uniform float uPs1Snap;")
-        .replace("#include <project_vertex>", `#include <project_vertex>
-          if (uPs1Snap > 0.5 && gl_Position.w > 0.05) {
-            gl_Position.xy = floor(gl_Position.xy / gl_Position.w * uPs1Grid + 0.5) / uPs1Grid * gl_Position.w;
-          }`);
-    }
-    if (doAffine && sh.vertexShader.includes("#include <uv_vertex>") && sh.fragmentShader.includes("#include <map_fragment>")) {
-      sh.vertexShader = sh.vertexShader
-        .replace("#include <uv_pars_vertex>", "#include <uv_pars_vertex>\nvarying vec2 vPs1AffUv; varying float vPs1AffW;")
-        .replace("#include <project_vertex>", `#include <project_vertex>
-          #ifdef USE_MAP
-            vPs1AffW = max(0.35, gl_Position.w);
-            vPs1AffUv = vMapUv * vPs1AffW;
-          #else
-            vPs1AffW = 1.0; vPs1AffUv = vec2(0.0);
-          #endif`);
-      sh.fragmentShader = sh.fragmentShader
-        .replace("#include <uv_pars_fragment>", "#include <uv_pars_fragment>\nuniform float uPs1Affine; varying vec2 vPs1AffUv; varying float vPs1AffW;")
-        .replace("#include <map_fragment>", `
-          #ifdef USE_MAP
-            vec2 ps1Uv = mix(vMapUv, vPs1AffUv / max(0.001, vPs1AffW), uPs1Affine);
-            vec4 sampledDiffuseColor = texture2D( map, ps1Uv );
-            diffuseColor *= sampledDiffuseColor;
-          #endif`);
-    }
-  };
-  mat.customProgramCacheKey = () => (prevKey ? prevKey() : "") + "|ps1:" + (doSnap ? "s" : "") + (doAffine ? "a" : "");
-  mat.needsUpdate = true;
+// no-op: vertex wobble and affine UV distortion removed so roads & 3D window interiors stay rock-solid
+export function applyPS1(mat) {
   return mat;
 }
 
