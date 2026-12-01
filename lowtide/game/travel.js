@@ -10,6 +10,7 @@
    Up top the island goes tilt-shift and steel-graded. One trip, then it recharges. */
 import * as THREE from "three";
 import { inPoly } from "./city/roads.js?v=dev";
+import { CityLights } from "./citylights.js?v=dev";
 import { lanePoint, beachY, promenade, SEA, PIER, DISTRICT_NAMES, inMarina, bridgeDeckY } from "./world.js?v=dev";
 
 export const COOLDOWN = 30;   // seconds between trips
@@ -20,7 +21,8 @@ const inOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 export class Travel {
   constructor(o) {
     Object.assign(this, o);   // world, player, rig, camera, blit, sfx, hud, vehicles, life, setFog, onArrive
-    this.active = false; this.ready = 0; this.segs = []; this.t = 0;
+    this.active = false; this.ready = 0; this.segs = []; this.t = 0; this.alt = 0; this.clock = 0;
+    this.lights = this.scene ? new CityLights(this.scene, this.world) : null;
     this.fx = { flash: 0, ab: 0, desat: 0, vig: 0, fov: 0, lens: 0, lensV: 0, zoom: 0, streak: 0, tilt: 0, grade: 0, expo: 0, tear: 0, roll: 0, rollV: 0, shake: 0 };
   }
   get cooldown() { return Math.max(0, this.ready - performance.now() / 1000); }
@@ -158,8 +160,12 @@ export class Travel {
     if (F.shake > 0.01) pos.add(new V(Math.sin(this.t * 91), Math.sin(this.t * 73 + 1), Math.sin(this.t * 67 + 2)).multiplyScalar(F.shake * F.shake * 0.25 * (1 + pos.y / 60)));
     cam.position.copy(pos); cam.lookAt(look); if (Math.abs(F.roll) > 1e-4) cam.rotateZ(F.roll * 0.5);
     // altitude: colour drains, the frame closes in, the haze thins so the island reads
-    const alt = Math.max(0, Math.min(1, (pos.y - 10) / 120));
-    F.desat += (alt * 0.55 - F.desat) * Math.min(1, dt * 6); F.vig += (alt * 0.42 - F.vig) * Math.min(1, dt * 6);
+    const alt = Math.max(0, Math.min(1, (pos.y - 10) / 120)); this.alt = alt; this.clock += dt;
+    // the city at night, from up here: a light layer and an exposure lift so it reads
+    const night = this.sky ? Math.max(0, Math.min(1, (this.sky.nightFactor - 0.12) / 0.5)) : 0;
+    if (this.lights) this.lights.set(night * Math.min(1, alt * 1.6), this.clock, this.blit && this.blit.mat.uniforms.res.value.y);
+    F.lift = night * alt;
+    F.desat += (alt * 0.55 * (1 - 0.7 * night) - F.desat) * Math.min(1, dt * 6); F.vig += (alt * 0.42 - F.vig) * Math.min(1, dt * 6);
     F.flash = Math.max(0, F.flash - dt * 4.5); F.ab = Math.max(0, F.ab - dt * 3.2); F.fov = Math.max(0, F.fov - dt * 2.6);
     F.expo = Math.max(0, F.expo - dt * 5.5); F.tear = Math.max(0, F.tear - dt * 9); F.zoom = Math.max(0, F.zoom - dt * 3.4);
     F.streak -= F.streak * Math.min(1, dt * 5); F.shake = Math.max(0, F.shake - dt * 3);
@@ -176,12 +182,13 @@ export class Travel {
     u.uFlash.value = F.flash * F.flash; u.uAb.value = F.ab; u.uDesat.value = F.desat; u.uVig.value = F.vig;
     if (!u.uTravel) return;
     u.uLens.value = F.lens; u.uZoom.value = F.zoom * F.zoom; u.uStreak.value = F.streak * Math.abs(F.streak);
-    u.uTilt.value = F.tilt; u.uGrade.value = F.grade; u.uExpo.value = F.expo * F.expo; u.uTear.value = F.tear;
+    u.uLift.value = F.lift || 0; u.uTilt.value = F.tilt; u.uGrade.value = F.grade; u.uExpo.value = F.expo * F.expo; u.uTear.value = F.tear;
   }
   finish() {
     this.active = false; this.ready = performance.now() / 1000 + COOLDOWN;
     Object.assign(this.fx, { flash: 0, ab: 0, desat: 0, vig: 0, fov: 0, lens: 0, lensV: 0, zoom: 0, streak: 0, tilt: 0, grade: 0, expo: 0, tear: 0, roll: 0, rollV: 0, shake: 0, pre: 0 }); this.apply();
     if (this.blit) this.blit.mat.uniforms.uTravel.value = 0;
+    this.alt = 0; this.fx.lift = 0; if (this.lights) { this.lights.on = 0; this.lights.set(0, 0); }
     if (this.setFog) this.setFog(0);
     if (this.bed) { this.bed.stop(); this.bed = null; }
     this.rig.cur = null; this.rig.fov = this.rig.baseFov || 70;
