@@ -1,31 +1,22 @@
-# OFFSHORE: identity concept
+# OFFSHORE: name, wordmark, type and logo
 
-A proposed rename and rebrand for Lowtide. `preview.png` is the brand board.
+A proposed rename for Lowtide. Only the name, wordmark, typeface and logo change.
+Everything else (colour, the home screen, interface, motion, sound) stays as the
+current Lowtide brand kit in `lowtide/brand/`.
 
-**Name.** Offshore money, offshore water: where things go so the law can't follow.
-Line: *Three miles out, the law runs out.*
-
-**Idea.** The identity is drawn like a nautical chart, the one document that marks
-exactly where the law stops. The title-screen horizon (water, city, low sun) comes
-back as a "view from seaward", the coastal profile charts print of a harbour as
-you'd see it from offshore.
+`preview.png` shows it on the real home screen (rendered from `lowtide/js/scene.js`).
 
 | File | What |
 |---|---|
-| `preview.png` | Brand board: key art, plan view, wordmark, icon, colour, in-game |
+| `preview.png` | Preview: home screen, wordmark, logo options, type, menu |
 | `offshore-wordmark.svg` / `-white.svg` | Wordmark, outlined |
-| `offshore-icon.svg` / `-light.svg` | App icon, dark and light |
+| `offshore-logo-a.svg` | Logo option A, Coast: the O with a coastline down its left side |
+| `offshore-logo-b.svg` | Logo option B, Shoreline: the O with the coast running corner to corner |
 
-**Wordmark.** Chivo Black Italic (OFL), re-spaced so the white between every
-letter pair weighs the same, with the two Fs joined into one bar. Charts letter
-anything on the water in italics, so the name leans.
+**Wordmark.** Chivo Black Italic, re-spaced by eye so the white between every
+letter pair weighs the same, with the two Fs joined into one bar.
 
-**Colour.** Night water `#0E151A`, Dusk `#1B2630`, Sun `#EE6A35`, Chart white
-`#F4F2EB`, Shoal `#B4D4E6`, Land `#ECD8A2`, Magenta `#B51F7A`. Sun is the only
-warm colour; magenta is only for limits and lights.
+**Type.** Chivo only (Google Fonts, OFL). Black Italic for the name, titles and
+menus; Regular for interface text and subtitles. Replaces Archivo and Space Grotesk.
 
-**Type.** Chivo for titles and interface, Newsreader Italic for captions and
-soundings (both Google Fonts, OFL).
-
-The chart and the skyline are drawn procedurally (seeded noise, contoured depth,
-a distance field for the three-mile line). No stock or generated imagery.
+**Line.** *Nobody saw anything.*
