@@ -19,64 +19,64 @@ const TOD_KEYS = [
   { // 00:00 — Deep Foggy Coastal Night
     m: 0,
     top: lin(0x03060C), high: lin(0x07101A), mid: lin(0x0E1E2B), low: lin(0x162A36), hor: lin(0x1E333E),
-    sun: lin(0x88AACC), haze: lin(0x14242E), deep: lin(0x030910),
-    hemiTop: lin(0x2B4458), hemiBot: lin(0x121820), hemiI: 0.72, sunI: 0.75, fogD: 0.0056, night: 1.0,
+    sun: lin(0x98B8DC), haze: lin(0x14242E), deep: lin(0x030910),
+    hemiTop: lin(0x4A6A86), hemiBot: lin(0x2E3A46), hemiI: 1.05, sunI: 0.95, fogD: 0.0056, night: 1.0,
     vig: 0.34, tint: lin(0x8CA6BA)
   },
   { // 05:30 — Pre-dawn Salt Mist
     m: 330,
     top: lin(0x091020), high: lin(0x1B2542), mid: lin(0x3B3E5E), low: lin(0x7A576A), hor: lin(0xB87E78),
-    sun: lin(0xE8A88A), haze: lin(0x524B60), deep: lin(0x071320),
-    hemiTop: lin(0x647096), hemiBot: lin(0x2A2628), hemiI: 0.85, sunI: 1.05, fogD: 0.0046, night: 0.65,
+    sun: lin(0xE8B498), haze: lin(0x524B60), deep: lin(0x071320),
+    hemiTop: lin(0x7C8AB0), hemiBot: lin(0x4E464C), hemiI: 1.15, sunI: 1.25, fogD: 0.0046, night: 0.65,
     vig: 0.28, tint: lin(0xB6B0C2)
   },
   { // 07:30 — Coastal Dawn
     m: 450,
     top: lin(0x1F4C7A), high: lin(0x4679A2), mid: lin(0x8AA6B8), low: lin(0xDFB498), hor: lin(0xF5CFA8),
     sun: lin(0xFFE0B0), haze: lin(0xC9B9AA), deep: lin(0x0E2B3D),
-    hemiTop: lin(0xA6C6DF), hemiBot: lin(0x564A3E), hemiI: 1.12, sunI: 2.15, fogD: 0.0026, night: 0.12,
+    hemiTop: lin(0xB8D4EC), hemiBot: lin(0x827264), hemiI: 1.32, sunI: 1.95, fogD: 0.0026, night: 0.12,
     vig: 0.14, tint: lin(0xFAF2E6)
   },
   { // 10:30 — Bleached Sunny Coastal Morning
     m: 630,
     top: lin(0x1D5D96), high: lin(0x478AC2), mid: lin(0x85BBD9), low: lin(0xC2DCE8), hor: lin(0xDFECEE),
     sun: lin(0xFFF3D4), haze: lin(0xB9D2DE), deep: lin(0x0C3A4E),
-    hemiTop: lin(0xBBDDF4), hemiBot: lin(0x6E6454), hemiI: 1.28, sunI: 2.85, fogD: 0.0017, night: 0.0,
+    hemiTop: lin(0xCCE6F8), hemiBot: lin(0x9A8E7C), hemiI: 1.48, sunI: 2.35, fogD: 0.0017, night: 0.0,
     vig: 0.10, tint: lin(0xFFFDF7)
   },
   { // 14:30 — Bright Sunny Afternoon (Florida humidity on horizon)
     m: 870,
     top: lin(0x21639E), high: lin(0x4D90C4), mid: lin(0x8EC0DB), low: lin(0xCBE0E6), hor: lin(0xE8EAE2),
     sun: lin(0xFFF0C8), haze: lin(0xC4D5DB), deep: lin(0x0D3D50),
-    hemiTop: lin(0xC2E0F2), hemiBot: lin(0x746652), hemiI: 1.32, sunI: 2.95, fogD: 0.0018, night: 0.0,
+    hemiTop: lin(0xD2EAFA), hemiBot: lin(0xA0907C), hemiI: 1.52, sunI: 2.45, fogD: 0.0018, night: 0.0,
     vig: 0.10, tint: lin(0xFFF9EE)
   },
   { // 17:30 — Late Afternoon Golden Haze
     m: 1050,
     top: lin(0x1E4270), high: lin(0x4B6A94), mid: lin(0x988894), low: lin(0xE09C76), hor: lin(0xF6BE84),
     sun: lin(0xFFD08C), haze: lin(0xC79884), deep: lin(0x0D2838),
-    hemiTop: lin(0xB4A8C4), hemiBot: lin(0x664A3A), hemiI: 1.18, sunI: 2.55, fogD: 0.0025, night: 0.08,
+    hemiTop: lin(0xC4B8D4), hemiBot: lin(0x8E7060), hemiI: 1.38, sunI: 2.15, fogD: 0.0025, night: 0.08,
     vig: 0.16, tint: lin(0xFCE8D4)
   },
   { // 19:12 — Blood-Dusk (Marlowe Keys signature opening mood)
     m: 1152,
     top: lin(0x0C0E22), high: lin(0x2A1648), mid: lin(0x74285A), low: lin(0xD44B56), hor: lin(0xF27E4E),
-    sun: lin(0xFFB068), haze: lin(0x9E5066), deep: lin(0x0A1726),
-    hemiTop: lin(0x8864AE), hemiBot: lin(0x4E332C), hemiI: 1.04, sunI: 2.15, fogD: 0.0036, night: 0.42,
+    sun: lin(0xFFB470), haze: lin(0x9E5066), deep: lin(0x0A1726),
+    hemiTop: lin(0xA282C6), hemiBot: lin(0x74544C), hemiI: 1.28, sunI: 1.85, fogD: 0.0036, night: 0.42,
     vig: 0.24, tint: lin(0xEAD0D8)
   },
   { // 20:30 — Dusk fading into Horror Night
     m: 1230,
     top: lin(0x050812), high: lin(0x0E1526), mid: lin(0x1E263A), low: lin(0x363244), hor: lin(0x4A3A46),
-    sun: lin(0x9AAEC8), haze: lin(0x222C38), deep: lin(0x050C16),
-    hemiTop: lin(0x384B64), hemiBot: lin(0x1A1E24), hemiI: 0.78, sunI: 0.92, fogD: 0.0052, night: 0.88,
+    sun: lin(0xA6BCD6), haze: lin(0x222C38), deep: lin(0x050C16),
+    hemiTop: lin(0x586E8C), hemiBot: lin(0x363C46), hemiI: 1.08, sunI: 1.05, fogD: 0.0052, night: 0.88,
     vig: 0.32, tint: lin(0x9AB0C4)
   },
   { // 24:00 — wraps cleanly to 00:00
     m: 1440,
     top: lin(0x03060C), high: lin(0x07101A), mid: lin(0x0E1E2B), low: lin(0x162A36), hor: lin(0x1E333E),
-    sun: lin(0x88AACC), haze: lin(0x14242E), deep: lin(0x030910),
-    hemiTop: lin(0x2B4458), hemiBot: lin(0x121820), hemiI: 0.72, sunI: 0.75, fogD: 0.0056, night: 1.0,
+    sun: lin(0x98B8DC), haze: lin(0x14242E), deep: lin(0x030910),
+    hemiTop: lin(0x4A6A86), hemiBot: lin(0x2E3A46), hemiI: 1.05, sunI: 0.95, fogD: 0.0056, night: 1.0,
     vig: 0.34, tint: lin(0x8CA6BA)
   }
 ];
@@ -330,14 +330,20 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   scene.environmentIntensity = 0.85;
   pmrem.dispose();
 
-  const hemi = new THREE.HemisphereLight(0x8864AE, 0x4E332C, 1.05);
+  const amb = new THREE.AmbientLight(0xC8D4E0, 0.38);
+  scene.add(amb);
+  const hemi = new THREE.HemisphereLight(0xA282C6, 0x74544C, 1.28);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xFFB27A, 2.2);
+  const sun = new THREE.DirectionalLight(0xFFB470, 1.85);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   const sc = sun.shadow.camera; sc.left = -48; sc.right = 48; sc.top = 48; sc.bottom = -48; sc.near = 1; sc.far = 260;
-  sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.4;
+  sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.06;
   scene.add(sun, sun.target);
+  // Soft opposite-side sky/ground bounce fill light so shadow sides of characters & buildings never crush to pitch black
+  const fill = new THREE.DirectionalLight(0x9AB4CE, 0.65);
+  fill.castShadow = false;
+  scene.add(fill, fill.target);
 
   // Weather state machine
   let curW = "sunny", targetW = "sunny", blendW = 1.0, nextShift = 125;
@@ -408,7 +414,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       water.userData.n = n;
       const old = water.geometry; water.geometry = seaGeo(n); old.dispose();
     },
-    update(t, focus, camPos, clockMin = 1152, dt = 0.016) {
+    update(t, focus, camPos, clockMin = 1152, dt = 0.016, indoor = null) {
       uniforms.uTime.value = t;
       const step = Math.min(0.25, Math.max(0.001, dt));
 
@@ -491,17 +497,40 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       uniforms.uFlash.value = lightning;
       uniforms.uSwellMul.value = wSwell;
 
-      // Update lights
-      cur.hemiTop.copy(a.hemiTop).lerp(b.hemiTop, s).lerp(wOver, wDark * 0.6);
-      cur.hemiBot.copy(a.hemiBot).lerp(b.hemiBot, s).multiplyScalar(1 - wDark * 0.3);
-      hemi.color.copy(cur.hemiTop);
-      hemi.groundColor.copy(cur.hemiBot);
-      hemi.intensity = lerp(a.hemiI, b.hemiI, s) * (1 - wDark * 0.25) + lightning * 1.4;
+      // Update lights (balanced 3-point outdoor lighting OR room-matched indoor lighting)
+      if (indoor) {
+        const d = Math.max(0.55, indoor.dim || 0.9);
+        const col = indoor.col || _c2.setHex(0xFFF4E4);
+        sun.castShadow = false;
+        amb.color.copy(col);
+        amb.intensity = 0.65 * d;
+        hemi.color.copy(col);
+        hemi.groundColor.copy(col).multiplyScalar(0.62);
+        hemi.intensity = 1.15 * d;
+        sun.color.copy(col);
+        sun.intensity = 1.05 * d;
+        fill.color.copy(col);
+        fill.intensity = 0.65 * d;
+        scene.environmentIntensity = 0.75 * d;
+      } else {
+        sun.castShadow = !api.low;
+        cur.hemiTop.copy(a.hemiTop).lerp(b.hemiTop, s).lerp(wOver, wDark * 0.6);
+        cur.hemiBot.copy(a.hemiBot).lerp(b.hemiBot, s).multiplyScalar(1 - wDark * 0.25);
+        amb.color.copy(cur.hemiTop).lerp(cur.hemiBot, 0.35);
+        amb.intensity = lerp(0.52, 0.36, night) * (1 - wDark * 0.18) + lightning * 0.5;
+        hemi.color.copy(cur.hemiTop);
+        hemi.groundColor.copy(cur.hemiBot);
+        hemi.intensity = lerp(a.hemiI, b.hemiI, s) * (1 - wDark * 0.2) + lightning * 1.4;
 
-      sun.color.copy(cur.sun);
-      if (lightning > 0.05) sun.color.lerp(_c2.setHex(0xCFE4FF), lightning * 0.85);
-      sun.intensity = lerp(a.sunI, b.sunI, s) * (1 - wDark * 0.62) + lightning * 2.2;
-      scene.environmentIntensity = lerp(0.95, 0.45, night) * (1 - wDark * 0.35);
+        sun.color.copy(cur.sun);
+        if (lightning > 0.05) sun.color.lerp(_c2.setHex(0xCFE4FF), lightning * 0.85);
+        sun.intensity = lerp(a.sunI, b.sunI, s) * (1 - wDark * 0.58) + lightning * 2.2;
+
+        // Opposite-side coastal sky/ground bounce fill prevents pitch-black shadow sides
+        fill.color.copy(cur.hemiTop).lerp(cur.hemiBot, 0.3);
+        fill.intensity = lerp(0.82, 0.48, night) * (1 - wDark * 0.22) + lightning * 0.6;
+        scene.environmentIntensity = lerp(0.95, 0.55, night) * (1 - wDark * 0.3);
+      }
 
       // Post mood (vignette + atmospheric tint for makeBlit)
       api.moodVig = Math.max(0.06, Math.min(0.46, lerp(a.vig, b.vig, s) + wVigAdd));
@@ -509,7 +538,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       if (wDark > 0.01) cur.tint.lerp(_c2.setHex(0x8EA2AC), wDark * 0.42);
 
       // Rain volume
-      rainLines.visible = wRain > 0.03;
+      rainLines.visible = !indoor && wRain > 0.03;
       if (rainLines.visible) {
         rainUniforms.uTime.value = t;
         rainUniforms.uCenter.value.copy(camPos);
@@ -523,7 +552,14 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       water.position.x = Math.round(camPos.x / 8) * 8;
       water.position.z = Math.round(camPos.z / 8) * 8;
       sun.target.position.copy(focus);
-      sun.position.copy(focus).addScaledVector(lightDir, 120);
+      fill.target.position.copy(focus);
+      if (indoor) {
+        sun.position.set(focus.x + 6, focus.y + 14, focus.z + 7);
+        fill.position.set(focus.x - 8, focus.y + 9, focus.z - 8);
+      } else {
+        sun.position.copy(focus).addScaledVector(lightDir, 120);
+        fill.position.set(focus.x - lightDir.x * 80, focus.y + 52, focus.z - lightDir.z * 80);
+      }
     }
   };
 
