@@ -119,6 +119,8 @@ export class Vehicles {
     if (this.damage) this.damage.crash(c, lp, v, k, p[0], p[1]); else if (v > 3) this.hurt(c, (v - 3) * 2.6 * (0.4 + k));
     if (c.detail) c.detail.tint(Math.max(0.45, 1 - (c.dmg ? c.dmg.body : 0) / 260));
     const broke = d.hit(lp, ln, v, k);
+    // anything knocked off falls to the road as its own piece
+    if (broke.parts && this.damage) for (const part of broke.parts) { const wp = part.c.clone().applyMatrix4(_m); this.damage.shed(wp, part.size, part.col, c.vx * 0.6 - n[0] * 2, c.vz * 0.6 - n[1] * 2, c.a); if (this.sfx.impact) this.sfx.impact("hard", Math.hypot(wp.x - this.player.pos.x, wp.z - this.player.pos.z), 0); }
     if (broke.glass && this.sfx.glass) this.sfx.glass(Math.min(1, 0.4 + broke.glass * 0.25));
     if (broke.glass && this.fx) this.fx.sparks(new THREE.Vector3(p[0], py + 0.4, p[1]), 10 + broke.glass * 6, new THREE.Vector3(n[0] * -1, 0.6, n[1] * -1), 2.5, 0xbfe2ff, 0.5);
     // wheels that take a hard knock bend
@@ -486,7 +488,8 @@ export class Vehicles {
   }
   // drawn last thing before the frame, once every system has moved its cars
   draw(dt) {
-    for (const c of this.all()) c.dummy = !!(c.occ && !c.occ.player && !c.occ.pd && !c.occ.dead);
+    for (const c of this.all()) { c.dummy = !!(c.occ && !c.occ.player && !c.occ.pd && !c.occ.dead); c.lightsOn = !c.wreck && !c.charred && (c === this.car || ((c.ai || c.cop) && !c.hidden) || !!(c.occ && !c.occ.dead)); }
+    this.fleet.player = this.car;
     this.fleet.render(this.all(), this.camera, dt);
   }
   // on foot: is a door handle within reach? show the E over it

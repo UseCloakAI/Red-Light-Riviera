@@ -60,6 +60,12 @@ export const MODELS = [
 MODELS.push(Object.assign({}, MODELS[0], { id: "cruiser", name: "Safety Cruiser", livery: "police", phys: Object.assign({}, MODELS[0].phys, { power: 210, top: 60, grip: 1.08 }) }));
 MODELS.push(Object.assign({}, MODELS[5], { id: "swat", name: "MKPD Tactical", livery: "swat", phys: Object.assign({}, MODELS[5].phys, { mass: 2800, power: 260, top: 52, grip: 1.02 }) }));
 MODELS.push(Object.assign({}, MODELS[0], { id: "cab", name: "Keys Cab", livery: "taxi" }));
+// each model's own touches (buildModel) and its wheels (wheelGeometry): alloy, steel (with a hubcap), sport (fine spokes)
+export const STYLE = {
+  marlin: { wheel: "alloy", chrome: true, antenna: true }, cab: { wheel: "steel", antenna: true }, cruiser: { wheel: "steelBlack", antenna: true, spot: true },
+  skiff: { wheel: "steel", hatch: true }, heron: { wheel: "alloy", rails: true, chrome: true }, tarpon: { wheel: "steel", truck: true, round: true },
+  barracuda: { wheel: "sport", sport: true }, pelican: { wheel: "steel", van: true, round: true }, swat: { wheel: "steelBlack", van: true, round: true, spot: true }
+};
 export const MODEL = Object.fromEntries(MODELS.map((m, i) => [m.id, Object.assign(m, { index: i })]));
 // how common each is on the street, and the paints each comes in
 export const STREET = [["marlin", 26], ["skiff", 22], ["heron", 12], ["tarpon", 12], ["barracuda", 7], ["pelican", 10], ["cab", 7]];
@@ -282,16 +288,17 @@ export function buildModel(m, fine = 0.22) {
     const fr1 = V3(hr2, c.roof - 0.05, c.zrf), fr0 = V3(hb2, c.belt, dz1 - 0.06);
     if (!c.flatBack || true) { D.bar(rp0, rp1, 0.04, TRIM); D.bar(rp1, fr1, 0.04, police ? DOORC : BODY, police ? 0 : PAINT); D.bar(fr1, fr0, 0.035, TRIM); } }
   D.box(0.03, 0.03, 0.16, hw + 0.02, c.belt - 0.12, zDoor + 0.18, police ? TRIM : CHROME);   // handle
-  D.box(0.18, 0.1, 0.08, hw + 0.07, c.belt + 0.06, c.zf - 0.08, police ? TRIM : BODY, police ? 0 : PAINT);   // the mirror
+  D.box(0.18, 0.1, 0.08, hw + 0.07, c.belt + 0.06, c.zf - 0.08, police ? TRIM : BODY, police ? 0 : PAINT).userData.tag = "mirror";   // the mirror
+  D.box(0.04, 0.05, 0.05, hw + 0.0, c.belt + 0.04, c.zf - 0.08, TRIM).userData.tag = "mirror";   // its arm
   if (m.doors === 4 && c.zB !== undefined) for (const s of [-1, 1]) P.box(0.03, 0.03, 0.14, s * (hw + 0.012), c.belt - 0.12, c.zr + 0.36, police ? TRIM : CHROME);
   // bumpers, grille, plates, arch liners, sills, exhaust
-  P.box(m.W - 0.12, 0.17, 0.14, 0, m.clear + 0.18, zEnd + 0.02, police ? TRIM : m.kind === "coupe" ? BODY : TRIM, m.kind === "coupe" ? PAINT : 0);
-  P.box(m.W - 0.12, 0.17, 0.14, 0, m.clear + 0.18, zTail - 0.02, m.kind === "coupe" ? BODY : TRIM, m.kind === "coupe" ? PAINT : 0);
+  P.box(m.W - 0.12, 0.17, 0.14, 0, m.clear + 0.18, zEnd + 0.02, police ? TRIM : m.kind === "coupe" ? BODY : TRIM, m.kind === "coupe" ? PAINT : 0).userData.tag = "bumperF";
+  P.box(m.W - 0.12, 0.17, 0.14, 0, m.clear + 0.18, zTail - 0.02, m.kind === "coupe" ? BODY : TRIM, m.kind === "coupe" ? PAINT : 0).userData.tag = "bumperR";
   const gY = m.lamps.head[1] - 0.02, fz = (y) => faceZ(m, y, true) + 0.045, rz = (y) => faceZ(m, y, false) - 0.045;
   P.box(m.W * 0.42, 0.13, 0.04, 0, gY, fz(gY), [0.05, 0.05, 0.055]);
   for (const k of [0.04, 0.0, -0.04]) P.box(m.W * 0.4, 0.012, 0.03, 0, gY + k, fz(gY) + 0.012, CHROME);
   const py = m.clear + 0.3, ty0 = m.lamps.tail[1] - 0.24;
-  P.box(0.34, 0.11, 0.02, 0, py, Math.max(fz(py), zEnd + 0.1), [0.92, 0.9, 0.84]); P.box(0.34, 0.11, 0.02, 0, ty0, Math.min(rz(ty0), zTail - 0.1), [0.92, 0.9, 0.84]);
+  P.box(0.34, 0.11, 0.02, 0, py, Math.max(fz(py), zEnd + 0.1), [0.92, 0.9, 0.84]).userData.tag = "bumperF"; P.box(0.34, 0.11, 0.02, 0, ty0, Math.min(rz(ty0), zTail - 0.1), [0.92, 0.9, 0.84]).userData.tag = "plateR";
   for (const az of m.axle) P.box(m.W - 0.5, m.wheelR + 0.08, m.wheelR * 2 + 0.1, 0, m.wheelR + 0.06, az, [0.035, 0.035, 0.04]);
   // rocker trim: behind the doors on the body, under them on the doors
   { const z0 = c.zr + 0.1, z1 = zDoor0; if (z1 - z0 > 0.1) for (const s of [-1, 1]) P.box(0.04, 0.06, z1 - z0, s * (hw + 0.005), m.clear + 0.06, (z0 + z1) / 2, TRIM); D.box(0.04, 0.06, c.zf - 0.1 - zDoor0 - 0.04, hw + 0.005, m.clear + 0.2, (zDoor0 + 0.02 + c.zf - 0.1) / 2, TRIM); }
@@ -321,6 +328,7 @@ export function buildModel(m, fine = 0.22) {
     P.box(0.26, 0.14, 0.1, s * sx, sy + 0.62, sz - 0.42, seatC);   // head rests
   }
   if (m.doors === 4 && !m.cargo && c.zr < sz - 0.8) { const bz = Math.max(c.zr + 0.4, sz - 0.95); P.box(m.W - 0.32, 0.14, 0.5, 0, sy - 0.1, bz, seatC); P.box(m.W - 0.32, 0.46, 0.1, 0, sy + 0.18, bz - 0.28, seatC); }
+  details(m, P, V, { c, hw, hr, zEnd, zTail, zDoor0, roofF, roofR, BODY, PAINT, police, fz, rz, hy, hx, hz, ty, tx, tz });
   const fineEdge = fine;
   const body = bake(P.list, fineEdge), glass = bake(G.list, 0), door = bake(D.list, fineEdge), doorGlass = bake(DG.list, 0);
   const out = { m, body, glass, door, doorGlass, door2: mirrorX(door), doorGlass2: mirrorX(doorGlass), hinge: new THREE.Vector3(hw, 0, c.zf - 0.02), hinge2: new THREE.Vector3(-hw, 0, c.zf - 0.02), zDoor,
@@ -330,17 +338,76 @@ export function buildModel(m, fine = 0.22) {
   CACHE.set(key, out); return out;
 }
 
-/* a wheel: tyre, rim with five spokes, the hub (radius 1, width 0.62, axle along x) */
-let WHEEL = null;
-export function wheelGeometry() {
-  if (WHEEL) return WHEEL;
-  const P = new Parts();
+/* the touches that make each model itself: wipers, shut lines, the fuel filler (where the tank is), repeaters, and
+   per model a spoiler and scoop, flares and a roll bar, roof rails, rub strips, the police spotlight... */
+function details(m, P, V, o) {
+  const { c, hw, hr, zEnd, zTail, zDoor0, roofF, roofR, BODY, PAINT, police, fz, rz, hy, hx, hz, ty, tx, tz } = o;
+  const ST = STYLE[m.id] || {}, DARK = [0.035, 0.035, 0.04], R = m.wheelR, AMBER = [1, 0.55, 0.1], dim = BODY.map((x) => x * 0.82);
+  // wipers, parked at the foot of the windscreen
+  P.bar(V(hw * 0.62, c.belt + 0.06, c.zf - 0.07), V(0.02, c.belt + 0.08, c.zf - 0.1), 0.022, TRIM);
+  P.bar(V(-0.08, c.belt + 0.06, c.zf - 0.07), V(-hw * 0.66, c.belt + 0.08, c.zf - 0.1), 0.022, TRIM);
+  // shut lines: the front door's edges, and a rear door's back edge
+  const seam = (z, y0, y1) => { for (const s of [-1, 1]) P.box(0.012, y1 - y0, 0.014, s * (hw + 0.004), (y0 + y1) / 2, z, DARK); };
+  if (!m.bed || true) { seam(zDoor0 + 0.01, m.clear + 0.22, c.belt - 0.03); seam(c.zf - 0.03, m.clear + 0.24, c.belt - 0.03); }
+  if (m.doors === 4 && c.zB !== undefined && !m.cargo) seam(c.zr + 0.14, m.clear + 0.26, c.belt - 0.03);
+  // the fuel filler, on the passenger's rear quarter: right over the tank
+  { const z = m.axle[1] + R + 0.32, y = Math.min(c.belt - 0.17, (m.bed ? 1.0 : c.belt - 0.17));
+    P.box(0.02, 0.15, 0.17, -(hw + 0.006), y, z, police ? TRIM : dim, police ? 0 : PAINT).userData.tag = "fuelcap"; P.box(0.014, 0.17, 0.012, -(hw + 0.008), y, z - 0.09, DARK); }
+  // side repeaters behind the front arches
+  for (const s of [-1, 1]) P.box(0.02, 0.04, 0.09, s * (hw + 0.006), m.clear + 0.5, m.axle[0] - R - 0.22, AMBER, 0, 1);
+  // tail lamps: a reversing lamp in each, a dark housing round it
+  for (const s of [-1, 1]) { P.box(0.11, 0.08, 0.03, s * (tx - 0.13), ty, tz - 0.03, [0.86, 0.86, 0.82]); P.box(0.44, 0.19, 0.03, s * tx, ty, tz + 0.03, DARK); }
+  // round headlamps on the working ones: a chrome ring round a round lens
+  if (ST.round) for (const s of [-1, 1]) { P.add(new THREE.CylinderGeometry(0.105, 0.105, 0.03, 10).rotateX(Math.PI / 2).translate(s * hx, hy, hz + 0.02), [1, 0.97, 0.88], 0, 1).userData.tag = "head" + (s > 0 ? 0 : 1); P.add(new THREE.TorusGeometry(0.11, 0.018, 4, 10).translate(s * hx, hy, hz + 0.03), CHROME); }
+  // a chrome strip down the side
+  if (ST.chrome) for (const s of [-1, 1]) P.box(0.014, 0.024, zEnd - zTail - 0.9, s * (hw + 0.012), m.clear + 0.42, (zEnd + zTail) / 2, CHROME);
+  if (ST.antenna) P.bar(V(-hr * 0.5, c.roof, roofR + 0.12), V(-hr * 0.5, c.roof + 0.42, roofR - 0.05), 0.012, TRIM);
+  if (ST.spot) { P.add(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 8).rotateX(Math.PI / 2).translate(hw + 0.06, c.belt + 0.14, c.zf - 0.18), CHROME); P.box(0.1, 0.1, 0.01, hw + 0.06, c.belt + 0.14, c.zf - 0.11, [1, 0.97, 0.88], 0, 1); for (const s of [-1, 1]) P.bar(V(s * hr * 0.5, c.roof, roofR + 0.2), V(s * hr * 0.5, c.roof + 0.55, roofR + 0.1), 0.012, TRIM); }
+  if (ST.sport) {   // the Barracuda: a ducktail, a bonnet scoop, a splitter, skirts, twin pipes
+    P.box(m.W - 0.32, 0.05, 0.24, 0, 0.92, zTail + 0.3, BODY, PAINT, 0, true); for (const s of [-1, 1]) P.box(0.05, 0.08, 0.1, s * (hw - 0.4), 0.88, zTail + 0.3, DARK);
+    P.box(0.52, 0.07, 0.5, 0, 0.83, 1.22, BODY, PAINT, 0, true); P.box(0.42, 0.05, 0.02, 0, 0.84, 1.48, DARK);
+    P.box(m.W - 0.2, 0.03, 0.22, 0, m.clear + 0.02, zEnd - 0.08, DARK);
+    for (const s of [-1, 1]) P.box(0.05, 0.08, m.axle[0] - m.axle[1] - 2 * R - 0.25, s * (hw + 0.01), m.clear + 0.04, (m.axle[0] + m.axle[1]) / 2, DARK);
+    P.add(new THREE.CylinderGeometry(0.045, 0.045, 0.2, 8).rotateX(Math.PI / 2).translate(hw * 0.55, m.clear + 0.06, zTail - 0.05), CHROME);
+  }
+  if (ST.truck) {   // the Tarpon: arch flares, a roll bar over the bed, a hitch, mud flaps
+    for (const az of m.axle) for (const s of [-1, 1]) P.box(0.07, 0.07, 2 * R + 0.34, s * (hw + 0.025), R * 2 + 0.1, az, DARK);
+    const bz = m.bed.z1 - 0.18; for (const s of [-1, 1]) P.bar(V(s * (hw - 0.12), 1.1, bz), V(s * (hw - 0.12), 1.6, bz), 0.07, DARK); P.bar(V(-hw + 0.12, 1.6, bz), V(hw - 0.12, 1.6, bz), 0.07, DARK);
+    for (const s of [-1, 1]) P.box(0.2, 0.12, 0.08, s * 0.4, 1.63, bz + 0.05, [1, 0.97, 0.88], 0, 0);
+    P.box(0.08, 0.08, 0.26, 0, m.clear + 0.1, zTail - 0.14, DARK);
+  }
+  if (ST.van) {   // the Pelican: rub strips, the sliding door's track, a roof vent, the rear doors' split
+    for (const s of [-1, 1]) P.box(0.03, 0.07, m.L - 0.8, s * (hw + 0.012), m.clear + 0.45, 0, DARK);
+    P.box(0.012, 0.03, 1.4, -(hw + 0.01), c.roof - 0.25, -0.95, DARK); P.box(0.5, 0.09, 0.5, 0, c.roof + 0.045, -1.2, [0.7, 0.7, 0.72]);
+    P.box(0.014, 1.4, 0.014, 0, 1.25, rz(1.25) + 0.037, DARK);
+  }
+  if (ST.truck || ST.van) for (const s of [-1, 1]) P.box(0.3, 0.28, 0.02, s * m.track / 2, m.clear + 0.1, m.axle[1] - R - 0.14, DARK);
+  if (ST.rails) for (const s of [-1, 1]) { P.bar(V(s * (hr - 0.12), c.roof + 0.08, roofR + 0.12), V(s * (hr - 0.12), c.roof + 0.08, roofF - 0.15), 0.035, CHROME); for (const z of [roofR + 0.14, roofF - 0.17]) P.box(0.04, 0.08, 0.06, s * (hr - 0.12), c.roof + 0.04, z, TRIM); }
+  if (ST.hatch) { P.box(hr * 2 - 0.1, 0.04, 0.22, 0, c.roof - 0.01, roofR - 0.08, BODY, PAINT, 0, true); P.bar(V(0.05, c.belt + 0.1, c.zr + 0.08), V(-0.35, c.belt + 0.25, c.zr + 0.04), 0.02, TRIM); }
+}
+
+/* a wheel: tyre, rim, the hub (radius 1, width 0.62, axle along x). Three kinds: alloy (five spokes), steel (a
+   pressed wheel with a hubcap), sport (fine spokes, a polished lip); steelBlack the police's plain black steel */
+const WHEEL = {};
+export function wheelGeometry(style = "alloy") {
+  if (WHEEL[style]) return WHEEL[style];
+  const P = new Parts(), black = style === "steelBlack", steel = style === "steel" || black;
   P.add(new THREE.CylinderGeometry(1, 1, 0.62, 14, 1, true).rotateZ(Math.PI / 2), RUBBER);
-  for (const s of [-1, 1]) P.add(new THREE.RingGeometry(0.66, 1, 14, 1).rotateY(s * Math.PI / 2).translate(s * 0.31, 0, 0), [0.08, 0.08, 0.085]);
-  for (const s of [-1, 1]) P.add(new THREE.CircleGeometry(0.66, 10).rotateY(s * Math.PI / 2).translate(s * 0.27, 0, 0), [0.5, 0.51, 0.54]);
-  for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; P.add(new THREE.BoxGeometry(0.08, 0.56, 0.12).translate(0, 0.3, 0).rotateX(a).translate(0.3, 0, 0), [0.7, 0.71, 0.74]); }
+  for (const s of [-1, 1]) P.add(new THREE.RingGeometry(style === "sport" ? 0.74 : 0.66, 1, 14, 1).rotateY(s * Math.PI / 2).translate(s * 0.31, 0, 0), [0.08, 0.08, 0.085]);
+  if (style === "sport") {
+    for (const s of [-1, 1]) { P.add(new THREE.RingGeometry(0.66, 0.74, 14, 1).rotateY(s * Math.PI / 2).translate(s * 0.3, 0, 0), [0.82, 0.83, 0.86]); P.add(new THREE.CircleGeometry(0.66, 12).rotateY(s * Math.PI / 2).translate(s * 0.22, 0, 0), [0.1, 0.1, 0.11]); }
+    for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; P.add(new THREE.BoxGeometry(0.06, 0.6, 0.05).translate(0, 0.33, 0).rotateX(a).translate(0.27, 0, 0), [0.74, 0.75, 0.78]); }
+  } else if (steel) {
+    const rim = black ? [0.07, 0.07, 0.075] : [0.42, 0.43, 0.45];
+    for (const s of [-1, 1]) P.add(new THREE.CircleGeometry(0.66, 12).rotateY(s * Math.PI / 2).translate(s * 0.27, 0, 0), rim);
+    if (!black) for (const s of [-1, 1]) { P.add(new THREE.CylinderGeometry(0.5, 0.56, 0.06, 12).rotateZ(Math.PI / 2).translate(s * 0.3, 0, 0), [0.72, 0.73, 0.76]); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; P.box(0.02, 0.1, 0.06, s * 0.335, Math.sin(a) * 0.36, Math.cos(a) * 0.36, [0.2, 0.2, 0.22]); } }
+    else for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; P.box(0.04, 0.06, 0.06, 0.31, Math.sin(a) * 0.2, Math.cos(a) * 0.2, [0.5, 0.5, 0.52]); }
+  } else {
+    for (const s of [-1, 1]) P.add(new THREE.CircleGeometry(0.66, 10).rotateY(s * Math.PI / 2).translate(s * 0.27, 0, 0), [0.5, 0.51, 0.54]);
+    for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; P.add(new THREE.BoxGeometry(0.08, 0.56, 0.12).translate(0, 0.3, 0).rotateX(a).translate(0.3, 0, 0), [0.7, 0.71, 0.74]); }
+  }
   P.add(new THREE.CylinderGeometry(0.15, 0.15, 0.66, 6).rotateZ(Math.PI / 2), [0.32, 0.32, 0.34]);
-  WHEEL = bake(P.list, 0); return WHEEL;
+  WHEEL[style] = bake(P.list, 0); return WHEEL[style];
 }
 
 /* someone at the wheel, seen through the glass from a distance: a seated torso, head, arms to the wheel.
