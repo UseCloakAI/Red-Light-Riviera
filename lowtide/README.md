@@ -79,6 +79,12 @@ A citywide siren winds up and down over the island. Police loudspeaker drones cr
 
 From four stars the police helicopter locks on (a red line on you, the beeping, HELICOPTER LOCKED ON) while it can see you, then fires a pair of rockets at where you were heading, each with its own error, steering only gently once they're away: get out of its sight during the lock, or move hard sideways once they're fired.
 
+## Convenience stores (`game/interiors.js`, `convenience()`)
+
+Bodegas, the Gas Open 24 marts and Keys Liquor share one realistic build in PS1 dress: VCT or checker floor, painted cinderblock with a brand stripe, a drop ceiling with 2x4 troffers, reach-in coolers with a lit header, stocked gondolas (chips, cartons, cans, jugs) with price channels, end caps of cases and aisle signs, a chip wall, a coffee bar with a roller grill, an ATM, an ice chest, a news rack, hanging promo signs and a convex mirror. The checkout has a POS, card reader, receipt printer, lotto and candy racks, a tobacco (or spirits) power wall, a CCTV monitor, rubber mats and an employees-only door. Narrow shotgun stores stock both walls instead. The cash drawer is its own mesh and slides open toward the clerk during a hold-up.
+
+Surfaces are CC0 scans from ambientCG, box-downscaled to 64x64 with 15-bit colour and a 4x4 ordered dither (`assets/tex/cs_*.png`, credits in `assets/tex/LICENSE.md`); packaging art is drawn on 32 to 64 px canvases.
+
 ## Debug menu
 
 Hold 1, 2, 3, 8, 9 and 0 together for three seconds. Up/Down select, Left/Right change, Enter picks, Esc closes: wanted level, rapid-fire pistol, invincible, infinite ammo, heal.
