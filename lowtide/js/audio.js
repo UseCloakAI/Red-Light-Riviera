@@ -118,6 +118,7 @@
     B.amb = G(0);
     B.mtrim = G(0.7); B.mtrim.connect(out);      // music level (settings)
     B.song = G(0); B.song.connect(B.mtrim);       // the loading-screen song
+    B.pause = G(0); B.pause.connect(B.mtrim);     // the pause-menu loop (clear, respects music volume)
     // voices: their own bus (rumble cut, presence lift, a firm compressor) so people read over the street;
     // while anyone speaks or screams, the beds under them (sea, wind, engines, hiss) duck out of the way
     B.under = G(1); B.btrim = G(1); chain(B.under, B.btrim, out); B.amb.connect(B.under);
@@ -1041,12 +1042,31 @@
   }
   var bedLevel = 1;
   function bed(v, tc) { if (!ctx) return; var t = now(); bedLevel = v; B.bed.gain.cancelScheduledValues(t); B.bed.gain.setTargetAtTime(v, t, tc || 0.3); }
+  var PAUSE = { src: null, want: false };
+  function pauseMusicStart() {
+    if (!ctx || !BAKE.pause || PAUSE.src || !PAUSE.want) return;
+    var t = now() + 0.02;
+    PAUSE.src = playBaked("pause", t, 0, true, B.pause);
+    B.pause.gain.cancelScheduledValues(t);
+    B.pause.gain.setValueAtTime(0, t);
+    B.pause.gain.linearRampToValueAtTime(0.85, t + 0.35);
+  }
   function pauseMix(on) {
+    PAUSE.want = !!on;
     if (!ctx) return; var t = now();
     B.bed.gain.cancelScheduledValues(t); B.bed.gain.setTargetAtTime(bedLevel * (on ? 0.55 : 1), t, 0.12);
     B.tone.frequency.cancelScheduledValues(t); B.tone.frequency.setTargetAtTime(on ? 850 : 17000, t, 0.09);
     if (M.on) { B.mus.gain.cancelScheduledValues(t); B.mus.gain.setTargetAtTime(on ? 0.4 : 0.75, t, 0.12); }
     if (W.on) { B.amb.gain.cancelScheduledValues(t); B.amb.gain.setTargetAtTime(on ? W.level * 0.33 : W.level, t, 0.15); }
+    if (on) {
+      pauseMusicStart();
+    } else if (PAUSE.src) {
+      var s = PAUSE.src; PAUSE.src = null;
+      B.pause.gain.cancelScheduledValues(t);
+      B.pause.gain.setValueAtTime(B.pause.gain.value, t);
+      B.pause.gain.linearRampToValueAtTime(0, t + 0.28);
+      try { s.stop(t + 0.32); } catch (_) {}
+    }
   }
 
   /* ---------------- pre-rendered audio ----------------
@@ -1059,7 +1079,7 @@
     return Promise.all(Object.keys(map).map(function (k) {
       return fetch(map[k]).then(function (r) { if (!r.ok) throw new Error(map[k] + " " + r.status); return r.arrayBuffer(); })
         .then(function (ab) { return new Promise(function (res, rej) { ctx.decodeAudioData(ab, res, rej); }); })
-        .then(function (b) { BAKE[k] = b; });
+        .then(function (b) { BAKE[k] = b; if (k === "pause" && PAUSE.want) pauseMusicStart(); });
     }));
   }
   function playBaked(k, t, offset, loop, dest) {
@@ -1080,15 +1100,23 @@
     B.song.gain.cancelScheduledValues(t); B.song.gain.setValueAtTime(B.song.gain.value, t); B.song.gain.linearRampToValueAtTime(0, t + fade);
     s.stop(t + fade + 0.05);
   }
-  /* the song's ending (tools/music/ending.py): when the city is ready the song stops on its next beat, the way
-     a band would, then a two-beat riff and the last hit on D minor. Four endings in one file, END.slot s apart:
-     full or soft (soft inside the intro, where the band is behind the wall), falling (a V-i lick, when the beat
-     lands on a dominant bar) or rising (the hook's own motif). Returns the audio time the last hit lands. */
+  /* the song's ending: supports both a single stinger (e.g. Lowtide_Loading_Stinger, ~4 s)
+     and the legacy 4-slot packed ending file. Returns the audio time the transition lands. */
   var END = { beats: 96, slot: 6, fall: [3, 7, 11, 18, 19, 23] };
   function songEnd() {
     SONG.want = false;
     if (!ctx || !SONG.src || !BAKE.song || !BAKE.songEnd) { songStop(2.4); return 0; }
-    var len = BAKE.song.duration, beat = len / END.beats, t = now() + 0.06;
+    var singleStinger = BAKE.songEnd.duration < END.slot * 2;
+    var t = now() + 0.06;
+    if (singleStinger) {
+      var s0 = SONG.src, g0 = B.song.gain; SONG.src = null;
+      g0.cancelScheduledValues(t); g0.setValueAtTime(g0.value, t); g0.linearRampToValueAtTime(0, t + 0.14);
+      s0.stop(t + 0.18);
+      var e0 = ctx.createBufferSource(), eg0 = G(0.92); e0.buffer = BAKE.songEnd;
+      chain(e0, eg0, B.mtrim); e0.start(t, 0);
+      return t + Math.min(1.4, BAKE.songEnd.duration * 0.4);
+    }
+    var len = BAKE.song.duration, beat = len / END.beats;
     var pos = (t - SONG.t0) % len; if (pos < 0) pos += len;
     var k = Math.ceil(pos / beat - 1e-6), tc = t + k * beat - pos, bar = Math.floor((k % END.beats) / 4);
     var v = (bar < 4 ? 2 : 0) + (END.fall.indexOf(bar) >= 0 ? 0 : 1);

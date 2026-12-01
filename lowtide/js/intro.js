@@ -211,11 +211,11 @@
     V.intro.load(); V.bg.load();
     LT.init();   // created suspended; resumed by the key press
     var aud = LT.loadBaked({ intro: MEDIA + "intro.flac", loop: MEDIA + "theme.mp3?v=dev" });
-    // the loading screen's song and art: fetched behind the intro, never holding it up
+    // the loading screen's song, stinger, pause music, and art: fetched behind the intro, never holding it up
     aud.then(function () { preloadSlides(); return LT.loadBaked({ song: MEDIA + "loading.mp3?v=dev" }); })
       .then(function () { if (LT.song.wanted) LT.song.play(1); }).catch(function (e) { console.warn("Offshore: loading song", e); })
-      .then(function () { return LT.loadBaked({ songEnd: MEDIA + "loading-end.mp3?v=dev" }); })   // without it the song just fades
-      .catch(function (e) { console.warn("Offshore: loading song ending", e); });
+      .then(function () { return LT.loadBaked({ songEnd: MEDIA + "loading-end.mp3?v=dev", pause: MEDIA + "pause.mp3?v=dev" }); })   // without them the song just fades
+      .catch(function (e) { console.warn("Offshore: loading song ending / pause", e); });
     var vid = new Promise(function (res, rej) {
       if (V.intro.readyState >= 3) return res();
       V.intro.addEventListener("canplaythrough", res, { once: true });
