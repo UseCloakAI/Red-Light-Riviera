@@ -16,6 +16,20 @@ import * as THREE from "three";
 const TRACKED = /^(root|spine0[234]|neck01|head|clavicle_[LR]|upperarm01_[LR]|lowerarm01_[LR]|wrist_[LR]|upperleg01_[LR]|lowerleg01_[LR]|foot_[LR]|toe1-1_[LR]|finger\d-\d_[LR])$/;
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _pi = new THREE.Quaternion(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+
+// The mixer will not write a track whose value did not change since last frame. Sitting (and the other
+// poses here) move those same bones afterwards, so the next frame keeps the posed hips and legs until a
+// key happens to differ, and the legs snap between the two. Dirtying both result slots makes the
+// inequality check fail, so the clip is written every frame before we pose on top of it.
+const _mixerUpdate = THREE.AnimationMixer.prototype.update;
+THREE.AnimationMixer.prototype.update = function (dt) {
+  const n = this._nActiveBindings | 0, binds = this._bindings;
+  for (let i = 0; i < n; i++) {
+    const pm = binds[i], e = pm.valueSize, buf = pm.buffer;
+    if (buf && e) { buf[e] = NaN; buf[e * 2] = NaN; }
+  }
+  return _mixerUpdate.call(this, dt);
+};
 export const ss = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 const bell = (a, b, x) => Math.sin(Math.PI * ss(a, b, x));
 

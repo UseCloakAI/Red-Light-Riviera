@@ -227,31 +227,76 @@ export class Interiors {
     const wv = ax ? z1 - z0 : x1 - x0, hv = y1 - y0;
     const cx = ox + (ax ? (sg > 0 ? x1 : x0) + sg * 0.004 : (x0 + x1) / 2), cz = oz + (ax ? (z0 + z1) / 2 : (sg > 0 ? z1 : z0) + sg * 0.004);
     const v = document.createElement("video"); v.playsInline = true; v.preload = "auto"; v.setAttribute("playsinline", "");
+    this.tvMount(v);   // a video left out of the page stops presenting frames and drops its audio
     const tex = new THREE.VideoTexture(v); tex.colorSpace = THREE.SRGBColorSpace; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
-    const sc = document.createElement("canvas"); sc.width = 64; sc.height = 48; const st = new THREE.CanvasTexture(sc); st.magFilter = THREE.NearestFilter;
+    const sc = document.createElement("canvas"); sc.width = 64; sc.height = 48; const st = new THREE.CanvasTexture(sc); st.magFilter = st.minFilter = THREE.NearestFilter; st.generateMipmaps = false;
     const mat = new THREE.MeshBasicMaterial({ map: st, toneMapped: false });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(wv, hv), mat); mesh.position.set(cx, (y0 + y1) / 2, cz);
     mesh.rotation.y = ax ? sg * Math.PI / 2 : sg > 0 ? 0 : Math.PI; g.add(mesh);
     const cinema = kind === "cinema";
     const T = { v, tex, st, sc, mat, mesh, pos: new THREE.Vector3(cx, (y0 + y1) / 2, cz), n: new THREE.Vector3(ax ? sg : 0, 0, ax ? 0 : sg), wv, hv,
-      ch: cinema ? 3 : [0, 0, 1, 2, 4][(R() * 5) | 0], snow: 0.5, line: -1, cinema, seek: null };
+      ch: cinema ? 3 : [0, 0, 1, 2, 4][(R() * 5) | 0], snow: 0.5, line: -1, cinema, seek: null, at: 0, still: 0, blocked: false, awaitSeek: false };
     v.addEventListener("ended", () => this.tvTune(T, true));
-    v.addEventListener("loadedmetadata", () => { if (T.seek != null) { try { v.currentTime = Math.min(T.seek, Math.max(0, v.duration - 0.5)); } catch (e) { /* not seekable yet */ } T.seek = null; } });
-    this.tvs.push(T); this.tvTune(T);
+    v.addEventListener("loadedmetadata", () => this.tvSeek(T));
+    v.addEventListener("seeked", () => { T.tex.needsUpdate = true; if (T.awaitSeek) { T.awaitSeek = false; if (!this.tvPaused) this.tvPlay(T); } });
+    this.tvs.push(T); this.tvListen(); this.tvTune(T);
+  }
+  // in the document, but not display:none (that stops the decoder). opacity 0 still gets a frame
+  tvMount(v) {
+    if (!this.tvHost) {
+      const h = document.createElement("div"); h.setAttribute("aria-hidden", "true");
+      h.style.cssText = "position:absolute;left:0;bottom:0;width:4px;height:4px;overflow:hidden;opacity:0;pointer-events:none";
+      this.root.appendChild(h); this.tvHost = h;
+    }
+    v.style.width = "4px"; v.style.height = "4px"; this.tvHost.appendChild(v);
+  }
+  // the next click or key: if autoplay had to start the set muted, give it its sound back
+  tvListen() {
+    if (this.tvEars) return;
+    this.tvEars = () => { for (const T of this.tvs) if (T.blocked) this.tvWake(T); };
+    window.addEventListener("keydown", this.tvEars); window.addEventListener("pointerdown", this.tvEars);
+  }
+  tvSeek(T) {
+    const v = T.v;
+    if (T.seek == null) { T.awaitSeek = false; if (!this.tvPaused) this.tvPlay(T); return; }
+    const at = Math.min(T.seek, Math.max(0, (v.duration || 1) - 0.5)); T.seek = null;
+    if (Math.abs(v.currentTime - at) < 0.05) { T.awaitSeek = false; if (!this.tvPaused) this.tvPlay(T); return; }
+    T.awaitSeek = true;
+    try { v.currentTime = at; } catch (e) { T.awaitSeek = false; if (!this.tvPaused) this.tvPlay(T); }
   }
   // put the set on whatever its channel is showing this second
   tvTune(T, ended) {
     this.tvData().then((D) => {
       if (!this.tvs.includes(T)) return;
-      let [show, at, dur] = this.tvNow(T.ch, D);
-      if (ended && show === T.show) { at = 0; }   // the clock and the tape disagree by a hair at the end: start it again from the top
-      if (show === T.show && T.v.src && Math.abs(T.v.currentTime - at) < 2.5 && !ended) return;
-      if (show === T.show && T.v.src && T.v.readyState >= 1) { try { T.v.currentTime = at; } catch (e) { /* */ } }
-      else { T.show = show; T.line = -1; T.seek = at; T.v.src = new URL("../media/tv/" + show + ".mp4", import.meta.url).href; T.v.load(); }
-      if (!this.tvPaused) this.tvPlay(T);
+      let [show, at] = this.tvNow(T.ch, D);
+      if (ended && show === T.show) at = 0;   // the clock and the tape disagree by a hair at the end: start it again from the top
+      if (show === T.show && T.v.src && Math.abs(T.v.currentTime - at) < 2.5 && !ended) { if (!this.tvPaused && T.v.paused) this.tvPlay(T); return; }
+      if (show === T.show && T.v.src && T.v.readyState >= 1) {
+        T.awaitSeek = Math.abs(T.v.currentTime - at) >= 0.35;
+        try { if (T.awaitSeek) T.v.currentTime = at; } catch (e) { T.awaitSeek = false; }
+        if (!this.tvPaused && !T.awaitSeek) this.tvPlay(T);
+      } else {
+        T.show = show; T.line = -1; T.seek = at; T.awaitSeek = true; T.still = 0;
+        T.v.src = new URL("../media/tv/" + show + ".mp4", import.meta.url).href; T.v.load();   // play waits for the seek, so this load can't cancel it
+      }
     });
   }
-  tvPlay(T) { const p = T.v.play(); if (p && p.catch) p.catch(() => { T.v.muted = true; T.v.play().catch(() => {}); }); }
+  tvPlay(T) {
+    if (this.tvPaused || !T || !T.v.src || T.awaitSeek) return;
+    const p = T.v.play(); if (!p || !p.catch) return;
+    p.catch((err) => {
+      if (!this.tvs.includes(T) || this.tvPaused) return;
+      if (!err || err.name === "AbortError") return;   // a seek or a new load beat this play(); muting here is what left the set silent
+      T.blocked = true; T.v.muted = true; T.v.play().catch(() => {});   // autoplay blocked the sound: picture first, sound on the next gesture
+    });
+  }
+  // a real click just happened (sitting down, unpausing, a key): loud, and showing a frame
+  tvWake(T) {
+    if (!T || !T.v) return;
+    T.blocked = false; T.v.muted = false; T.still = 0;
+    if (!this.tvPaused) this.tvPlay(T);
+    if (T.v.readyState >= 2 && T.v.videoWidth > 0 && !T.v.seeking) T.tex.needsUpdate = true;
+  }
   tvChannel(T, to) {
     if (T.cinema) return;
     const n = CHANNELS.length; T.ch = to != null ? to : (T.ch + n) % n; T.snow = 0.35; T.v.pause(); this.tvTune(T); this.osd(T);
@@ -269,12 +314,24 @@ export class Interiors {
     for (const T of this.tvs) {
       const d = this.watch && this.watch.T === T ? 1.2 : cam.distanceTo(T.pos);
       T.v.volume = Math.max(0, Math.min(1, vol * (T.cinema ? 1 : 0.85) / (1 + (d / (T.cinema ? 7 : 3.2)) ** 2)));
-      if (T.snow > 0 || T.v.readyState < 2) {   // between channels, or still tuning: snow
-        T.snow -= dt; const x = T.sc.getContext("2d"), im = x.createImageData(64, 48);
-        for (let k = 0; k < im.data.length; k += 4) { const c = (Math.random() * 255) | 0; im.data[k] = im.data[k + 1] = im.data[k + 2] = c; im.data[k + 3] = 255; }
-        x.putImageData(im, 0, 0); T.st.needsUpdate = true; if (T.mat.map !== T.st) { T.mat.map = T.st; T.mat.needsUpdate = true; }
-        if (T.snow <= 0 && T.v.paused && !this.tvPaused && T.v.readyState >= 2) this.tvPlay(T);
-      } else if (T.mat.map !== T.tex) { T.mat.map = T.tex; T.mat.needsUpdate = true; }
+      if (!T.blocked) T.v.muted = false;
+      // a mipmapped min filter with no mip chain samples black. the picture is one level, uploaded here:
+      // the frame callback is not enough after a load, a seek, or the set being paused and played again
+      if (T.tex.minFilter !== THREE.LinearFilter || T.tex.magFilter !== THREE.LinearFilter || T.tex.generateMipmaps) { T.tex.minFilter = T.tex.magFilter = THREE.LinearFilter; T.tex.generateMipmaps = false; }
+      if (T.snow > 0) T.snow = Math.max(0, T.snow - dt);
+      const frame = T.v.readyState >= 2 && T.v.videoWidth > 0 && !T.v.seeking && T.snow <= 0;
+      if (!frame) {
+        if (T.snow > 0 || T.mat.map !== T.tex) {   // between channels, or still tuning: snow. once a picture is up, a seek keeps the last frame
+          const x = T.sc.getContext("2d"), im = x.createImageData(64, 48);
+          for (let k = 0; k < im.data.length; k += 4) { const c = (Math.random() * 255) | 0; im.data[k] = im.data[k + 1] = im.data[k + 2] = c; im.data[k + 3] = 255; }
+          x.putImageData(im, 0, 0); T.st.needsUpdate = true; if (T.mat.map !== T.st) { T.mat.map = T.st; T.mat.needsUpdate = true; }
+        }
+      } else { T.tex.needsUpdate = true; if (T.mat.map !== T.tex) { T.mat.map = T.tex; T.mat.needsUpdate = true; } }
+      if (T.awaitSeek) { T.still += dt; if (T.still > 1.2) { T.awaitSeek = false; T.still = 0; this.tvPlay(T); } }   // the seek never landed: don't sit on snow forever
+      else if (!this.tvPaused && T.v.src) {
+        if (T.v.paused) { T.still += dt; if (T.still > 0.3) { T.still = 0; this.tvPlay(T); } }   // paused with a frame used to stay paused, so the screen sat on black and the sound was gone
+        else if (frame) { if (Math.abs(T.v.currentTime - T.at) > 0.02) { T.at = T.v.currentTime; T.still = 0; } else { T.still += dt; if (T.still > 0.9) { T.still = 0; this.tvPlay(T); } } }
+      }
       if (!near && d < nd && T.snow <= 0) { nd = d; near = T; }
     }
     if (near && subs && !(this.life && this.life.active) && this.hud && this.hud.subtitle && near.snow <= 0) this.tvData().then((D) => {   // the nearest set's lines, as subtitles
@@ -283,8 +340,12 @@ export class Interiors {
       if (k >= 0 && k !== near.line) { near.line = k; this.hud.subtitle(sh.lines[k][2] + ": " + sh.lines[k][3]); }
     });
   }
-  pauseTV(on) { this.tvPaused = on; for (const T of this.tvs) { if (on) T.v.pause(); else this.tvPlay(T); } }
-  clearTV() { this.endWatch(true); for (const T of this.tvs) { T.v.pause(); T.v.removeAttribute("src"); T.v.load(); T.tex.dispose(); T.st.dispose(); T.mat.dispose(); T.mesh.geometry.dispose(); } this.tvs = []; }
+  pauseTV(on) { this.tvPaused = on; for (const T of this.tvs) { if (on) T.v.pause(); else this.tvWake(T); } }
+  clearTV() {
+    this.endWatch(true);
+    for (const T of this.tvs) { T.v.pause(); T.v.removeAttribute("src"); T.v.load(); if (T.v.parentNode) T.v.parentNode.removeChild(T.v); T.tex.dispose(); T.st.dispose(); T.mat.dispose(); T.mesh.geometry.dispose(); }
+    this.tvs = []; if (this.tvHost && this.tvHost.parentNode) { this.tvHost.parentNode.removeChild(this.tvHost); this.tvHost = null; }
+  }
 
   /* ---------------- sitting down to watch ---------------- */
   /* any seat that faces a set (the sofa, the motel bed, a theatre seat): E sits Hollis down, the camera eases
@@ -309,6 +370,7 @@ export class Interiors {
     const off = a.seat > 0.7 ? 0.2 : 0.47, stand = new THREE.Vector3(sx + fx * off, 0, sz + fz * off);
     const P = this.player; P.vel.set(0, 0, 0);
     this.watch = { a, T, k: 0, out: false, look: new THREE.Vector3(), phase: P.pos.distanceTo(stand) > 0.12 ? "walk" : "turn", st: 0, stand, off, face: a.face || 0, tSeat: 0 };
+    this.tvWake(T);   // sitting is a click: if the set had gone quiet or stuck on a black frame, start it again
     if (!this.bar) { this.bar = document.createElement("div"); this.bar.style.cssText = "position:absolute;left:50%;bottom:7%;transform:translateX(-50%);font:700 14px Archivo,sans-serif;color:#F7F2EA;background:rgba(10,10,10,.6);padding:8px 14px;border-radius:6px;white-space:nowrap;pointer-events:none;z-index:30;opacity:0;transition:opacity .3s"; this.root.appendChild(this.bar); }
     this.bar.innerHTML = T.cinema ? "<kbd>E</kbd> Get up" : "<kbd>A</kbd> <kbd>D</kbd> Channel &nbsp;\u00b7&nbsp; <kbd>1</kbd>-<kbd>5</kbd> Pick one &nbsp;\u00b7&nbsp; <kbd>E</kbd> Get up";
   }
@@ -350,7 +412,7 @@ export class Interiors {
   poseWatcher(dt) {
     const W = this.watch; if (!W) return;
     const P = this.player, model = P.model; if (!model) return;
-    const B = Body.of(model); if (!B || !B.ok) { if (W.phase === "down") W.phase = "seated"; if (W.phase === "up") this.endWatch(true); return; }
+    const B = Body.of(model); if (!B || !B.ok) { if (W.phase === "down") { W.phase = "seated"; this.tvWake(W.T); } if (W.phase === "up") this.endWatch(true); return; }
     model.position.copy(P.pos); model.rotation.set(0, P.yaw, 0); model.updateMatrixWorld(true);
     B.reset();
     if (W.phase === "walk" || W.phase === "turn") return;
@@ -359,6 +421,7 @@ export class Interiors {
     B.sit({ phase: W.phase === "down" ? "down" : W.phase === "up" ? "up" : "seated", t: W.st, seat: W.a.seat ?? 0.45, back: W.off, hands: 1, tSeated: W.tSeat, recline: -0.12 });
     if (W.phase === "down" && W.st >= SIT_DOWN) {
       W.phase = "seated"; W.st = 0; this.bar.style.opacity = 1;
+      this.tvWake(W.T);   // the camera is about to fill with the screen: make sure that frame, and the sound, are actually there
       if (!W.T.cinema) { this.osd(W.T); if (this.sfx.sample) setTimeout(() => { if (this.watch === W && !W.out) { this.sfx.sample("remote", { vol: 0.6 }); this.sfx.sample("tvon", { vol: 0.35, dist: 2 }); } }, 450); }
     }
     if (W.phase === "up" && W.st >= STAND_UP) this.endWatch(true);
