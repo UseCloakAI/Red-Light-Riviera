@@ -9,7 +9,8 @@
 import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
 import { Nav, Routines } from "./routines.js?v=dev";
-import { Body, SIT_DOWN, STAND_UP } from "./body.js?v=dev";
+import { Body, ss, SIT_DOWN, STAND_UP } from "./body.js?v=dev";
+import { shotgunModel } from "./weapons.js?v=dev";
 
 const CHANNELS = [
   { n: 2, name: "WMK 6", list: ["news", "cola"] },
@@ -325,7 +326,7 @@ export class Interiors {
 
   /* ---- Shop / Service Menu UI ---- */
   counterNear() {
-    const I = this.inside; if (!I || !SHOP_MENUS[I.kind] || this.shopMenu) return null;
+    const I = this.inside; if (!I || !SHOP_MENUS[I.kind] || this.shopMenu || I.rob) return null;
     const wk = this.people.find((q) => q.worker && !q.dead && !q.incap && !q.armed && !q.surrender);
     if (!wk) return null;
     const P = this.player.pos, wp = wk.h.group.position;
@@ -444,11 +445,15 @@ export class Interiors {
   }
 
   /* ---- Indoor Crime Routing, Gunpoint Hold-Up & Breach Squad ---- */
-  reportCrime(kind) {
+  reportCrime(kind, minLevel = 0) {
     const I = this.inside; if (!I || !this.police) return;
     if (I.alarmed && kind === "shots" && I.t - (I.lastCrimeT || 0) < 3) return;
     I.alarmed = true; I.lastCrimeT = I.t;
-    this.police.crime(kind, { x: I.e.x, z: I.e.z });
+    this.police.crime(kind === "alarm" ? "assault" : kind, { x: I.e.x, z: I.e.z });
+    if (minLevel && this.police.level < minLevel) {   // a call from inside (clerk, hold-up alarm) needs no street witness
+      this.police.setLevel(minLevel); this.police.seen = false; this.police.last.set(I.e.x, 0, I.e.z);
+      if (this.police.lastVel) this.police.lastVel.set(0, 0, 0); if (this.hud.searching) this.hud.searching(true);
+    }
     if (this.police.level >= 2 && !I.breachStarted) {
       I.breachStarted = true; I.breachT = 7.5;
       if (this.hud) this.hud.subtitle("MKPD Radio: Suspect inside " + (I.e.name || LABEL[I.kind]) + ". Breach team en route!", { priority: true });
@@ -467,6 +472,217 @@ export class Interiors {
       this.breachCops.push(cop);
       this.people.push(cop);
     });
+  }
+
+  /* ---------------- convenience-store hold-ups (phase 2) ----------------
+     Point a gun at the clerk and one of three things happens:
+       comply  — hands up, turns to the register, pops the drawer, scoops the bills onto the counter
+                 in handfuls, then pushes the wad across to you ([E] take it, your hand reaches for it)
+       alarm   — hands up... then a hand drops under the counter: the hold-up bell rings, you get two
+                 stars and the breach team is on its way; then they comply anyway
+       shotgun — ducks behind the counter and comes up with a pump gun from under the register
+     Kill the clerk and you can open the till yourself. Progress only runs while you hold them at
+     gunpoint; let them be for five seconds and they call it in. */
+  robTick(dt, wk, aimingGun, look, st) {
+    const I = this.inside, P = this.player.pos, T = I.till, now = performance.now() / 1000;
+    const wp = wk.h.group.position, dist = Math.hypot(wp.x - P.x, wp.z - P.z);
+    const toW = new THREE.Vector3(wp.x - P.x, 0, wp.z - P.z).normalize();
+    const aimed = aimingGun && dist < 7 && look.x * toW.x + look.z * toW.z > 0.72;
+    let R = I.rob;
+    if (!R) {
+      if (!aimed) return false;
+      const empty = T.empty || now - (st.robbedAt || -1e9) < 120;
+      const r = I.R(), gunP = I.kind === "liquor" ? 0.3 : 0.2;
+      const outcome = empty ? "empty" : I.forceRob || (r < gunP ? "shotgun" : r < gunP + 0.28 ? "alarm" : "comply");   // forceRob: QA hook
+      R = I.rob = { phase: { shotgun: "draw", alarm: "alarm", empty: "done", comply: "hands" }[outcome], t: 0, outcome, haul: (I.kind === "liquor" ? 240 : 170) + ((I.R() * 380) | 0), scoops: 0, callT: 5, called: false };
+      wk.surrender = outcome !== "shotgun";
+      const L = {
+        comply: ["Okay! Okay! Don't shoot! It's yours, take it!", "Easy, easy... I'm opening the register.", "Please, I got kids. Take the money."],
+        alarm: ["Alright, alright... just stay calm.", "Okay man, okay... whatever you want."],
+        shotgun: ["Not in my store!", "Oh, you picked the wrong bodega!", "Third time this month. Not today!"],
+        empty: ["I already got cleaned out! There's nothing left!", "Register's empty, I swear! Look!"]
+      }[outcome];
+      if (this.say) this.say(L[(I.R() * L.length) | 0], wk);
+      this.robMeshes();
+    }
+    if (wk.armed) { wk.pose = this.clerkGunPose(wk); return true; }
+    // the clerk's own call to the police: five seconds unthreatened, reset each time you aim again
+    if (!R.called) {
+      if (aimed) R.callT = 5;
+      else if ((R.callT -= dt) <= 0) {
+        R.called = true;
+        if (this.say) this.say(R.outcome === "done" ? "911? I've just been robbed!" : "Police! Someone's robbing the store!", wk);
+        this.reportCrime("assault", 1);
+      }
+    }
+    const adv = aimed || R.phase === "draw" || R.phase === "alarm" || R.phase === "offer";
+    if (adv) R.t += dt;
+    const t = R.t, M = this.rm, pile = new THREE.Vector3(T.x + 0.45, T.y + 0.004, T.z - 0.02);
+    // step up to the counter for the register work, back off a pace afterwards
+    if (["open", "scoop", "offer"].includes(R.phase)) { const g = wk.h.group.position; g.z += (T.z + 0.56 - g.z) * Math.min(1, dt * 4); g.x += (T.x + 0.12 - g.x) * Math.min(1, dt * 4); }
+    const drawer = () => new THREE.Vector3(T.x, T.y + 0.09, T.z + 0.1 + T.open * 0.3);
+    const up = new THREE.Vector3(0, 1, 0);
+    const handsUp = (B, f, r, k = 1) => {
+      const shR = B.pos("upperarm01_R"), shL = B.pos("upperarm01_L");
+      B.arm("R", shR.clone().addScaledVector(r, 0.18).addScaledVector(f, 0.12).addScaledVector(up, 0.42), B.armPole("R", 0.9), k);
+      B.arm("L", shL.clone().addScaledVector(r, -0.18).addScaledVector(f, 0.12).addScaledVector(up, 0.42), B.armPole("L", 0.9), k);
+    };
+    const reachTo = (B, side, tgt, k) => { const sh = B.pos("upperarm01_" + side), d = tgt.clone().sub(sh), L = d.length(); if (L > 0.7) tgt = sh.clone().addScaledVector(d, 0.7 / L); B.arm(side, tgt, B.armPole(side, 0.8), k); };
+    const lerpV = (a, b, k) => a.clone().lerp(b, k);
+    wk.faceYaw = null; T.want = 0;
+    M.wad.visible = false;
+    switch (R.phase) {
+      case "draw": {   // duck under the counter, come up with the pump gun
+        wk.surrender = false;
+        const dn = ss(0, 0.35, t) * (1 - ss(0.75, 1.15, t));
+        wk.pose = (B, f, r) => { wk.h.group.position.y = -0.62 * dn; wk.h.group.updateMatrixWorld(true); B.lean(0.5 * dn, 0.6); if (t <= 0.6) { B.arm("R", B.pos("upperarm01_R").addScaledVector(f, 0.35).add(new THREE.Vector3(0, -0.45, 0)), B.armPole("R", 0.6), dn); } if (t > 0.6) this.clerkGunPose(wk)(B, f, r); };
+        if (t > 0.6 && !this.clerkGun) { this.clerkGun = shotgunModel(); this.clerkGun.scale.setScalar(1.05); this.group.add(this.clerkGun); if (this.sfx.click) this.sfx.click(); }
+        if (t >= 1.15) { wk.h.group.position.y = 0; wk.armed = true; wk.shotgun = true; wk.fireT = 0.45; wk.pose = this.clerkGunPose(wk); R.phase = "fight"; this.reportCrime("assault", 1); }
+        break;
+      }
+      case "alarm": {   // a hand slides under the counter to the hold-up button
+        const k = ss(0.35, 0.8, t) * (1 - ss(1.25, 1.6, t));
+        const btn = new THREE.Vector3(wp.x + 0.25, 0.86, T.z + 0.42);
+        wk.pose = (B, f, r) => { handsUp(B, f, r, 1); if (k > 0) reachTo(B, "R", btn, k); B.lean(0.12 * k, 0.8); };
+        if (t >= 0.8 && !R.rang) {
+          R.rang = true; I.bell = this.sfx.alarmBell ? this.sfx.alarmBell() : null; I.bellT = 30;
+          if (this.hud) this.hud.subtitle("The clerk hit the hold-up alarm. Police are on the way!", { priority: true });
+          this.reportCrime("alarm", 2);
+        }
+        if (t >= 1.6) { R.phase = "hands"; R.t = 0; }
+        break;
+      }
+      case "hands": wk.pose = (B, f, r) => handsUp(B, f, r, 1); if (t >= 0.9) { R.phase = "open"; R.t = 0; } break;
+      case "open": {   // turn to the register, hit the key, drawer rolls out
+        wk.faceYaw = Math.PI; T.want = ss(0.35, 0.5, t);
+        const k = ss(0, 0.45, t);
+        wk.pose = (B, f, r) => { handsUp(B, f, r, 1 - k); reachTo(B, "R", lerpV(B.pos("upperarm01_R").addScaledVector(up, 0.4), drawer().add(new THREE.Vector3(0.08, 0.06, 0)), k), k); reachTo(B, "L", drawer().add(new THREE.Vector3(-0.1, 0.04, 0)), k * 0.8); B.lean(0.2 * k, 0.75); };
+        if (t >= 0.35 && !R.dinged) { R.dinged = true; if (this.sfx.till) this.sfx.till(); }
+        if (t >= 1.0) { R.phase = "scoop"; R.t = 0; }
+        break;
+      }
+      case "scoop": {   // handfuls from the drawer onto the counter in front of you
+        wk.faceYaw = Math.PI; T.want = 1;
+        const cyc = 0.62, n = Math.floor(t / cyc), u = (t % cyc) / cyc, side = n % 2 ? "L" : "R";
+        const from = drawer().add(new THREE.Vector3(side === "R" ? 0.06 : -0.08, 0.02, 0)), to = pile.clone().add(new THREE.Vector3(side === "R" ? 0.05 : -0.05, 0.05, 0));
+        const go = ss(0.25, 0.85, u), hand = lerpV(from, to, go).addScaledVector(up, Math.sin(Math.PI * go) * 0.14);
+        wk.pose = (B, f, r) => { reachTo(B, side, hand, 1); reachTo(B, side === "R" ? "L" : "R", drawer().add(new THREE.Vector3(side === "R" ? -0.12 : 0.12, 0.1, -0.05)), 0.55); B.lean(0.24, 0.75); M.wadAt = u > 0.25 && u < 0.88 ? B.hand(side) : null; };
+        if (n > R.scoops && R.scoops < 5) { R.scoops = n; this.tillBill(R.scoops - 1, false); M.pile.visible = true; M.pile.scale.y = Math.min(1, R.scoops / 4); if (this.sfx.cash) this.sfx.cash(); }
+        if (t >= cyc * 5) { R.phase = "offer"; R.t = 0; this.tillBills(false); }
+        break;
+      }
+      case "offer": {   // gathers the pile and holds it out over the counter
+        T.want = 1;
+        const k = ss(0, 0.5, t), toP = new THREE.Vector3(P.x - pile.x, 0, P.z - pile.z).normalize();
+        const out = pile.clone().addScaledVector(toP, 0.32).addScaledVector(up, 0.16);
+        wk.pose = (B, f, r) => { B.lean(0.28 * k, 0.75); reachTo(B, "R", lerpV(pile.clone().addScaledVector(up, 0.04), out, k), 1); B.arm("L", B.pos("upperarm01_L").addScaledVector(r, -0.18).addScaledVector(up, 0.4).addScaledVector(f, 0.1), B.armPole("L", 0.9), 0.9); M.wadAt = t > 0.12 ? B.hand("R") : null; if (t > 0.12) M.pile.visible = false; };
+        if (t > 0.12) M.pile.visible = false;
+        if (!R.urged && t > 4) { R.urged = true; if (this.say) this.say("Take it! Just take it and go!", wk); }
+        break;
+      }
+      default: wk.pose = (B, f, r) => handsUp(B, f, r, 1); T.want = R.outcome === "empty" ? 1 : T.want;
+    }
+    return true;
+  }
+  clerkGunPose(wk) {
+    return (B, f, r) => {
+      const G = this.clerkGun; if (!G) return;
+      const P = this.player.pos, sh = B.pos("upperarm01_R"), butt = sh.clone().addScaledVector(f, 0.04).add(new THREE.Vector3(0, -0.03, 0));
+      const dir = new THREE.Vector3(P.x, 1.25, P.z).sub(butt).normalize();
+      G.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir); G.position.copy(butt).addScaledVector(dir, 0.41 * G.scale.x); G.updateMatrixWorld(true);
+      B.arm("R", G.localToWorld(G.userData.grip.clone()), B.armPole("R", 0.5), 1);
+      B.arm("L", G.localToWorld(G.userData.pump.clone()), B.armPole("L", 0.7), 1);
+      B.turn("head", new THREE.Vector3(0, 1, 0), 0.12);
+    };
+  }
+  // the cash meshes: a pile on the counter and the wad that travels in a hand
+  robMeshes() {
+    if (this.rm) return this.rm;
+    const mk = (n, w, h, d, col, band) => {
+      const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: col, ...flat() }), mb = new THREE.MeshBasicMaterial({ color: band, ...flat() });
+      for (let k = 0; k < n; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set((k % 2 ? 0.012 : -0.01) * (k % 3), h * (k + 0.5), (k % 2 ? -0.01 : 0.008)); b.rotation.y = (k * 0.37) % 0.4 - 0.2; g.add(b); }
+      const s = new THREE.Mesh(new THREE.BoxGeometry(w * 0.22, h * n + 0.004, d + 0.004), mb); s.position.y = h * n / 2; g.add(s);
+      return g;
+    };
+    const I = this.inside, T = I.till;
+    const pile = mk(4, 0.16, 0.018, 0.07, 0x7aa870, 0xe8e0c8); pile.position.set(T.x + 0.45, T.y + 0.004, T.z - 0.02); pile.visible = false;
+    const wad = mk(3, 0.15, 0.016, 0.065, 0x86b47a, 0xe8e0c8); wad.visible = false;
+    this.group.add(pile, wad);
+    return (this.rm = { pile, wad, wadAt: null });
+  }
+  tillBill(k, vis) { const T = this.inside && this.inside.till; if (T && T.g.children[3 + k]) T.g.children[3 + k].visible = vis; }
+  tillBills(vis) { for (let k = 0; k < 5; k++) this.tillBill(k, vis); }
+  robAfterPose() {   // runs after the clerk is posed: the wad follows the hand
+    const M = this.rm; if (!M) return;
+    if (M.wadAt && !(this.grab && this.grab.got)) { M.wad.visible = true; M.wad.position.copy(M.wadAt).add(new THREE.Vector3(0, -0.03, 0)); }
+  }
+  /* ---------------- the player's own hands: taking the wad / emptying the till ---------------- */
+  grabNear() {
+    const I = this.inside, T = I && I.till; if (!T || this.grab) return null;
+    const P = this.player.pos, R = I.rob, wk = this.people.find((q) => q.worker && !q.dead && !q.incap);
+    if (wk && R && R.phase === "offer" && R.t > 0.5 && this.rm && this.rm.wadAt) {
+      const w = this.rm.wad.position; if (Math.hypot(P.x - w.x, P.z - w.z) < 1.7) return { x: w.x, z: w.z, name: "Take the cash", go: () => this.takeWad(wk) };
+    }
+    if (!wk && !T.empty && Math.hypot(P.x - T.x, P.z - (T.z - 0.45)) < 1.1) return { x: T.x, z: T.z, name: T.open > 0.5 ? "Grab the cash" : "Open the till", go: () => this.lootTill() };
+    return null;
+  }
+  takeWad(wk) {
+    const I = this.inside, R = I.rob, M = this.rm, st = this.saved(I.e);
+    this.grab = { wad: true, t: 0, dur: 1.0, at: 0.45, tgt: () => M.wad.position.clone(), face: M.wad.position.clone(),
+      fire: () => {
+        R.phase = "done"; R.t = 0; R.callT = 5; st.robbedAt = performance.now() / 1000; this.inside.till.empty = true;
+        if (this.hud) { this.hud.addCash(R.haul); this.hud.subtitle(`Took the register: +$${R.haul}`); }
+        if (this.sfx.cash) this.sfx.cash();
+        if (this.say) this.say(["Just go! Please!", "You got it, now get out!", "Go, go... I didn't see nothing."][(I.R() * 3) | 0], wk);
+      } };
+  }
+  lootTill() {
+    const I = this.inside, T = I.till, st = this.saved(I.e), haul = I.rob ? I.rob.haul : (I.kind === "liquor" ? 200 : 140) + ((I.R() * 320) | 0);
+    const pileOn = this.rm && this.rm.pile.visible, opened = T.open > 0.5;
+    const drawer = () => new THREE.Vector3(T.x, T.y + 0.1, T.z + 0.05 + T.open * 0.3);
+    const P = this.player.pos;
+    this.grab = { t: 0, dur: opened ? 2.0 : 2.6, at: opened ? 1.6 : 2.2, face: new THREE.Vector3(T.x, 0, T.z), scoopFrom: opened ? 0.2 : 0.8, n: 0,
+      tgt: (g) => {
+        if (g.t < g.scoopFrom) return drawer().add(new THREE.Vector3(0.12, 0.02, -0.25));   // reach over and hit the key
+        const u = ((g.t - g.scoopFrom) / 0.45) % 1, pocket = new THREE.Vector3(P.x, 1.0, P.z);
+        return drawer().lerp(pocket, Math.sin(Math.PI * u) * 0.55);
+      },
+      step: (g) => {
+        if (!opened && g.t > 0.45 && !g.dinged) { g.dinged = true; if (this.sfx.till) this.sfx.till(); }
+        T.want = g.t > 0.45 || opened ? 1 : 0;
+        const n = Math.floor(Math.max(0, g.t - g.scoopFrom) / 0.45);
+        if (n > g.n) { g.n = n; this.tillBill(n - 1, false); if (this.rm) this.rm.pile.visible = false; if (this.sfx.cash) this.sfx.cash(); }
+      },
+      fire: () => {
+        this.tillBills(false); if (this.rm) this.rm.pile.visible = false;
+        st.robbedAt = performance.now() / 1000; T.empty = true; if (I.rob) I.rob.phase = "looted";
+        if (this.hud) { this.hud.addCash(haul); this.hud.subtitle(`Emptied the till: +$${haul}${pileOn ? "" : ""}`); }
+      } };
+  }
+  get grabbing() { return !!this.grab; }
+  grabStep(dt) {
+    const g = this.grab; if (!g) return;
+    const P = this.player; P.vel.set(0, 0, 0); P.speed = 0;
+    const want = Math.atan2(g.face.x - P.pos.x, g.face.z - P.pos.z);
+    let dy = Math.atan2(Math.sin(want - P.yaw), Math.cos(want - P.yaw)); P.yaw += dy * Math.min(1, dt * 10);
+    g.t += dt; if (g.step) g.step(g);
+    if (!g.got && g.t >= g.at) { g.got = true; g.fire(); }
+    if (g.t >= g.dur) this.grab = null;
+  }
+  poseGrab() {
+    const g = this.grab; if (!g) return;
+    const P = this.player, model = P.model; if (!model) return;
+    const B = Body.of(model); if (!B || !B.ok) return;
+    model.position.copy(P.pos); model.rotation.set(0, P.yaw, 0); model.updateMatrixWorld(true);
+    B.reset();
+    const k = ss(0, 0.22, g.t) * (1 - ss(g.dur - 0.3, g.dur, g.t));
+    let tgt = g.tgt(g); const sh = B.pos("upperarm01_R"), d = tgt.clone().sub(sh), L = d.length(); if (L > 0.68) tgt = sh.clone().addScaledVector(d, 0.68 / L);
+    B.lean(0.22 * k, 0.7);
+    B.arm("R", tgt, B.armPole("R", 0.7), k);
+    B.grip("R", ss(g.at - 0.1, g.at, g.t) * k);
+    const M = this.rm;
+    if (M && g.got && g.t < g.dur - 0.15 && g.wad) { M.wad.visible = true; M.wad.position.copy(B.hand("R")).add(new THREE.Vector3(0, -0.02, 0)); }
+    else if (M && g.got) M.wad.visible = false;
   }
 
   update(dt, input, camera) {
@@ -493,6 +709,14 @@ export class Interiors {
       if (input.hit("KeyE")) { this.cut(() => { if (this.inside) this.leave(); }); return true; }
       return false;
     }
+    // Hold-up: take the wad / open a dead clerk's till
+    const grab = busy || this.grab ? null : this.grabNear();
+    if (grab) {
+      this.showPrompt({ x: grab.x, z: grab.z, seat: true, name: grab.name }, camera);
+      if (input.hit("KeyE")) { grab.go(); return true; }
+      return false;
+    }
+    if (this.grab) { this.showPrompt(null, camera); return true; }
     // Shop / service counter prompt
     const shop = busy ? null : this.counterNear();
     if (shop) {
@@ -606,10 +830,13 @@ export class Interiors {
       pd.dead = false; pd.rag = null; pd.hp = 100; pd.stagger = 0; pd.down = 0;
       pd.incap = false; pd.limp = 0; pd.legDmg = 0; pd.armDmg = 0; pd.armHurt = 0; pd.headless = false;
       pd.free = null; pd.paying = false; pd.paid = false; pd.surrender = false; pd.armed = false;
+      pd.pose = null; pd.faceYaw = null; pd.shotgun = false;
       pd.hospitalStaff = false; pd.staffRole = null; pd.pleaT = 0;
     }
     this.people = []; this.breachCops = [];
     if (this.tone) { this.tone.stop(); this.tone = null; }
+    if (this.inside && this.inside.bell) { this.inside.bell.stop(); this.inside.bell = null; }
+    this.rm = null; this.clerkGun = null; this.grab = null;
   }
 
   tickInside(dt) {
@@ -694,6 +921,8 @@ export class Interiors {
           }
         }
       }
+    } else if (I.till && wk) {
+      if (!this.shopMenu && !this.watch && this.robTick(dt, wk, aimingGun, look, st)) alarm = true;
     } else if (wk && aimingGun && !this.shopMenu && !this.watch && SHOP_MENUS[I.kind]) {
       const wp = wk.h.group.position;
       const dist = Math.hypot(wp.x - P.x, wp.z - P.z);
@@ -727,12 +956,13 @@ export class Interiors {
     }
 
     if (I.till) {
-      const T = I.till;
-      T.target = (wk && wk.surrender) || now0 - (st.robbedAt || -1e9) < 120 ? 1 : 0;
+      const T = I.till, recent = now0 - (st.robbedAt || -1e9) < 120;
+      T.target = Math.max(T.want || 0, recent ? 1 : 0);
       T.open += (T.target - T.open) * Math.min(1, dt * (T.target ? 7 : 4));
       T.g.position.z = T.z + T.open * 0.3;
-      if (!T.empty && now0 - (st.robbedAt || -1e9) < 120) { T.empty = true; for (let k = 3; k < 8; k++) if (T.g.children[k]) T.g.children[k].visible = false; }
+      if (!T.empty && recent) { T.empty = true; this.tillBills(false); }
     }
+    if (I.bell && (I.bellT -= dt) <= 0) { I.bell.stop(); I.bell = null; }
 
     // Armed clerk or MKPD Breach Squad indoor firefight
     for (const shooter of this.people) {
@@ -749,11 +979,25 @@ export class Interiors {
       }
       shooter.fireT = (shooter.fireT || 1.0) - dt;
       if (shooter.fireT <= 0 && d < 18) {
+        if (shooter.shotgun && this.clerkGun) {   // pump gun from behind the counter: slow, brutal up close
+          shooter.fireT = 1.35 + Math.random() * 0.6;
+          const G = this.clerkGun, muzzle = G.localToWorld(G.userData.muzzle.clone()), to = new THREE.Vector3(P.x, 1.2, P.z);
+          if (this.sfx.boom) this.sfx.boom(d, 0); else if (this.sfx.shot) this.sfx.shot(d, 0);
+          const dir = to.clone().sub(muzzle).normalize();
+          if (this.fx && this.fx.puff) { this.fx.puff(muzzle, dir.clone().multiplyScalar(1.2), 0.7, 0.8, 0xb8b2a8, 0.35); this.fx.puff(muzzle, dir.clone().multiplyScalar(0.3), 0.35, 0.12, 0xffc060, 0.9); }
+          G.userData.kick = 1;
+          if (this.world.grid.hit(muzzle, to).t >= 0.96 && this.playerLife) {
+            const dmg = d < 3 ? 46 : d < 6 ? 30 : d < 10 ? 16 : 7;
+            if (Math.random() < (d < 6 ? 0.9 : 0.6)) this.playerLife.damage(dmg, { point: to, dir: new THREE.Vector3(dx / d, 0, dz / d), force: d < 4 ? 5 : 3, cause: "bullet" });
+          }
+          if (this.say && Math.random() < 0.3) this.say(["Get out of my store!", "Come on then!", "I got more shells, man!"][(Math.random() * 3) | 0], shooter);
+          continue;
+        }
         shooter.fireT = shooter.breachCop ? (0.85 + Math.random() * 0.6) : (1.1 + Math.random() * 0.7);
         const from = new THREE.Vector3(sp.x, 1.45, sp.z), to = new THREE.Vector3(P.x, 1.2, P.z);
         const wallHit = this.world.grid.hit(from, to);
         if (wallHit.t >= 0.96) {
-          if (this.sfx.shot) this.sfx.shot("pistol", d);
+          if (this.sfx.shot) this.sfx.shot(d, 0);
           if (Math.random() < 0.62 && this.playerLife) {
             this.playerLife.damage(shooter.breachCop ? 14 : 18, { point: to, dir: new THREE.Vector3(dx / d, 0, dz / d), force: 2.2, cause: "bullet" });
           }
@@ -767,7 +1011,9 @@ export class Interiors {
       if (I.breachT <= 0) this.spawnBreachSquad();
     }
 
+    if (I.rob || (wk && wk.armed)) alarm = true;
     if (I.rout) { I.rout.playerPos = P; I.rout.tick(dt, P, alarm); }
+    this.robAfterPose();
     if (wk && !I.greeted && I.t > 0.9) {
       I.greeted = true;
       const L = GREET[I.kind];

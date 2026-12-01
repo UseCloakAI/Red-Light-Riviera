@@ -85,6 +85,10 @@ Bodegas, the Gas Open 24 marts and Keys Liquor share one realistic build in PS1 
 
 Surfaces are CC0 scans from ambientCG, box-downscaled to 64x64 with 15-bit colour and a 4x4 ordered dither (`assets/tex/cs_*.png`, credits in `assets/tex/LICENSE.md`); packaging art is drawn on 32 to 64 px canvases.
 
+## Hold-ups (`game/interiors.js`, `robTick()`)
+
+Aim a gun at a convenience-store clerk. Most comply: hands up, step to the register, pop the drawer (bell and roll-out), scoop the bills onto the counter in handfuls, then hold the wad out over the counter; **E** takes it and your hand reaches for it. About a quarter hit the hold-up alarm under the counter first: the bell rings, you're at two stars and the MKPD breach team comes through the door if you stay. One in five (three in ten at a liquor store) ducks behind the counter and comes up with a pump shotgun. Everything only moves while you hold them at gunpoint; leave a clerk alone for five seconds and they call it in. Kill the clerk and **E** at the register opens the till yourself (or grabs what's already on the counter).
+
 ## Debug menu
 
 Hold 1, 2, 3, 8, 9 and 0 together for three seconds. Up/Down select, Left/Right change, Enter picks, Esc closes: wanted level, rapid-fire pistol, invincible, infinite ammo, heal.
