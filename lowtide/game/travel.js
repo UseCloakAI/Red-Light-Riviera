@@ -3,8 +3,11 @@
    the sea (a pick on a roof or a wall snaps to the nearest street). Then the
    switch: the camera leaves you in three hard cuts, up and up until the island
    is a map under you, drained of colour, glides across the sky to the spot, and
-   drops back down in three cuts to land behind you. Every cut is a flash, a
-   punch of lens and a thump. One trip, then it recharges. */
+   drops back down in three cuts to land behind you. Every cut is the switch:
+   a sucked-in riser, then a lens that snaps (pincushion, overshooting into a
+   barrel bulge on a spring), a zoom-and-streak smear along the cut, radial
+   chroma split, an exposure bloom, a frame tear, a camera roll kick and a boom.
+   Up top the island goes tilt-shift and steel-graded. One trip, then it recharges. */
 import * as THREE from "three";
 import { inPoly } from "./city/roads.js?v=dev";
 import { lanePoint, beachY, promenade, SEA, PIER, DISTRICT_NAMES, inMarina, bridgeDeckY } from "./world.js?v=dev";
@@ -18,7 +21,7 @@ export class Travel {
   constructor(o) {
     Object.assign(this, o);   // world, player, rig, camera, blit, sfx, hud, vehicles, life, setFog, onArrive
     this.active = false; this.ready = 0; this.segs = []; this.t = 0;
-    this.fx = { flash: 0, ab: 0, desat: 0, vig: 0, fov: 0 };
+    this.fx = { flash: 0, ab: 0, desat: 0, vig: 0, fov: 0, lens: 0, lensV: 0, zoom: 0, streak: 0, tilt: 0, grade: 0, expo: 0, tear: 0, roll: 0, rollV: 0, shake: 0 };
   }
   get cooldown() { return Math.max(0, this.ready - performance.now() / 1000); }
   // why you can't go right now (null: you can)
@@ -77,15 +80,18 @@ export class Travel {
     const g1 = above(d, TOP, 9, back);
     const seg = (from, to, dur, ease, cue) => this.segs.push({ from, to, dur, ease, cue });
     this.segs = []; this.t = 0; this.i = -1; this.done = done; this.spot = spot; this.heading = heading;
-    seg(k0, u1, 0.5, outExpo, "up0"); seg(u1, u1, 0.22, null);
-    seg(u1, u2, 0.5, outExpo, "up1"); seg(u2, u2, 0.22, null);
+    seg(k0, k0, 0.2, null, "hold");   // the breath in before the first cut
+    seg(k0, u1, 0.5, outExpo, "up0"); seg(u1, u1, 0.22, null, "hold");
+    seg(u1, u2, 0.5, outExpo, "up1"); seg(u2, u2, 0.22, null, "hold");
     seg(u2, u3, 0.6, outExpo, "up2"); seg(u3, u3, 0.25, null, "sky");
     seg(u3, g1, Math.min(3.2, Math.max(1.6, far / 200)), inOut, "glide");
     seg(g1, g1, 0.3, null, "arrive");   // the player moves here, out of sight below
-    seg(g1, "d2", 0.5, outExpo, "down0"); seg("d2", "d2", 0.22, null);
-    seg("d2", "d1", 0.5, outExpo, "down1"); seg("d1", "d1", 0.22, null);
+    seg(g1, "d2", 0.5, outExpo, "down0"); seg("d2", "d2", 0.22, null, "hold");
+    seg("d2", "d1", 0.5, outExpo, "down1"); seg("d1", "d1", 0.22, null, "hold");
     seg("d1", "end", 0.6, outExpo, "land");
     this.active = true; this.from = k0;
+    if (this.blit) this.blit.mat.uniforms.uTravel.value = 1;
+    if (this.sfx && this.sfx.duckAll) this.sfx.duckAll(8);
     if (this.hud && this.hud.root) this.hud.root.classList.add("travel");
     return true;
   }
@@ -106,13 +112,25 @@ export class Travel {
     this.keys = { d2: at(85, 16), d1: at(y0 + 16, 10, y0 + 1), end };
     if (this.life) this.life.iframes = Math.max(this.life.iframes, 3);
   }
-  cue(name) {
-    const S = this.sfx || {}, F = this.fx;
-    const hop = (k, up) => { F.flash = 0.5; F.ab = 1; F.fov = 1; if (S.switchHop) S.switchHop(up, k); };
-    if (name === "up0") { hop(0, true); if (S.duckAll) S.duckAll(8); }
+  cue(name, sg) {
+    const S = this.sfx || {}, F = this.fx, sd = up => (up ? 1 : -1);
+    const hop = (k, up) => {
+      F.flash = 0.35; F.ab = 1; F.fov = 1; F.expo = 1; F.tear = 1; F.zoom = 1; F.streak = sd(up);
+      F.lens = up ? 0.75 : -0.6; F.lensV = 0; F.rollV += (k % 2 ? -1 : 1) * 0.9; F.shake = 1; F.pre = 0;
+      if (S.switchHop) S.switchHop(up, k);
+    };
+    const nx = this.segs[this.i + 1];
+    if (name === "hold" || name === "arrive") {
+      // anticipation: the lens draws in, the sound sucks back, then the cut lands
+      F.pre = sg.dur;
+      if (nx && nx.cue && S.switchRise) S.switchRise(sg.dur, /^up/.test(nx.cue));
+      if (name === "hold") return;
+    }
+    if (name === "up0") hop(0, true);
     else if (name === "up1") hop(1, true);
     else if (name === "up2") hop(2, true);
-    else if (name === "sky") { this.bed = S.skyBed ? S.skyBed() : null; }
+    else if (name === "sky") { F.pre = 0; this.bed = S.skyBed ? S.skyBed() : null; }
+    else if (name === "glide") { F.zoom = 0.5; if (S.glideWhoosh) S.glideWhoosh(sg.dur); }
     else if (name === "arrive") this.arrive();
     else if (name === "down0") { hop(2, false); if (this.bed) { this.bed.stop(); this.bed = null; } }
     else if (name === "down1") hop(1, false);
@@ -127,17 +145,26 @@ export class Travel {
       if (this.i >= 0) this.t -= this.segs[this.i].dur;
       this.i++;
       if (this.i >= this.segs.length) return this.finish();
-      const sg = this.segs[this.i]; if (sg.cue) this.cue(sg.cue);
+      const sg = this.segs[this.i]; if (sg.cue) this.cue(sg.cue, sg);
     }
     const sg = this.segs[this.i], a = this.pose(sg.from), b = this.pose(sg.to), k = sg.ease ? sg.ease(Math.min(1, this.t / sg.dur)) : 1;
     const pos = a.pos.clone().lerp(b.pos, k), look = a.look.clone().lerp(b.look, k);
     if (sg.cue === "glide") pos.y += Math.sin(Math.PI * k) * 40;   // a long arc over the island
     if (!sg.ease) pos.y += Math.sin(this.t * 3) * 0.3 * (pos.y / 80);   // a held breath of drift
-    cam.position.copy(pos); cam.lookAt(look);
+    // the lens: a damped spring, kicked by each cut, overshoots pincushion -> barrel
+    const rest = !sg.ease && F.pre ? -0.28 * Math.pow(Math.min(1, this.t / sg.dur), 2) : 0;   // drawing in before the cut
+    F.lensV += (-260 * (F.lens - rest) - 15 * F.lensV) * dt; F.lens += F.lensV * dt;
+    F.rollV += (-120 * F.roll - 11 * F.rollV) * dt; F.roll += F.rollV * dt;
+    if (F.shake > 0.01) pos.add(new V(Math.sin(this.t * 91), Math.sin(this.t * 73 + 1), Math.sin(this.t * 67 + 2)).multiplyScalar(F.shake * F.shake * 0.25 * (1 + pos.y / 60)));
+    cam.position.copy(pos); cam.lookAt(look); if (Math.abs(F.roll) > 1e-4) cam.rotateZ(F.roll * 0.5);
     // altitude: colour drains, the frame closes in, the haze thins so the island reads
     const alt = Math.max(0, Math.min(1, (pos.y - 10) / 120));
-    F.desat += (alt * 0.55 - F.desat) * Math.min(1, dt * 6); F.vig += (alt * 0.7 - F.vig) * Math.min(1, dt * 6);
+    F.desat += (alt * 0.55 - F.desat) * Math.min(1, dt * 6); F.vig += (alt * 0.42 - F.vig) * Math.min(1, dt * 6);
     F.flash = Math.max(0, F.flash - dt * 4.5); F.ab = Math.max(0, F.ab - dt * 3.2); F.fov = Math.max(0, F.fov - dt * 2.6);
+    F.expo = Math.max(0, F.expo - dt * 5.5); F.tear = Math.max(0, F.tear - dt * 9); F.zoom = Math.max(0, F.zoom - dt * 3.4);
+    F.streak -= F.streak * Math.min(1, dt * 5); F.shake = Math.max(0, F.shake - dt * 3);
+    if (sg.cue === "glide") F.zoom = Math.max(F.zoom, 0.22 * Math.sin(Math.PI * k));   // speed across the sky
+    F.tilt += (alt * alt - F.tilt) * Math.min(1, dt * 4); F.grade += (Math.min(1, 0.35 + alt) - F.grade) * Math.min(1, dt * 8);
     const fov = (this.rig.baseFov || 70) - 14 * F.fov * F.fov;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (this.setFog) this.setFog(alt);
@@ -147,10 +174,14 @@ export class Travel {
   apply() {
     const u = this.blit && this.blit.mat.uniforms, F = this.fx; if (!u) return;
     u.uFlash.value = F.flash * F.flash; u.uAb.value = F.ab; u.uDesat.value = F.desat; u.uVig.value = F.vig;
+    if (!u.uTravel) return;
+    u.uLens.value = F.lens; u.uZoom.value = F.zoom * F.zoom; u.uStreak.value = F.streak * Math.abs(F.streak);
+    u.uTilt.value = F.tilt; u.uGrade.value = F.grade; u.uExpo.value = F.expo * F.expo; u.uTear.value = F.tear;
   }
   finish() {
     this.active = false; this.ready = performance.now() / 1000 + COOLDOWN;
-    Object.assign(this.fx, { flash: 0, ab: 0, desat: 0, vig: 0, fov: 0 }); this.apply();
+    Object.assign(this.fx, { flash: 0, ab: 0, desat: 0, vig: 0, fov: 0, lens: 0, lensV: 0, zoom: 0, streak: 0, tilt: 0, grade: 0, expo: 0, tear: 0, roll: 0, rollV: 0, shake: 0, pre: 0 }); this.apply();
+    if (this.blit) this.blit.mat.uniforms.uTravel.value = 0;
     if (this.setFog) this.setFog(0);
     if (this.bed) { this.bed.stop(); this.bed = null; }
     this.rig.cur = null; this.rig.fov = this.rig.baseFov || 70;

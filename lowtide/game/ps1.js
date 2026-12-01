@@ -98,12 +98,17 @@ export function makeBlit() {
       uDesat: { value: 0 },
       uVig: { value: 0 },
       uMoodVig: { value: 0.22 },
+      // fast-travel "switch" lens: barrel/pincushion, zoom + vertical streak blur,
+      // tilt-shift at altitude, cold switch grade, exposure kick, frame tear
+      uTravel: { value: 0 }, uLens: { value: 0 }, uZoom: { value: 0 }, uStreak: { value: 0 },
+      uTilt: { value: 0 }, uGrade: { value: 0 }, uExpo: { value: 0 }, uTear: { value: 0 },
       uMoodTint: { value: new THREE.Color(0.96, 0.98, 1.02) }
     },
     vertexShader: "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader: `
       uniform sampler2D tSrc; uniform vec2 res;
       uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig;
+      uniform float uTravel, uLens, uZoom, uStreak, uTilt, uGrade, uExpo, uTear;
       uniform vec3 uMoodTint;
       varying vec2 vUv;
       float grain(vec2 p, float t){
@@ -111,10 +116,38 @@ export function makeBlit() {
         q += dot(q, q.yzx + 33.33);
         return fract((q.x + q.y) * q.z) - 0.5;
       }
+      float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
+      // the switch: one lens, one pass. Distort, split the channels radially, then
+      // smear the taps toward the centre (zoom), along y (the cut's direction) and
+      // over a disc at the top/bottom of frame (tilt-shift, the island as a model)
+      vec3 switchLens(vec2 dc){
+        vec2 a = vec2(res.x / res.y, 1.0);
+        if (uTear > 0.001) {
+          float row = floor(vUv.y * 36.0), fr = floor(uTime * 24.0);
+          float on = step(0.72, h1(row * 1.7 + fr * 3.1));
+          dc.x += (h1(row + fr * 7.3) - 0.5) * uTear * 0.06 * on;
+        }
+        float r2 = dot(dc * a, dc * a);
+        vec2 q0 = dc * (1.0 + uLens * r2) / (1.0 + max(uLens, 0.0) * 1.05);
+        float ca = uAb * 0.014 + abs(uLens) * 0.018 + uZoom * 0.01 + 0.004 * uGrade;
+        float tb = uTilt * 0.0075 * smoothstep(0.06, 0.46, abs(dc.y) + 0.25 * abs(dc.x));
+        vec3 acc = vec3(0.0); float wsum = 0.0;
+        for (int i = 0; i < 12; i++) {
+          float f = float(i) / 11.0, w = 1.0 - 0.55 * f, ang = float(i) * 2.39996;
+          vec2 q = q0 * (1.0 - uZoom * 0.16 * f) + vec2(0.0, uStreak * 0.075 * f);
+          q += vec2(cos(ang) / a.x, sin(ang)) * sqrt(f + 0.05) * tb;
+          acc.r += texture2D(tSrc, 0.5 + q * (1.0 + ca)).r * w;
+          acc.g += texture2D(tSrc, 0.5 + q).g * w;
+          acc.b += texture2D(tSrc, 0.5 + q * (1.0 - ca)).b * w;
+          wsum += w;
+        }
+        return acc / wsum;
+      }
       void main(){
         vec4 c = texture2D(tSrc, vUv);
         vec2 dc = vUv - 0.5;
-        if (uAb > 0.001) {
+        if (uTravel > 0.5) c.rgb = switchLens(dc);
+        else if (uAb > 0.001) {
           vec2 o = dc * uAb * 0.018;
           c.r = texture2D(tSrc, vUv + o).r;
           c.b = texture2D(tSrc, vUv - o).b;
@@ -126,6 +159,16 @@ export function makeBlit() {
         c.rgb = mix(c.rgb, vec3(l) * vec3(0.94, 0.97, 1.04), uDesat);
         float vig = max(uVig, uMoodVig);
         c.rgb *= 1.0 - vig * smoothstep(0.18, 0.85, dot(dc, dc) * 2.1);
+        if (uTravel > 0.5) {
+          // the switch grade: steel-blue shadows, warm-white highlights, crushed contrast
+          float gl = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+          vec3 gr = mix(vec3(0.93, 0.98, 1.05), vec3(1.02, 1.0, 0.97), smoothstep(0.15, 0.75, gl));
+          vec3 cg = clamp(mix(vec3(gl), c.rgb, 0.8) * 1.12 - 0.02, 0.0, 8.0) * gr;
+          c.rgb = mix(c.rgb, cg, uGrade);
+          // exposure kick: highlights bloom out on each cut, not a flat white card
+          c.rgb *= 1.0 + uExpo * 1.8;
+          c.rgb += vec3(0.9, 0.95, 1.0) * uExpo * 0.12 * (1.0 - smoothstep(0.0, 0.9, dot(dc, dc) * 2.0));
+        }
         c.rgb = mix(c.rgb, vec3(1.0, 0.97, 0.93) * 1.15, uFlash * 0.8);
         gl_FragColor = vec4(c.rgb, 1.0);
         #include <tonemapping_fragment>
