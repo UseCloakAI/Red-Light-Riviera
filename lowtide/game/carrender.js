@@ -16,7 +16,7 @@ import { flat } from "./ps1.js?v=dev";
 
 const FINE = 0.3;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, "YXZ"), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _v = new THREE.Vector3(), _c = new THREE.Color();
-const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere(), _w = new THREE.Matrix4(), _l = new THREE.Matrix4();
+const _s2 = new THREE.Vector3(), _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere(), _w = new THREE.Matrix4(), _l = new THREE.Matrix4();
 
 // join baked geometries (same attributes) into one
 function join(list) {
@@ -192,14 +192,72 @@ export class Fleet {
     if (!this.wheelSets.alloy) this.wheelSets.alloy = { im: inst(wheelGeometry("alloy"), wm, 4 * 128), n: 0 };
     this.wheels = this.wheelSets.alloy.im;
     this.wheelOf = Object.fromEntries(MODELS.map((m) => [m.id, this.wheelSets[(STYLE[m.id] || {}).wheel || "alloy"]]));
-    // headlights at night: a pool of light on the road ahead of each working lamp; on your own car, real lamps
-    let poolTex = null;
+    /* headlights at night: light you can see. A soft beam out of each working lamp (it shows in the air, more when
+       it's coming at you), a glow round the lens, and the throw on the road: a fan from the bumper out, on the
+       ground under the car. On your own car, real lamps that light the world. */
+    let fanTex = null;
     if (typeof document !== "undefined") {
-      const pc = document.createElement("canvas"); pc.width = 32; pc.height = 64; const pg = pc.getContext && pc.getContext("2d");
-      if (pg) { pg.translate(16, 6); pg.scale(1, 3.2); const gr = pg.createRadialGradient(0, 4, 1, 0, 6, 16); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.45, "rgba(255,255,255,0.55)"); gr.addColorStop(1, "rgba(255,255,255,0)"); pg.fillStyle = gr; pg.fillRect(-16, -2, 32, 22); poolTex = new THREE.CanvasTexture(pc); }
+      const pc = document.createElement("canvas"); pc.width = 64; pc.height = 128; const pg = pc.getContext && pc.getContext("2d");
+      if (pg && pg.createImageData) {
+        const im = pg.createImageData(64, 128), sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+        for (let y = 0; y < 128; y++) { const t = y / 127, hw = 0.2 + 0.8 * t, I0 = sm(0, 0.1, t) * Math.pow(1 - t, 1.25);
+          for (let x = 0; x < 64; x++) { const u = Math.abs(x - 31.5) / 32, I = I0 * (1 - sm(hw * 0.55, hw, u)) * (0.8 + 0.2 * (1 - u)), o = (y * 64 + x) * 4; im.data[o] = im.data[o + 1] = im.data[o + 2] = 255; im.data[o + 3] = Math.round(255 * I); } }
+        pg.putImageData(im, 0, 0); fanTex = new THREE.CanvasTexture(pc);
+      }
     }
-    this.pools = inst(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, map: poolTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...flat(-3) }), 2 * 96, 2);
+    this.pools = inst(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, map: fanTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...flat(-3) }), 2 * 96, 2);
     this.pools.setColorAt(0, _c.set(0xffffff)); this.pools.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    // the beam: an open cone, apex at the lamp, along +z (length 1, radius 1 at the far end)
+    const cone = new THREE.CylinderGeometry(0.07, 1, 1, 14, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2);
+    const beamMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `#include <common>
+#include <logdepthbuf_pars_vertex>
+varying vec3 vW; varying vec3 vN; varying float vT; varying vec3 vC;
+void main() { vT = clamp(position.z, 0.0, 1.0); vC = vec3(1.0);
+  #ifdef USE_INSTANCING_COLOR
+  vC = instanceColor;
+  #endif
+  mat4 im = mat4(1.0);
+  #ifdef USE_INSTANCING
+  im = instanceMatrix;
+  #endif
+  vec4 wp = modelMatrix * im * vec4(position, 1.0); vW = wp.xyz; vN = normalize(mat3(modelMatrix * im) * normal);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+  #include <logdepthbuf_vertex>
+}`,
+      fragmentShader: `#include <common>
+#include <logdepthbuf_pars_fragment>
+varying vec3 vW; varying vec3 vN; varying float vT; varying vec3 vC;
+void main() {
+  #include <logdepthbuf_fragment>
+  vec3 V = normalize(cameraPosition - vW); float edge = pow(abs(dot(normalize(vN), V)), 1.6);
+  float len = smoothstep(0.0, 0.05, vT) * pow(1.0 - vT, 1.5), cam = smoothstep(0.5, 3.0, distance(cameraPosition, vW));
+  vec3 col = vC * edge * len * cam; if (col.r + col.g + col.b < 0.004) discard; gl_FragColor = vec4(col, 1.0); }` });
+    this.beams = inst(cone, beamMat, 2 * 96, 5); this.beams.setColorAt(0, _c.set(0xffffff)); this.beams.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    // the glow round a lit lens: a camera-facing soft disc
+    const haloMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `#include <common>
+#include <logdepthbuf_pars_vertex>
+varying vec2 vUv; varying vec3 vC;
+void main() { vUv = uv; vC = vec3(1.0);
+  #ifdef USE_INSTANCING_COLOR
+  vC = instanceColor;
+  #endif
+  mat4 im = mat4(1.0);
+  #ifdef USE_INSTANCING
+  im = instanceMatrix;
+  #endif
+  vec4 mv = viewMatrix * modelMatrix * im * vec4(0.0, 0.0, 0.0, 1.0); mv.xy += position.xy * length(im[0].xyz);
+  gl_Position = projectionMatrix * mv;
+  #include <logdepthbuf_vertex>
+}`,
+      fragmentShader: `#include <common>
+#include <logdepthbuf_pars_fragment>
+varying vec2 vUv; varying vec3 vC;
+void main() {
+  #include <logdepthbuf_fragment>
+  float r = length(vUv - 0.5) * 2.0; float a = pow(max(0.0, 1.0 - r), 2.2); vec3 col = vC * a; if (col.r + col.g + col.b < 0.004) discard; gl_FragColor = vec4(col, 1.0); }` });
+    this.halos = inst(new THREE.PlaneGeometry(1, 1), haloMat, 2 * 96, 8); this.halos.setColorAt(0, _c.set(0xffffff)); this.halos.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.spots = scene && scene.add ? [0, 1].map(() => { const L = new THREE.SpotLight(0xfff0d4, 0, 40, 0.44, 0.6, 1.3); scene.add(L); scene.add(L.target); return L; }) : [];
     this.nf = 0; this.player = null;
     // lamps that change: the brake lamps (dim, bright when braking), the indicators, the police lights
@@ -227,7 +285,7 @@ export class Fleet {
     this.shadows = inst(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shMat, 256, 1);
     this.meshes = this.meshList();
   }
-  meshList() { return [...this.batches.flatMap((b) => [b.body, b.glass]), ...Object.values(this.wheelSets).map((w) => w.im), this.pools, this.shadows, this.brakes, this.inds, this.barR, this.barB, ...this.dummies.map((d) => d.im)]; }
+  meshList() { return [...this.batches.flatMap((b) => [b.body, b.glass]), ...Object.values(this.wheelSets).map((w) => w.im), this.pools, this.beams, this.halos, this.shadows, this.brakes, this.inds, this.barR, this.barB, ...this.dummies.map((d) => d.im)]; }
   setNight(nf) {
     this.nf = nf || 0;
     const g = 0.55 + 1.15 * Math.max(0, Math.min(1, nf || 0));
@@ -266,7 +324,7 @@ export class Fleet {
     cam.updateMatrixWorld(); _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm);
     const cx = cam.position.x, cz = cam.position.z, R2 = this.range * this.range;
     for (const b of this.batches) b.n = 0; for (const d of this.dummies) d.n = 0;
-    let ns = 0, nb = 0, ni = 0, nbar = 0, np = 0;
+    let ns = 0, nb = 0, ni = 0, nbar = 0, np = 0, nh = 0;
     for (const k in this.wheelSets) this.wheelSets[k].n = 0;
     const lit = Math.max(0, Math.min(1, (this.nf - 0.3) / 0.45));
     for (const L of this.spots) L.intensity = 0;
@@ -310,22 +368,34 @@ export class Fleet {
       // brake lamps (dim tail lamps when not braking; dark if broken)
       const lamps = c.detail ? c.detail.lamps : null;
       // headlights: at night on a car with someone driving it; a dead engine leaves them weak and flickering
-      if (lit > 0 && c.lightsOn && !c.charred) {
+      if (lit > 0 && c.lightsOn && !c.charred && dx * dx + dz * dz < 120 * 120) {
         const fl = c.stalled ? 0.3 * (0.6 + 0.4 * Math.sin(this.t * 31 + (c.i || 0))) : 1, k = lit * fl, sn = Math.sin(c.a), cs = Math.cos(c.a);
-        const [, hy, hx] = m.lamps.head, hz = m.L / 2;
+        const [, hy, hx] = m.lamps.head, hzF = G.ind[0][2], gy = c.gy !== undefined ? c.gy : (c.y || 0), gp = c.gp || 0;
         for (let s = 0; s < 2; s++) {
           if (lamps && !lamps["head" + s]) continue;
-          const lx = (s ? -1 : 1) * hx * 0.8, lz = hz + 6.2, gy = c.gy !== undefined ? c.gy : (c.y || 0);
-          if (np < this.pools.instanceMatrix.count && dx * dx + dz * dz < 110 * 110) {
-            _e.set(0, c.a, 0); _q.setFromEuler(_e);
-            _l.compose(_p.set(c.x + lx * cs + lz * sn, gy + 0.06, c.z - lx * sn + lz * cs), _q, _v.set(3.4, 1, 10.5));
-            this.pools.setMatrixAt(np, _l); this.pools.setColorAt(np, _c.setRGB(0.34 * k, 0.31 * k, 0.24 * k)); np++;
+          const sx = (s ? -1 : 1) * hx;
+          // the lamp, where the body has it (on its springs, pitched and rolled)
+          _v.set(sx, hy, hzF + 0.03).applyMatrix4(M);
+          const tx = cam.position.x - _v.x, ty = cam.position.y - _v.y, tz = cam.position.z - _v.z, tl = Math.hypot(tx, ty, tz) || 1, face = Math.max(0, (sn * tx + cs * tz) / tl);
+          if (nh < this.halos.instanceMatrix.count) {
+            _l.compose(_v, _q.identity(), _p.set(0.75 + 0.5 * face, 1, 1)); this.halos.setMatrixAt(nh, _l);
+            const hk = k * (0.18 + 0.82 * face * face * face); this.halos.setColorAt(nh, _c.setRGB(0.95 * hk, 0.88 * hk, 0.7 * hk)); nh++;
+          }
+          if (np < this.beams.instanceMatrix.count) {
+            // the beam: out of the lens, dipped a little, a car-length wide by the far end
+            _e.set(0.07, 0, 0, "XYZ"); _q.setFromEuler(_e); _e.order = "YXZ";
+            _l.compose(_p.set(sx, hy, hzF + 0.03), _q, _s2.set(1.7, 0.8, 14)); _m.multiplyMatrices(M, _l); this.beams.setMatrixAt(np, _m);
+            const bk = k * (0.09 + 0.1 * face); this.beams.setColorAt(np, _c.setRGB(bk, bk * 0.94, bk * 0.8));
+            // the throw on the road: from the bumper out, on the ground under the car, tilted with it
+            const lx = sx * 0.85, lz = hzF + 5.8;
+            _e.set(-gp, c.a, c.gr || 0); _q.setFromEuler(_e);
+            _l.compose(_p.set(c.x + lx * cs + lz * sn, gy + Math.tan(gp) * lz + 0.06, c.z - lx * sn + lz * cs), _q, _s2.set(4.2, 1, 12));
+            this.pools.setMatrixAt(np, _l); this.pools.setColorAt(np, _c.setRGB(0.3 * k, 0.28 * k, 0.22 * k)); np++;
           }
           // your own car lights the world for real
           if (c === this.player && this.spots[s]) {
-            const L = this.spots[s], lx2 = (s ? -1 : 1) * hx, z0 = hz - 0.05, y0 = (c.y || 0) + hy;
-            L.position.set(c.x + lx2 * cs + z0 * sn, y0, c.z - lx2 * sn + z0 * cs);
-            L.target.position.set(c.x + lx2 * cs + (z0 + 20) * sn, (c.y || 0) - 0.6, c.z - lx2 * sn + (z0 + 20) * cs); L.target.updateMatrixWorld();
+            const L = this.spots[s]; L.position.copy(_v);
+            L.target.position.set(c.x + sx * cs + (hzF + 22) * sn, gy - 0.4 + Math.tan(gp) * (hzF + 22), c.z - sx * sn + (hzF + 22) * cs); L.target.updateMatrixWorld();
             L.intensity = 5.5 * k;
           }
         }
@@ -354,6 +424,6 @@ export class Fleet {
     for (const b of this.batches) { b.body.count = b.glass.count = b.n; b.body.visible = b.glass.visible = b.n > 0; if (b.n) { b.body.instanceMatrix.needsUpdate = b.glass.instanceMatrix.needsUpdate = true; b.body.instanceColor.needsUpdate = true; } }
     for (const d of this.dummies) { d.im.count = d.n; d.im.visible = d.n > 0; if (d.n) { d.im.instanceMatrix.needsUpdate = true; d.im.instanceColor.needsUpdate = true; } }
     const fin = (im, n) => { im.count = n; im.visible = n > 0; if (n) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; } };
-    for (const k in this.wheelSets) fin(this.wheelSets[k].im, this.wheelSets[k].n); fin(this.pools, np); fin(this.shadows, ns); fin(this.brakes, nb); fin(this.inds, ni); fin(this.barR, nbar); fin(this.barB, nbar);
+    for (const k in this.wheelSets) fin(this.wheelSets[k].im, this.wheelSets[k].n); fin(this.pools, np); fin(this.beams, np); fin(this.halos, nh); fin(this.shadows, ns); fin(this.brakes, nb); fin(this.inds, ni); fin(this.barR, nbar); fin(this.barB, nbar);
   }
 }

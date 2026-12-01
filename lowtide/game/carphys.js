@@ -284,6 +284,7 @@ export function ride(c, h, heightAt) {
   const front = (_gy[0] + _gy[1]) / 2, rear = (_gy[2] + _gy[3]) / 2, left = (_gy[0] + _gy[2]) / 2, right = (_gy[1] + _gy[3]) / 2;
   const gy = (front + rear) / 2, L = m.axle[0] - m.axle[1];
   const gp = Math.atan2(front - rear, L), gr = Math.atan2(left - right, S.track);
+  c.gy = gy;   // the ground under it (the contact shadow and the headlight throw sit on this)
   const fz = S.fz || 1.35, zeta = S.zeta || 0.45, w0 = 2 * Math.PI * fz, wr = w0 * 1.25;   // roll stiffer than pitch: the anti-roll bars
   // bumps under each wheel: how much each corner's ground moved this frame against the others
   let landed = 0;
