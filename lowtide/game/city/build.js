@@ -101,20 +101,66 @@ const SHOP_GLSL = `
   float furn(float k,float w,float d,vec3 ro,vec3 rd,out vec3 col){
     float best=1e9,t; col=vec3(0.);
     #define BX(a,b,c) t=boxT(ro,rd,a,b); if(t<best){best=t;col=c;}
-    if(k==1.||k==14.){ BX(vec3(.5,0.,1.5),vec3(3.2,1.05,2.2),vec3(.3,.2,.14))
-      for(int i=0;i<4;i++){float z=3.6+2.4*float(i); if(z>d-1.8) break; t=boxT(ro,rd,vec3(3.8,0.,z-.42),vec3(w-1.7,1.65,z+.42)); if(t<best){best=t; vec3 h=ro+rd*t; col=fract(h.y*2.4)<.6?vec3(ih(floor(h.xz*4.)),ih(floor(h.xz*4.)+9.),ih(floor(h.zx*4.)+3.))*.9+.1:vec3(.45);}}
-      if(k==1.){BX(vec3(w-1.,0.,2.),vec3(w,2.2,d-.4),vec3(.75,.9,1.))} }
-    else if(k==13.||k==17.){ BX(vec3(.5,0.,1.5),vec3(3.2,1.05,2.2),vec3(.3,.2,.14)) for(int i=0;i<4;i++){float z=3.2+2.2*float(i); if(z>d-1.5) break; BX(vec3(1.5,0.,z),vec3(w-1.5,1.2,z+.7),vec3(.45,.6,.7))} }
-    else if(k==2.||k==15.){ BX(vec3(1.,0.,d-2.6),vec3(w-1.,1.05,d-2.),vec3(.9,.88,.84)) for(int i=0;i<4;i++){float x=1.+3.2*float(i); if(x>w-3.) break; BX(vec3(x+.3,0.,.6),vec3(x+2.3,.95,1.45),vec3(.72,.18,.16)) BX(vec3(x+.5,.72,1.55),vec3(x+1.7,.78,2.45),vec3(.9,.88,.84))} }
-    else if(k==3.){ BX(vec3(1.,0.,d-2.4),vec3(w-1.,1.1,d-1.8),vec3(.25,.14,.08)) BX(vec3(w*.5-1.2,0.,2.2),vec3(w*.5+1.2,.86,3.6),vec3(.16,.4,.2)) BX(vec3(.3,0.,1.),vec3(1.1,1.6,1.6),vec3(1.,.4,.7)) }
-    else if(k==4.){ BX(vec3(.2,0.,2.),vec3(1.,.95,d-1.),vec3(.9)) BX(vec3(w-1.,0.,2.),vec3(w-.2,.95,d-1.),vec3(.9)) }
-    else if(k==5.){ BX(vec3(w-1.3,0.,2.),vec3(w-.65,1.2,d-1.5),vec3(.7,.18,.16)) }
-    else if(k==6.){ BX(vec3(w*.5-3.,0.,d-3.2),vec3(w*.5+3.,1.18,d-2.5),vec3(.36,.24,.14)) BX(vec3(2.,0.,3.),vec3(5.,.95,3.85),vec3(.18,.29,.43)) BX(vec3(w-5.,0.,3.),vec3(w-2.,.95,3.85),vec3(.18,.29,.43)) }
-    else if(k==7.){ BX(vec3(w*.5-2.,0.,d*.5-.4),vec3(w*.5+2.,1.05,d*.5+.4),vec3(.2,.2,.23)) }
-    else if(k==8.){ BX(vec3(1.,0.,d-3.),vec3(4.,.95,d-2.15),vec3(.3,.35,.48)) BX(vec3(w-.8,0.,1.5),vec3(w-.1,.95,d-1.),vec3(.85,.82,.78)) BX(vec3(w-3.5,0.,3.),vec3(w-1.3,.75,4.),vec3(.4,.28,.18)) }
-    else if(k==10.){ BX(vec3(w*.5-1.5,0.,d-2.5),vec3(w*.5+1.5,.4,d-.5),vec3(.36,.24,.16)) }
-    else if(k==11.){ for(int i=0;i<8;i++){float z=4.+1.2*float(i); if(z>d-4.) break; BX(vec3(1.5,0.,z),vec3(w-1.5,1.,z+.55),vec3(.55,.16,.16))} }
-    else if(k==12.){ BX(vec3(.5,0.,d-2.6),vec3(2.6,.7,d-.3),vec3(.9,.88,.84)) }
+    float dx=w*.5;
+    if(k==1.||k==14.||k==13.||k==17.){
+      float span=min(4.4, max(2., min(w-1., w*.55)));
+      float x0=max(.4, min(dx-span*.5, w-.4-span));
+      float zc0=d-2.27;
+      BX(vec3(x0,0.,zc0), vec3(x0+span,1.05,d-1.55), vec3(.32,.22,.16))
+      float zLim=zc0-1.55, a0=dx-1.15, a1=dx+1.15;
+      if(k==13.||k==17.){
+        if(k==17.) BX(vec3(x0,1.05,zc0-.04), vec3(x0+span,2.,zc0), vec3(.55,.72,.82))
+        for(int i=0;i<5;i++){ float z=3.6+2.15*float(i); if(z>=zLim) break; float hw=min(1.45,w*.2); BX(vec3(max(1.15,dx-hw),0.,z), vec3(min(w-1.15,dx+hw),1.15,z+.7), vec3(.42,.55,.62)); }
+      } else {
+        float fz=min(zLim-.2,d-4.4);
+        float right1=(k==1. && w-1.02>a1+.25 && fz>3.8)?w-2.05:w-.5;
+        for(int i=0;i<6;i++){
+          float z=3.2+2.4*float(i); if(z>=zLim) break;
+          if(a0-.12-.5>1.25){ t=boxT(ro,rd,vec3(.5,0.,z-.44),vec3(a0-.12,1.65,z+.44)); if(t<best){best=t; vec3 h=ro+rd*t; col=fract(h.y*2.5)<.55?vec3(ih(floor(h.xz*3.)),ih(floor(h.xz*3.)+5.),ih(floor(h.zx*3.)+2.))*.85+.1:vec3(.45);} }
+          if(right1-(a1+.12)>1.25){ t=boxT(ro,rd,vec3(a1+.12,0.,z-.44),vec3(right1,1.65,z+.44)); if(t<best){best=t; vec3 h=ro+rd*t; col=fract(h.y*2.5)<.55?vec3(ih(floor(h.xz*3.)+1.),ih(floor(h.xz*3.)+7.),ih(floor(h.zx*3.)+4.))*.85+.1:vec3(.45);} }
+        }
+        if(right1<w-1.) BX(vec3(w-1.02,0.,2.5), vec3(w,2.15,fz), vec3(.7,.86,.95))
+        if(k==14.) BX(vec3(.05,.3,2.5), vec3(.2,2.3,max(3.2,zLim)), vec3(.25,.5,.72))
+      }
+    } else if(k==2.||k==15.){
+      BX(vec3(.55,0.,d-2.45), vec3(w-.55,1.05,d-1.7), vec3(.72,.18,.16))
+      BX(vec3(.3,0.,1.85), vec3(max(dx-1.3,1.5),.95,min(d-4.2,4.5)), vec3(.7,.16,.16))
+      BX(vec3(min(dx+1.3,w-1.7),0.,1.85), vec3(w-.3,.95,min(d-4.2,4.5)), vec3(.7,.16,.16))
+    } else if(k==3.){
+      BX(vec3(.7,0.,d-2.35), vec3(w-.7,1.1,d-1.6), vec3(.28,.16,.1))
+      if(dx-1.35>2.3) BX(vec3(.65,0.,3.9), vec3(min(dx-1.35,3.15),.86,5.35), vec3(.18,.4,.22))
+      BX(vec3(.35,0.,1.25), vec3(1.1,1.55,1.85), vec3(.75,.28,.5))
+    } else if(k==4.){
+      BX(vec3(.2,0.,2.55), vec3(1.,.95,d-2.5), vec3(.9,.9,.88))
+      BX(vec3(w-1.,0.,2.55), vec3(w-.2,.95,d-2.5), vec3(.9,.9,.88))
+      BX(vec3(.35,0.,d-2.27), vec3(min(2.45,max(1.7,w*.38)),1.05,d-1.55), vec3(.4,.28,.18))
+    } else if(k==5.){
+      BX(vec3(w-1.4,0.,2.8), vec3(w-.7,1.15,max(4.2,d-1.2)), vec3(.7,.18,.16))
+      BX(vec3(.3,0.,2.5), vec3(max(1.5,min(2.5,dx-.3)),.95,3.35), vec3(.32,.32,.36))
+    } else if(k==6.){
+      float cw=min(5.2, max(2.2,w-2.)); float x0=max(.5,(w-cw)*.5);
+      BX(vec3(x0,0.,d-2.27), vec3(min(w-.5,x0+cw),1.05,d-1.55), vec3(.36,.24,.14))
+      BX(vec3(.55,0.,3.7), vec3(min(3.55,max(1.8,dx-1.2)),.95,4.55), vec3(.18,.29,.43))
+    } else if(k==7.){
+      float z0=max(4.1,d*.4), z1=min(d-3.6, z0+min(4., max(1.8,d*.2)));
+      BX(vec3(w-2.05,0.,z0), vec3(w-1.15,1.05,z1), vec3(.16,.16,.18))
+      BX(vec3(.6,0.,3.85), vec3(min(3.7,max(1.9,dx-1.3)),.95,4.7), vec3(.18,.18,.2))
+    } else if(k==8.){
+      float kx=min(w*.46, max(1.5,w-2.3));
+      BX(vec3(.28,0.,d-.64), vec3(kx,.95,d-.12), vec3(.9,.88,.82))
+      float tx0=max(kx+.3,w*.5), sz=max(3.6,d-3.6), sl=min(2.5,max(1.35,w-1.5)), sx=max(.4,min((w-sl)*.35,w-sl-.4));
+      BX(vec3(tx0,0.,d-.72), vec3(min(w-.35,tx0+min(1.7,w*.34)),.55,d-.28), vec3(.22,.18,.16))
+      BX(vec3(sx,0.,sz), vec3(sx+sl,.95,sz+.85), vec3(.3,.36,.48))
+    } else if(k==10.){
+      BX(vec3(w*.5-1.5,0.,d-2.4), vec3(w*.5+1.5,.45,d-.45), vec3(.36,.24,.16))
+      BX(vec3(.4,.7,1.85), vec3(1.85,.85,2.55), vec3(.4,.28,.18))
+    } else if(k==11.){
+      BX(vec3(1.4,0.,1.95), vec3(2.2,1.05,3.2), vec3(.22,.12,.1))
+      for(int i=0;i<8;i++){ float z=4.6+1.2*float(i); if(z>d-3.6) break; BX(vec3(1.5,0.,z), vec3(max(2.7,dx-.9),1.,z+.5), vec3(.55,.16,.16)) BX(vec3(dx+.9,0.,z), vec3(w-1.5,1.,z+.5), vec3(.55,.16,.16)) }
+    } else if(k==12.){
+      BX(vec3(.4,0.,d-2.45), vec3(.4+min(2.2,max(1.4,w*.4)),.6,d-.35), vec3(.9,.88,.84))
+      BX(vec3(w-1.1,0.,3.75), vec3(w-.3,.8,4.85), vec3(.42,.3,.2))
+    }
     return best;
   }
   vec3 kindFloor(float k,vec2 p){
