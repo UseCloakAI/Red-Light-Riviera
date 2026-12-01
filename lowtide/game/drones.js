@@ -13,8 +13,10 @@
 
    Everything here goes away when the stars drop below five. */
 import * as THREE from "three";
+import { createSpotlight, updateSpotlight, setSpotlightVisible } from "./spotlight.js?v=dev";
+import { describeCar } from "./carmodels.js?v=dev";
 
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _spOrigin = new THREE.Vector3(), _spTarget = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const pick = (a) => a[(Math.random() * a.length) | 0];
 const DIRS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 
@@ -56,8 +58,10 @@ function paDrone() {
   g.userData.blades = rotors(g, 0.85, 0.42, navy);
   const red = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.08, 0.1), new THREE.MeshBasicMaterial({ color: 0xff2030 })), blue = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.08, 0.1), new THREE.MeshBasicMaterial({ color: 0x2060ff }));
   red.position.set(0.25, 0.18, 0); blue.position.set(-0.25, 0.18, 0); g.add(red, blue); g.userData.lights = [red, blue];
-  const beam = new THREE.Mesh(new THREE.ConeGeometry(2.2, 1, 14, 1, true).translate(0, -0.5, 0), new THREE.MeshBasicMaterial({ color: 0xfff4d0, transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false }));
-  g.userData.beam = beam; return g;
+  const spotlight = createSpotlight({ color: 0xdceeff, opacity: 0.14, spotOpacity: 0.28, radius: 2.6 });
+  g.userData.spotlight = spotlight;
+  g.userData.beam = spotlight.beam;
+  return g;
 }
 function strikeDrone() {
   const g = new THREE.Group(), black = new THREE.MeshLambertMaterial({ color: 0x18181a, flatShading: true });
@@ -88,16 +92,16 @@ export class Drones {
     this.siren = this.sfx.citySiren ? this.sfx.citySiren() : null; if (this.siren) this.siren.set(1);
     const P = this.player.pos, wantPa = this.low ? 2 : 3;
     // reuse any PA drones that were still climbing away instead of duplicating
-    for (const d of this.pa) { if (d.leave) { d.leave = false; d.m.userData.beam.visible = true; } }
+    for (const d of this.pa) { if (d.leave) { d.leave = false; setSpotlightVisible(d.m.userData.spotlight, true); } }
     for (let i = this.pa.length; i < wantPa; i++) {
       const m = paDrone(), a = Math.random() * 6.28, r = 60 + Math.random() * 50; m.position.set(P.x + Math.cos(a) * r, 34 + Math.random() * 10, P.z + Math.sin(a) * r);
-      this.scene.add(m); this.scene.add(m.userData.beam); this.pa.push({ m, goal: m.position.clone(), t: 0 });
+      this.scene.add(m); this.scene.add(m.userData.spotlight.beam); this.scene.add(m.userData.spotlight.spot); this.pa.push({ m, goal: m.position.clone(), t: 0 });
     }
     if (this.say) this.say("All units: Code Five. Citywide alert. Drone support is authorised.", 0, true);
   }
   stop() {
     this.on = false; if (this.siren) { this.siren.stop(); this.siren = null; }
-    for (const d of this.pa) { d.leave = true; if (d.m && d.m.userData.beam) d.m.userData.beam.visible = false; }
+    for (const d of this.pa) { d.leave = true; setSpotlightVisible(d.m && d.m.userData.spotlight, false); }
     for (const s of this.strikes) { s.leave = true; s.v.y = Math.max(s.v.y, 4); if (s.laser) s.laser.visible = false; if (s.dot) s.dot.visible = false; }
     this.warn.classList.remove("on");
   }
@@ -106,11 +110,12 @@ export class Drones {
     const P = this.player.pos, v = this.targetVel, sp = Math.hypot(v.x, v.z), desc = this.describe ? this.describe() : "a woman";
     const street = this.police && this.police.streetAt ? this.police.streetAt(P.x, P.z) : "the street";
     const dir = sp > 2 ? DIRS[((Math.round(Math.atan2(v.x, -v.z) / (Math.PI / 4)) % 8) + 8) % 8] : null;
+    const carDesc = this.vehicles.car && this.police && this.police.carKnown !== false ? describeCar(this.vehicles.car) : null;
     const lines = [
       `Attention Marlowe Keys. An armed and dangerous suspect is at large: ${desc}. Last seen on ${street}. Do not approach. Stay indoors.`,
       `This is the Marlowe Keys Police Department. We are looking for ${desc}. ${dir ? `Heading ${dir} on ${street}.` : `Near ${street}.`} If you see this person, call 911.`,
       `Citywide alert. The suspect is ${desc}. Clear the streets. Lethal force is authorised.`,
-      `${this.vehicles.car ? "The suspect is in a stolen vehicle. " : ""}Suspect: ${desc}. ${street}. All residents remain indoors.`
+      `${carDesc ? `The suspect is driving ${carDesc}. ` : ""}Suspect: ${desc}. ${street}. All residents remain indoors.`
     ];
     const text = lines[this.k++ % lines.length], dist = d ? d.m.position.distanceTo(P) : 0;
     if (this.say) this.say(text, dist, false);
@@ -132,15 +137,21 @@ export class Drones {
     const P = this.player.pos;
     // the loudspeakers: wandering the streets round you, the notice on a loop
     for (let i = this.pa.length - 1; i >= 0; i--) {
-      const d = this.pa[i], m = d.m; d.t -= dt;
-      if (d.leave) { m.position.y += dt * 12; m.userData.beam.visible = false; if (m.position.y > 120) { this.disposeObj(m); this.disposeObj(m.userData.beam); this.pa.splice(i, 1); } continue; }
+      const d = this.pa[i], m = d.m, spRig = m.userData.spotlight; d.t -= dt;
+      if (d.leave) { m.position.y += dt * 12; setSpotlightVisible(spRig, false); if (m.position.y > 120) { this.disposeObj(m); this.disposeObj(spRig.beam); this.disposeObj(spRig.spot); this.pa.splice(i, 1); } continue; }
       if (d.t <= 0 || m.position.distanceTo(d.goal) < 3) { const a = Math.random() * 6.28, r = 25 + Math.random() * 70; d.goal.set(P.x + Math.cos(a) * r, 28 + Math.random() * 12, P.z + Math.sin(a) * r); d.t = 14; }
       _v.copy(d.goal).sub(m.position); const dl = _v.length(); if (dl > 0.1) m.position.addScaledVector(_v, Math.min(1, 9 * dt / dl));
       const dyaw = Math.atan2(Math.sin(Math.atan2(_v.x, _v.z) - m.rotation.y), Math.cos(Math.atan2(_v.x, _v.z) - m.rotation.y));
       m.position.y += Math.sin(this.t * 1.3 + i) * 0.01; m.rotation.y += dyaw * Math.min(1, dt);
       this.animate(m, dt);
       const f = (this.t * 3 + i * 0.4) % 1; m.userData.lights[0].visible = f < 0.5; m.userData.lights[1].visible = f >= 0.5;
-      const b = m.userData.beam; b.visible = true; b.position.copy(m.position); const h = m.position.y - this.world.heightAt(m.position.x, m.position.z); b.scale.set(1, h, 1); b.rotation.set(Math.sin(this.t * 0.4 + i) * 0.25, 0, Math.cos(this.t * 0.3 + i) * 0.25);
+      // volumetric spotlight: sweeps the street below and stops cleanly on roofs/walls
+      setSpotlightVisible(spRig, true);
+      _spOrigin.set(m.position.x, m.position.y - 0.25, m.position.z);
+      const swX = Math.sin(this.t * 0.45 + i * 1.7) * 9, swZ = Math.cos(this.t * 0.35 + i * 2.3) * 9;
+      const gx = m.position.x + swX, gz = m.position.z + swZ;
+      _spTarget.set(gx, this.world.heightAt(gx, gz), gz);
+      updateSpotlight(spRig, _spOrigin, _spTarget, this.world, 2.6);
     }
     if (this.on && (this.annT -= dt) <= 0) { this.annT = 26 + Math.random() * 8; let best = null, bd = Infinity; for (const d of this.pa) { if (d.leave) continue; const dd = d.m.position.distanceTo(P); if (dd < bd) { bd = dd; best = d; } } if (best) this.announce(best); }
     // strike drones
@@ -228,7 +239,7 @@ export class Drones {
   targets() {
     const out = [];
     for (const s of this.strikes) if (!s.leave) out.push({ c: s.m.position, r: 0.55, hit: () => { const i = this.strikes.indexOf(s); if (i < 0) return; this.boom(s.m.position.clone(), 0.25); this.disposeObj(s.m); this.disposeObj(s.laser); this.disposeObj(s.dot); if (s.whine) s.whine.stop(); this.strikes.splice(i, 1); } });
-    for (const d of this.pa) if (!d.leave) out.push({ c: d.m.position, r: 1.0, hit: () => { d.hp = (d.hp ?? 4) - 1; if (this.sfx.impact) this.sfx.impact("hard", d.m.position.distanceTo(this.player.pos), 0); if (d.hp <= 0) { const i = this.pa.indexOf(d); if (i < 0) return; this.boom(d.m.position.clone(), 0.3); this.disposeObj(d.m); this.disposeObj(d.m.userData.beam); this.pa.splice(i, 1); } } });
+    for (const d of this.pa) if (!d.leave) out.push({ c: d.m.position, r: 1.0, hit: () => { d.hp = (d.hp ?? 4) - 1; if (this.sfx.impact) this.sfx.impact("hard", d.m.position.distanceTo(this.player.pos), 0); if (d.hp <= 0) { const i = this.pa.indexOf(d); if (i < 0) return; this.boom(d.m.position.clone(), 0.3); this.disposeObj(d.m); if (d.m.userData.spotlight) { this.disposeObj(d.m.userData.spotlight.beam); this.disposeObj(d.m.userData.spotlight.spot); } this.pa.splice(i, 1); } } });
     return out;
   }
 }

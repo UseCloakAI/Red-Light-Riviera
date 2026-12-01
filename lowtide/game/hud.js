@@ -139,6 +139,18 @@ export class Hud {
   // wanted: the stars flash while they've lost sight of you; the search area on the radar; cop blips
   searching(on) { this.starsEl.classList.toggle("search", !!on); }
   searchArea(a) { this.search = a; }
+  policeStatus(text) {
+    if (!this.polEl) {
+      this.polEl = document.createElement("div");
+      this.polEl.style.cssText = "position:fixed;left:50%;bottom:74px;transform:translateX(-50%);padding:6px 14px;background:rgba(10,14,22,.82);border:1px solid rgba(255,255,255,.22);color:#f7f2ea;font:700 13px/1.2 Archivo,sans-serif;letter-spacing:.08em;text-transform:uppercase;pointer-events:none;z-index:18;display:none;";
+      this.root.appendChild(this.polEl);
+    }
+    if (this._polText === text) return;
+    this._polText = text;
+    if (!text) { this.polEl.style.display = "none"; return; }
+    this.polEl.textContent = text;
+    this.polEl.style.display = "block";
+  }
   update(player, camYaw) {
     this.showArea(this.world.districtAt(player.pos.x, player.pos.z));
     const g = this.g, W = this.radar.width, r = W / 2, k = r / 120 / S;   // ~120 m to the rim
@@ -149,11 +161,35 @@ export class Hud {
     g.drawImage(this.map.canvas, -(player.pos.x - this.map.x0) * S, -(player.pos.z - this.map.z0) * S);
     const flash = (performance.now() / 260 | 0) % 2;
     if (this.search) {   // where they're looking for you
-      g.fillStyle = flash ? "rgba(229,72,77,.22)" : "rgba(60,110,255,.22)"; g.strokeStyle = flash ? "rgba(229,72,77,.8)" : "rgba(60,110,255,.8)"; g.lineWidth = 2 / k;
+      g.fillStyle = flash ? "rgba(229,72,77,.14)" : "rgba(60,110,255,.14)"; g.strokeStyle = flash ? "rgba(229,72,77,.65)" : "rgba(60,110,255,.65)"; g.lineWidth = 2 / k;
       g.beginPath(); g.arc((this.search.x - player.pos.x) * S, (this.search.z - player.pos.z) * S, this.search.r * S, 0, Math.PI * 2); g.fill(); g.stroke();
     }
-    if (this.blips) for (const b of this.blips()) {
-      const bx = (b.x - player.pos.x) * S, bz = (b.z - player.pos.z) * S, rr = (b.heli ? 9 : b.foot ? 5 : 7) / k;
+    const blips = this.blips ? this.blips() : [];
+    // pass 1: directional vision cones & helicopter searchlight pools underneath the blips
+    for (const b of blips) {
+      if (b.spot) {
+        const sx = (b.spot.x - player.pos.x) * S, sz = (b.spot.z - player.pos.z) * S;
+        g.fillStyle = "rgba(255,244,180,.26)"; g.strokeStyle = "rgba(255,244,180,.6)"; g.lineWidth = 1.5 / k;
+        g.beginPath(); g.arc(sx, sz, (b.spot.r || 7) * S, 0, Math.PI * 2); g.fill(); g.stroke();
+      }
+      if (!b.cone) continue;
+      const bx = (b.x - player.pos.x) * S, bz = (b.z - player.pos.z) * S;
+      // world heading: x = sin(yaw), z = cos(yaw); canvas angle atan2(dz, dx) = PI/2 - yaw
+      const ca = Math.PI / 2 - b.cone.yaw, fov = b.cone.fov || 0.8, rng = (b.cone.range || 45) * S;
+      g.fillStyle = b.cone.patrol ? "rgba(80,150,255,.14)" : (flash ? "rgba(229,72,77,.22)" : "rgba(60,110,255,.22)");
+      g.beginPath(); g.moveTo(bx, bz); g.arc(bx, bz, rng, ca - fov, ca + fov); g.closePath(); g.fill();
+    }
+    // pass 2: unit blips
+    for (const b of blips) {
+      const bx = (b.x - player.pos.x) * S, bz = (b.z - player.pos.z) * S, rr = (b.heli ? 9 : b.swat ? 8 : b.foot ? 5 : 7) / k;
+      if (b.witness) {
+        const q = 6.5 / k; g.fillStyle = flash ? "#FFB830" : "#FFF0A0"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
+        g.beginPath(); g.arc(bx, bz, q, 0, Math.PI * 2); g.fill(); g.stroke(); continue;
+      }
+      if (b.roadblock) {
+        const q = 6 / k; g.fillStyle = "#FF7A30"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
+        g.beginPath(); g.rect(bx - q, bz - q * 0.6, q * 2, q * 1.2); g.fill(); g.stroke(); continue;
+      }
       if (b.drone) {   // drones: a diamond (loudspeaker) or a triangle (strike: red, flashing once it's locked on), kept on the rim when off it
         let dx = bx, dz = bz; const lim = (r - 12) / k, L = Math.hypot(dx, dz); if (L > lim) { dx *= lim / L; dz *= lim / L; }
         const q = (b.drone === "strike" ? 8 : 7) / k; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
@@ -161,8 +197,12 @@ export class Hud {
         g.beginPath(); if (b.drone === "pa") { g.moveTo(dx, dz - q); g.lineTo(dx + q, dz); g.lineTo(dx, dz + q); g.lineTo(dx - q, dz); } else { g.moveTo(dx, dz - q); g.lineTo(dx + q * 0.9, dz + q * 0.75); g.lineTo(dx - q * 0.9, dz + q * 0.75); }
         g.closePath(); g.fill(); g.stroke(); continue;
       }
-      g.fillStyle = ((b.x * 7 + b.z) | 0) % 2 === flash ? "#E5484D" : "#3C6EFF"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
-      g.beginPath(); if (b.heli) { g.rect(bx - rr, bz - rr, rr * 2, rr * 2); } else g.arc(bx, bz, rr, 0, Math.PI * 2); g.fill(); g.stroke();
+      if (b.patrol) {
+        g.fillStyle = "#4B8BFF"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
+        g.beginPath(); g.arc(bx, bz, 5.5 / k, 0, Math.PI * 2); g.fill(); g.stroke(); continue;
+      }
+      g.fillStyle = b.swat ? (flash ? "#1F2633" : "#3C6EFF") : (((b.x * 7 + b.z) | 0) % 2 === flash ? "#E5484D" : "#3C6EFF"); g.strokeStyle = b.swat ? "#F7F2EA" : "#0A0A0A"; g.lineWidth = 2 / k;
+      g.beginPath(); if (b.heli || b.swat) { g.rect(bx - rr, bz - rr, rr * 2, rr * 2); } else g.arc(bx, bz, rr, 0, Math.PI * 2); g.fill(); g.stroke();
     }
     if (this.home) {   // home: a little house, held to the rim when it's off the radar
       let hx = (this.home.x - player.pos.x) * S, hz = (this.home.z - player.pos.z) * S; const lim = (r - 16) / k, L = Math.hypot(hx, hz);

@@ -247,9 +247,13 @@ export async function buildWorld(scene, opts = {}) {
     const c = COL[e.kind] ?? 1, A = roads.nodes.find((n) => n.id === e.a), Bn = roads.nodes.find((n) => n.id === e.b);
     const r0 = A.deg > 1 ? A.r - 0.3 : 0, r1 = Bn.deg > 1 ? Bn.r - 0.3 : 0;
     if (e.L - r1 > r0 + 0.5) { const tr = trimmed(e, r0, e.L - r1); if (tr.pts.length > 1) strip(RB, tr, -e.w / 2, e.w / 2, ROAD_Y, c / 3 + 0.001, (c + 1) / 3 - 0.001, 8, white); }
-    if (e.s1 > e.s0 + 0.5) {
-      const tr = trimmed(e, e.s0, e.s1);
-      if (tr.pts.length > 1) { strip(WB, tr, e.w / 2, e.w / 2 + SIDEWALK, KERB, 0, 1, 3, white, 1); strip(WB, tr, -e.w / 2 - SIDEWALK, -e.w / 2, KERB, 0, 1, 3, white, -1); }
+    if (e.s1P > e.s0P + 0.5) {
+      const trP = trimmed(e, e.s0P, e.s1P);
+      if (trP.pts.length > 1) strip(WB, trP, e.w / 2, e.w / 2 + SIDEWALK, KERB, 0, 1, 3, white, 1);
+    }
+    if (e.s1M > e.s0M + 0.5) {
+      const trM = trimmed(e, e.s0M, e.s1M);
+      if (trM.pts.length > 1) strip(WB, trM, -e.w / 2 - SIDEWALK, -e.w / 2, KERB, 0, 1, 3, white, -1);
     }
   }
   // corners and dead-end turning circles: pavement between an inner and an outer curve
@@ -498,9 +502,19 @@ export async function buildWorld(scene, opts = {}) {
       }
     }
   }
-  // traffic signals on the avenues' junctions
+  // traffic signals on the avenues' junctions (placed across the intersection on the far-right corner, facing waiting cars)
   for (const n of roads.nodes) if (n.deg >= 3 && n.ends.some((d) => d.e.kind === "avenue")) for (const d of n.ends) {
-    const o = d.e.w / 2 + 0.7, x = d.p.x + d.n.x * o, z = d.p.z + d.n.z * o; signals.push({ x, z, a: Math.atan2(-d.n.x, -d.n.z), go: (n.ends.indexOf(d) % 2) === 0, node: n, end: n.ends.indexOf(d) }); grid.circle(x, z, 0.15, 6);
+    let opp = null, bestDot = -0.65;
+    for (const q of n.ends) {
+      if (q === d) continue;
+      const dot = d.dir.x * q.dir.x + d.dir.z * q.dir.z;
+      if (dot < bestDot) { bestDot = dot; opp = q; }
+    }
+    const farDist = opp ? Math.hypot(opp.p.x - n.x, opp.p.z - n.z) + 0.6 : n.r + 0.8;
+    const o = (opp ? Math.max(d.e.w, opp.e.w) : d.e.w) / 2 + 0.85;
+    const x = n.x - d.dir.x * farDist + d.n.x * o, z = n.z - d.dir.z * farDist + d.n.z * o;
+    signals.push({ x, z, a: Math.atan2(-d.n.x, -d.n.z), go: (n.ends.indexOf(d) % 2) === 0, node: n, end: n.ends.indexOf(d) });
+    grid.circle(x, z, 0.15, 6);
   }
   for (const c of cars) c.obb = grid.obb(c.x, c.z, 0.95, 2.2, -c.a, 1.5);   // a turn of a about y puts local x on angle -a (vehicles.js resizes it to the model)
   for (const t of trees) grid.circle(t.x, t.z, 0.35, 8);
@@ -533,9 +547,9 @@ export async function buildWorld(scene, opts = {}) {
   { const pts = []; for (const [a, b, dy] of wires) for (let k = 0; k < 4; k++) { const t0 = k / 4, t1 = (k + 1) / 4, y = (t) => dy - Math.sin(t * Math.PI) * 0.7; pts.push(a[0] + (b[0] - a[0]) * t0, y(t0), a[1] + (b[1] - a[1]) * t0, a[0] + (b[0] - a[0]) * t1, y(t1), a[1] + (b[1] - a[1]) * t1); }
     if (pts.length) { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3)); scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x1a1a1e }))); } }
   // traffic signals: a pole, an arm out over the road, a head with one lamp lit
-  /* in each signal's frame: +z runs from the pole out over the road, the lamps face -x (up the road, at the
-     cars coming in). A tapered mast with a plinth, the arm and its brace, a hanger, the head on a backplate,
-     a visor over each lamp, and a small repeater head low on the pole for whoever stops at the line */
+  /* in each signal's frame: +z runs from the pole out over the road, the lamps face -x (across the
+     intersection at the cars waiting at the line). A tapered mast with a plinth, the arm and its brace,
+     a hanger, the head on a backplate, a visor over each lamp, and a low repeater head on the pole */
   const SH = { y: [5.24, 4.92, 4.6], z: 4.1, x: -0.16 };
   const sigGeo = [new THREE.CylinderGeometry(0.085, 0.12, 5.9, 8).translate(0, 2.95, 0), new THREE.BoxGeometry(0.34, 0.35, 0.34).translate(0, 0.17, 0),
     new THREE.CylinderGeometry(0.05, 0.075, 4.6, 6).rotateX(Math.PI / 2).translate(0, 5.72, 2.3), new THREE.CylinderGeometry(0.025, 0.025, 1.6, 4).rotateX(-0.62).translate(0, 5.25, 0.65),
@@ -543,9 +557,9 @@ export async function buildWorld(scene, opts = {}) {
     new THREE.BoxGeometry(0.26, 0.68, 0.26).translate(0.03, 2.7, 0.25)];
   for (const y of SH.y) sigGeo.push(new THREE.BoxGeometry(0.16, 0.03, 0.27).translate(SH.x - 0.07, y + 0.13, SH.z), new THREE.BoxGeometry(0.16, 0.16, 0.02).translate(SH.x - 0.07, y + 0.05, SH.z - 0.135), new THREE.BoxGeometry(0.16, 0.16, 0.02).translate(SH.x - 0.07, y + 0.05, SH.z + 0.135));
   instanced(scene, mergeGeometries(sigGeo.map((g) => g.index ? g.toNonIndexed() : g)), dark, signals);
-  instanced(scene, new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[1], SH.z), L({ color: 0x4a3410 }), signals);   // the amber, unlit
-  // red and green lamps for every signal; traffic.js switches them by hiding one of each pair
+  // red, amber, and green lamps for every signal; traffic.js switches them cleanly
   const redMesh = instanced(scene, new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[0], SH.z), new THREE.MeshBasicMaterial({ color: 0xff3b2a }), signals);
+  const amberMesh = instanced(scene, new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[1], SH.z), new THREE.MeshBasicMaterial({ color: 0xffb830 }), signals);
   const greenMesh = instanced(scene, new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[2], SH.z), new THREE.MeshBasicMaterial({ color: 0x3bff8a }), signals);
   // round trees: a trunk and a low-poly canopy, two greens
   const treeTrunk = new THREE.CylinderGeometry(0.15, 0.22, 3, 6).translate(0, 1.5, 0), canopy = new THREE.IcosahedronGeometry(2.4, 0).scale(1, 0.85, 1).translate(0, 4.4, 0);
@@ -664,7 +678,7 @@ export async function buildWorld(scene, opts = {}) {
   // Hollis's place: the nearest apartment, dressed so you can tell from the street (home.js)
   const homeE = pickHome(entrances, spawn); if (homeE) homeFront(scene, grid, homeE);
   return { chunks, entrances, grid, heightAt, districtAt: districtOf, spawn, map, EDGE, PIER, SHORE, roads, lanes: roads.lanes, mask, outline, cars: { list: carList, meshes: carMeshes }, parking,
-    props: { lamps: lampList, lampMeshes, hydrants, hydrantMesh, signals, redMesh, greenMesh, bins } };   // bins: streetlife.js draws them (they can go over)
+    props: { lamps: lampList, lampMeshes, hydrants, hydrantMesh, signals, redMesh, amberMesh, greenMesh, bins } };   // bins: streetlife.js draws them (they can go over)
 }
 function buildPalms(scene, palms, R, add) {
   // trunk: a tapered, slightly bent cylinder; crown: drooping fronds

@@ -542,8 +542,9 @@ export class Traffic {
     const H = this.horizon(c, Math.max(50, Math.min(90, v * v / (2 * bc) + v * 2.2 + 18)));
     // where we want to be across the road: our lane (0), out to pass (the other lane), over to the right (a siren, someone at the kerb)
     c.off += (c.offT - c.off) * Math.min(1, dt * 1.6);
-    // steering: pure pursuit on a point up the horizon, shifted across by our offset
-    const Ld = 2.8 + v * 0.32, T = hAt(H, Ld), Tx = T.x - T.dz * c.off, Tz = T.z + T.dx * c.off;
+    // steering: pure pursuit on a point up the horizon, shifted across by our offset (tighter inside turns)
+    if (c.w.turn) c.offT = 0;
+    const Ld = c.w.turn ? Math.max(2.2, 2.3 + v * 0.24) : 2.8 + v * 0.32, T = hAt(H, Ld), Tx = T.x - T.dz * c.off, Tz = T.z + T.dx * c.off;
     const tx = Tx - c.x, tz = Tz - c.z, alpha = Math.atan2(tx * fz - tz * fx, tx * fx + tz * fz);
     const want = Math.max(-0.6, Math.min(0.6, Math.atan(2 * wb * Math.sin(alpha) / Ld)));
     c.steer += (want - c.steer) * Math.min(1, dt * (em ? 7 : 6));
@@ -666,21 +667,22 @@ export class Traffic {
       if (c.honk < 0) c.honk = Math.min(0, c.honk + dt);
     }
     c.still = c.speed < 0.3 && !atLine ? c.still + dt : 0;
-    // boxed in (nose against something, nothing moving): back up and have another go
-    if (c.still > (em ? 2.5 : 7) && lead && gap < 3 && !panic && (em || !c.queued) && !(lc2 && lc2.speed > 0.5)) { c.rev = em ? 1.1 : 1.3 + this.R() * 0.6; c.revSteer = (alpha > 0 ? -1 : 1) * 0.55; c.still = 0; }
+    // boxed in (nose against something, nothing moving): back up and have another go (never reverse mid-intersection!)
+    if (!c.w.turn && c.still > (em ? 2.5 : 7) && lead && gap < 3 && !panic && (em || !c.queued) && !(lc2 && lc2.speed > 0.5)) { c.rev = em ? 1.1 : 1.3 + this.R() * 0.6; c.revSteer = (alpha > 0 ? -1 : 1) * 0.55; c.still = 0; }
     // indicators: the way the next street turns, from 30 m out; left while pulling out to pass
     c.ind = em ? 0 : c.passing ? -1 : this.turnSign(c);
     this.move(c, dt, c.steer);
     // along the path: how far we went toward it, kept honest against where the car actually is
     c.s += Math.max(0, c.speed * dt * Math.cos(Math.min(1.2, Math.abs(alpha))));
-    { const q = pointOn(c.w, c.s), e = (c.x - q.x) * q.dx + (c.z - q.z) * q.dz; c.s += Math.max(-0.5, Math.min(0.5, e)) * Math.min(1, dt * 4); }
+    { const q = pointOn(c.w, c.s), e = (c.x - q.x) * q.dx + (c.z - q.z) * q.dz; c.s += Math.max(c.w.turn ? -0.1 : -0.5, Math.min(0.5, e)) * Math.min(1, dt * 4); }
+    if (!c.w.turn && atLine && !c.go && !em && !panic) { if (c.s > c.w.L - 0.15) c.s = c.w.L - 0.15; return true; }
     if (c.s >= c.w.L) {
-      const over = c.s - c.w.L;
-      if (c.w.turn) { this.uncommit(c); c.w = c.w.lane; c.next = null; c.wait = 0; c.arrT = null; c.s = over; this.entered(c); }
+      const over = Math.max(0, c.s - c.w.L);
+      if (c.w.turn) { this.uncommit(c); c.w = c.w.lane; c.next = null; c.wait = 0; c.arrT = null; c.s = Math.min(over, c.w.L * 0.45); this.entered(c); }
       else {
         const nx = c.next || this.chooseNext(c); if (!nx) { this.release(c); return false; }
         c.next = nx; if (nx.node.deg >= 3 && c.resMv !== nx) this.commit(c);   // in the box: everyone knows it
-        c.w = nx; c.next = null; c.s = over; c.passing = null; c.offT = 0;
+        c.w = nx; c.next = null; c.s = Math.min(over, c.w.L * 0.45); c.passing = null; c.offT = 0;
       }
     }
     return true;
@@ -734,8 +736,8 @@ export class Traffic {
   }
   /* ---- police cars ---- */
   get sirens() { return this._sir || (this._sir = []); }
-  uncop(c) { c.cop = false; c.pursue = false; c.siren = false; c.deployed = false; c.target = null; c.yieldT = 0; c.croute = null; }
-  // a patrol car out of sight around `near`, sent after `target` ({x, z}); returns the car or null
+  uncop(c) { c.cop = false; c.swat = false; c.patrol = false; c.role = null; c.pursue = false; c.siren = false; c.deployed = false; c.target = null; c.yieldT = 0; c.croute = null; }
+  // a patrol car (or SWAT van) out of sight around `near`, sent after `target` ({x, z}); returns the car or null
   spawnCop(near, target, opt = {}) {
     const lo = opt.min ?? 70, hi = opt.max ?? 140;
     const c = this.cars.find((k) => !k.active && !k.taken && !k.wreck); if (!c) return null;
@@ -744,11 +746,12 @@ export class Traffic {
       const s = this.R() * l.L, p = pointOn(l, s), d = Math.hypot(p.x - near.x, p.z - near.z);
       if (d < lo || d > hi || (opt.ok && tries < 45 && !opt.ok(p))) continue;
       if (this.cars.some((o) => o.active && Math.hypot(o.x - p.x, o.z - p.z) < 12)) continue;
-      this.fresh(c, MODEL.cruiser);
-      Object.assign(c, { active: true, ai: true, w: l, next: null, s, x: p.x, z: p.z, y: this.world.heightAt(p.x, p.z), a: Math.atan2(p.dx, p.dz), speed: 6, steer: 0,
-        wait: 0, still: 0, honk: 0, stun: 0, panic: 0, health: 100, wreck: false, go: false, bend: 0, lift: 0, taken: false });
-      this.driver(c); c.v0 = 1.2; c.patience = 0.6;
-      Object.assign(c, { cop: true, pursue: true, siren: true, deployed: false, target, mode: "road", occ: { shirt: NAVY, own: true } });
+      const model = opt.swat && MODEL.swat ? MODEL.swat : MODEL.cruiser;
+      this.fresh(c, model);
+      Object.assign(c, { active: true, ai: true, w: l, next: null, s, x: p.x, z: p.z, y: this.world.heightAt(p.x, p.z), a: Math.atan2(p.dx, p.dz), speed: opt.patrol ? 5 : 6, steer: 0,
+        wait: 0, still: 0, honk: 0, stun: 0, panic: 0, health: opt.swat ? 180 : 100, wreck: false, go: false, bend: 0, lift: 0, taken: false });
+      this.driver(c); c.v0 = opt.patrol ? 0.92 : (opt.swat ? 1.12 : 1.22); c.patience = 0.6;
+      Object.assign(c, { cop: true, swat: !!opt.swat, patrol: !!opt.patrol, role: opt.role || "lead", pursue: !opt.patrol, siren: !opt.patrol, deployed: false, target, mode: "road", occ: { shirt: opt.swat ? 0x181b20 : NAVY, own: true } });
       this.place(c);
       return c;
     }
@@ -760,18 +763,21 @@ export class Traffic {
     for (const l of this.lanes) for (let i = 0; i < l.pts.length - 1; i += 2) { const p = l.pts[i], n = l.pts[i + 1], d = Math.hypot(p.x - c.x, p.z - c.z) - ((n.x - p.x) * fx + (n.z - p.z) * fz) * 2; if (d < bd) { bd = d; best = { l, s: l.cum[i] }; } }
     if (best) { this.uncommit(c); c.w = best.l; c.s = best.s; c.next = null; c.arrT = null; c.off = c.offT = 0; }
   }
-  /* a cop's route to you (A* over the lanes, nav.js), planned again every second or so. Aimed a little ahead of where
-     you're driving, and steered off the streets the other units are already coming down (plus a bit of their own
-     taste in streets), so a few cars come at you from different sides and cut you off rather than queue behind. */
+  /* a cop's route to you (A* over the lanes, nav.js), planned again every second or so. Flankers aim
+     further ahead of where you're driving and penalize streets other units are on to cut you off. */
   planCop(c, tx, tz, driving) {
     c.planT = 0.9 + this.R() * 0.4;
-    if (driving) { const lead = Math.min(3, 1 + Math.hypot(tx - c.x, tz - c.z) / 60); tx += (driving.vx ?? Math.sin(driving.a) * driving.speed) * lead; tz += (driving.vz ?? Math.cos(driving.a) * driving.speed) * lead; }
+    if (driving && !c.target) {
+      const dist = Math.hypot(tx - c.x, tz - c.z);
+      const lead = c.role === "flank" ? Math.min(5.2, 2.2 + dist / 45) : Math.min(2.6, 0.8 + dist / 65);
+      tx += (driving.vx ?? Math.sin(driving.a) * driving.speed) * lead;
+      tz += (driving.vz ?? Math.cos(driving.a) * driving.speed) * lead;
+    }
     const from = c.w.turn ? c.w.lane : c.w, near = this.nav.nearest(tx, tz); if (!from || !near) return;
     const used = new Map();
     for (const o of this.cars) if (o !== c && o.active && o.cop && o.pursue && o.croute) o.croute.slice(0, -2).forEach((l) => used.set(l, (used.get(l) || 0) + 1));
-    // either way along the street you're on (whichever's quicker to get onto: the lane past you may only be
-    // reachable from round the block), and only as far along it as where you are
-    const opt = { turn: 0.5, bias: (l) => (used.get(l) || 0) * 4 + ((l.nid * 7 + c.i * 13) % 5) * 0.4 };
+    const spread = c.role === "flank" ? 7 : 4;
+    const opt = { turn: 0.5, bias: (l) => (used.get(l) || 0) * spread + ((l.nid * 7 + c.i * 13) % 5) * 0.4 };
     let r = null, best = Infinity;
     for (const goal of this.lanes) {
       if (goal.e !== near.e) continue;
@@ -791,16 +797,22 @@ export class Traffic {
     for (const m of c.w.out) { const e = m.pts[m.pts.length - 1], d = Math.hypot(e.x - x, e.z - z); if (d < bd) { bd = d; best = m; } }
     return best;
   }
-  /* a car in pursuit. On the road network while the target's far or out of sight: lane by lane along an A* route to
-     you (planCop) that's planned again every second, through red lights with the siren going, but at speeds the tyres can hold through
-     a bend, following slower traffic until the other side of the road is clear to pass. Close and with a clear line:
-     straight at where you'll be (your speed and heading, further ahead the further off they are), up beside you on
-     foot and out; in a car, onto your rear quarter for a PIT, or into you to box you in. */
+  /* a car in pursuit or LKP search. During search (c.target set), stays on the road network sweeping
+     toward assigned search waypoints without magically ramming the unseen player. */
   pursue(c, dt, P, vehicles) {
-    const T = c.target || P, driving = vehicles && vehicles.car, tx0 = driving ? driving.x : T.x, tz0 = driving ? driving.z : T.z;
+    const searching = !!c.target;
+    const T = c.target || P, driving = !searching && vehicles && vehicles.car, tx0 = driving ? driving.x : T.x, tz0 = driving ? driving.z : T.z;
     const d = Math.hypot(tx0 - c.x, tz0 - c.z), fx = Math.sin(c.a), fz = Math.cos(c.a), W = this.world;
     if (c.stun > 0) { c.stun -= dt; c.speed *= 1 - Math.min(1, dt * 3); this.move(c, dt, 0); return; }
     if (c.rev > 0) { c.rev -= dt; c.speed += (-3 - c.speed) * Math.min(1, dt * 3); this.move(c, dt, c.revSteer); if (c.rev <= 0) { c.speed = 0; c.still = 0; } return; }
+    // while searching (player unseen), stay strictly on the road network cruising between LKP search points
+    if (searching) {
+      if (c.mode !== "road") { c.mode = "road"; this.snapCop(c); }
+      if ((c.planT = (c.planT || 0) - dt) <= 0) this.planCop(c, tx0, tz0, null);
+      if (!c.w.turn && !c.next) c.next = this.chooseNext(c, this.nextLane(c) || this.towards(c, tx0, tz0));
+      this.drive(c, dt, true);
+      return;
+    }
     // can they drive straight at it? close, and nothing solid in between
     if ((c.losT = (c.losT || 0) - dt) <= 0) { c.losT = 0.3; const a = new THREE.Vector3(c.x, (c.y || 0) + 0.8, c.z), b = new THREE.Vector3(tx0, (c.y || 0) + 0.8, tz0); c.los = d < 45 && W.grid.hit(a, b).t >= 1; }
     let tx, tz, want;
@@ -823,7 +835,7 @@ export class Traffic {
         if (sp > 9 && along < 0 && along > -6 && Math.abs(lat) < 3.5) { const side = Math.sign(lat) || 1; tx = driving.x - bx * 1.6 + bz * side * 0.4; tz = driving.z - bz * 1.6 - bx * side * 0.4; want = sp + 3; }
         else want = Math.min(30, 10 + d * 1.0);
         c.stopT = d < 9 && Math.abs(driving.speed) < 2 ? (c.stopT || 0) + dt : 0; if (c.stopT > 2) { want = 0; if (c.speed < 1) c.deployed = true; }
-      } else { const stopAt = 6; want = d < stopAt ? 0 : Math.min(22, (d - stopAt) * 1.5 + 2); if (d < stopAt + 0.5 && c.speed < 1) c.deployed = true; }
+      } else { const stopAt = c.swat ? 9 : 6; want = d < stopAt ? 0 : Math.min(22, (d - stopAt) * 1.5 + 2); if (d < stopAt + 0.5 && c.speed < 1) c.deployed = true; }
       // a wall in the way of the turn: slow right down
       const ahead = new THREE.Vector3(c.x + fx * Math.max(4, c.speed * 0.9), (c.y || 0) + 0.8, c.z + fz * Math.max(4, c.speed * 0.9));
       if (W.grid.hit(new THREE.Vector3(c.x, (c.y || 0) + 0.8, c.z), ahead).t < 1) want = Math.min(want, 5);
@@ -859,13 +871,17 @@ export class Traffic {
     return Math.abs(d) < 0.35 ? 0 : d > 0 ? -1 : 1;
   }
   lights(dt) {
-    if (!this.signals.length || (this.st = (this.st || 0) + dt) < 0.3) return;
+    if (!this.signals.length || (this.st = (this.st || 0) + dt) < 0.2) return;
     this.st = 0; const props = this.world.props, m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), zero = new THREE.Vector3(0, 0, 0), pos = new THREE.Vector3();
     this.signals.forEach((sg, i) => {
-      const g = this.green(sg.node, sg.end); q.setFromAxisAngle(UP, sg.a); pos.set(sg.x, 0, sg.z);
-      m.compose(pos, q, g ? zero : one); props.redMesh.setMatrixAt(i, m); m.compose(pos, q, g ? one : zero); props.greenMesh.setMatrixAt(i, m);
+      const left = this.greenLeft(sg.node, sg.end), isRed = left <= 0, isAmb = left > 0 && left < AMBER, isGrn = left >= AMBER;
+      q.setFromAxisAngle(UP, sg.a); pos.set(sg.x, 0, sg.z);
+      m.compose(pos, q, isRed ? one : zero); props.redMesh.setMatrixAt(i, m);
+      if (props.amberMesh) { m.compose(pos, q, isAmb ? one : zero); props.amberMesh.setMatrixAt(i, m); }
+      m.compose(pos, q, isGrn ? one : zero); props.greenMesh.setMatrixAt(i, m);
     });
     props.redMesh.instanceMatrix.needsUpdate = props.greenMesh.instanceMatrix.needsUpdate = true;
+    if (props.amberMesh) props.amberMesh.instanceMatrix.needsUpdate = true;
   }
   // you on foot: don't walk through cars (any car that isn't solid on the grid)
   push(p, r) { if (this.V) this.V.pushOut(p, r); }

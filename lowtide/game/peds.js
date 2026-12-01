@@ -178,9 +178,23 @@ export async function spawnPeds(scene, world, o = {}) {
     const mixer = new THREE.AnimationMixer(h.group), act = {};
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
     act.idle.setEffectiveWeight(1);
-    const pd = { cop: true, active: false, voice: { female: p.sex < 0.5, pitch: 0.95 + R() * 0.1, age: p.age }, h, mixer, act, head: h.bones.find((b) => b.name === "head"), neck: h.bones.find((b) => b.name === "neck01"),
+    const head = h.bones.find((b) => b.name === "head");
+    const helmet = new THREE.Group();
+    const hMat = new THREE.MeshLambertMaterial({ color: 0x181b20, flatShading: true });
+    helmet.add(new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), hMat));
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, 0.06), new THREE.MeshLambertMaterial({ color: 0x0d141c }));
+    visor.position.set(0, 0.015, 0.095); helmet.add(visor);
+    helmet.position.set(0, 0.055, -0.005); helmet.visible = false;
+    if (head) head.add(helmet);
+    const pd = { cop: true, swat: false, helmet, active: false, voice: { female: p.sex < 0.5, pitch: 0.95 + R() * 0.1, age: p.age }, h, mixer, act, head, neck: h.bones.find((b) => b.name === "neck01"),
       speed: 1.6, baseSpeed: 1.6, run: 5.2 + R() * 0.6, wW: 0, rW: 0, cW: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0, side: 0, stagger: 0, down: 0, free: null, anger: 0, bumpT: -9, brave: 1, fear: null, cower: 0, pause: 0 };
     h.group.visible = false; scene.add(h.group); peds.push(pd); return pd;
+  }
+  function setSwat(pd, on) {
+    if (!pd || !pd.cop) return;
+    pd.swat = !!on;
+    if (pd.helmet) pd.helmet.visible = pd.swat;
+    pd.h.group.traverse((m) => { if (m.isMesh && m.name === "outfit" && m.material) m.material.color.set(pd.swat ? 0x1b1e24 : 0x2b3b6e); });
   }
   // someone behind a counter: an ordinary person, kept off the street (interiors.js places them)
   // someone to drive the cars near the player (vehicles.js seats them), kept off the street until then
@@ -608,11 +622,11 @@ export async function spawnPeds(scene, world, o = {}) {
       if (pd.inCar) {
         if (gore && hit.point) gore.hit(hit.point, hit.dir || new THREE.Vector3(0, 0, 1), 1.4, this.fx);
         pd.hp -= hit.head ? 1000 : hit.damage; if (pd.hp > 0) return "hurt";
-        pd.dead = true; const c = pd.inCar; if (c.occ) c.occ.dead = true; if (sfx.rattle) setTimeout(() => sfx.rattle(pd.voice, distTo(pd)), 400); return "dead";
+        pd.dead = true; const c = pd.inCar; if (c.occ) c.occ.dead = true; if (refs.onDriverKilled) refs.onDriverKilled(c); if (sfx.rattle) setTimeout(() => sfx.rattle(pd.voice, distTo(pd)), 400); return "dead";
       }
       if (gore && hit.point) gore.hit(hit.point, hit.dir || new THREE.Vector3(0, 0, 1), hit.blunt ? hit.blunt : hit.head ? 2.8 : (hit.force || 0) > 6 ? 1.9 : 1.1, this.fx);
       if (pd.dead) { if (pd.rag) { pd.rag.impulse(hit.point, hit.dir, 2.5); pd.rag.sleep = 0; } return "body"; }
-      pd.hp -= hit.head ? 1000 : hit.damage;
+      pd.hp -= hit.head ? 1000 : hit.damage * (pd.swat ? 0.65 : 1);
       if (pd.hp <= 0) {
         die(pd, { point: hit.point, dir: hit.dir, force: hit.force || (hit.head ? 3 : 4.5) });
         // a scream cut short, then the rattle (a headshot is quiet)
@@ -620,7 +634,7 @@ export async function spawnPeds(scene, world, o = {}) {
         if (sfx.rattle) setTimeout(() => sfx.rattle(pd.voice, distTo(pd)), hit.head ? 300 : 700 + Math.random() * 500);
         return "dead";
       }
-      if (pd.cop) { pd.stagger = 0.35; if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd)); return "hurt"; }   // police.js decides what they do about it
+      if (pd.cop) { pd.stagger = pd.swat ? 0.18 : 0.35; if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd)); return "hurt"; }   // police.js decides what they do about it
       if (pd.down > 0 && pd.rag) { pd.rag.impulse(hit.point, hit.dir, hit.force || 2.5); pd.rag.sleep = 0; pd.down = Math.max(pd.down, 1.5); return "hurt"; }
       if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd));
       // a car puts a sleeper on the ground; they get back up from the ragdoll and run, or fight if they're angry enough
@@ -648,7 +662,7 @@ export async function spawnPeds(scene, world, o = {}) {
       if (quiet <= 0) say(BUMP[(R() * BUMP.length) | 0], pd, "angry");
     },
     // kind: what happened ("gun", or "car" when someone's been hit by one) picks what they shout
-    knock, bumped, squareUp, makeCop, makeNpc, makeDriver, makeHomeless, toStreet,
+    knock, bumped, squareUp, makeCop, setSwat, makeNpc, makeDriver, makeHomeless, toStreet,
     // someone you've spoken to: they stop and look, and maybe nod or shake their head
     react(pd, gest, pause = 2) { if (pd.dead || pd.down > 0) return; pd.pause = Math.max(pd.pause || 0, pause); if (gest && pd.act[gest]) { pd.gest = gest; pd.gW = 1; pd.act[gest].time = 0; } },
     get drivers() { return peds.filter((pd) => pd.driver); },
@@ -685,7 +699,8 @@ export async function spawnPeds(scene, world, o = {}) {
     alarm(x, z, r = 40, shout = true, kind = "gun") {
       let nearest = null, nd = Infinity;
       for (let i = 0; i < peds.length; i++) {
-        const pd = peds[i]; if (i >= limit && !pd.homeless && !(pd.driver && pd.out)) continue;
+        const pd = peds[i]; if (pd.cop || pd.npc) continue;
+        if (i >= limit && !pd.homeless && !(pd.driver && pd.out)) continue;
         const g = pd.h.group.position, d = Math.hypot(g.x - x, g.z - z);
         if (d > r || pd.dead || pd.down > 0 || pd.inCar || !pd.h.group.visible) continue;
         if (pd.free && pd.free.mode === "fight") { if (kind === "fight") continue; pd.free.mode = "back"; }
@@ -705,12 +720,12 @@ export async function spawnPeds(scene, world, o = {}) {
     // keep the player from walking through people; a sprinting player knocks them off their stride
     push(p, r, speed) {
       for (let i = 0; i < peds.length; i++) {
-        const pd = peds[i]; if (i >= limit && !pd.homeless && !(pd.driver && pd.out)) continue;
+        const pd = peds[i]; if (i >= limit && !pd.homeless && !(pd.driver && pd.out) && !pd.cop) continue;
         if (pd.dead || pd.down > 0 || pd.inCar || !pd.h.group.visible) continue;
         const g = pd.h.group.position, dx = p.x - g.x, dz = p.z - g.z, dd = Math.hypot(dx, dz), m = r + 0.3;
         if (dd < m && dd > 1e-4) {
           p.x = g.x + dx / dd * m; p.z = g.z + dz / dd * m;
-          bumped(pd, p.x, p.z, speed || 0);
+          if (!pd.cop && !pd.npc) bumped(pd, p.x, p.z, speed || 0);
         }
       }
     }

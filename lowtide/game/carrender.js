@@ -238,8 +238,8 @@ export class Fleet {
         const [fx, fy, fz] = G.ind[0], [rx, ry, rz] = G.ind[1], sides = c.ind === 2 ? [1, -1] : [c.ind < 0 ? 1 : -1];
         for (const s of sides) for (const [x, y, z] of [[fx * s, fy, fz + 0.01], [rx * s, ry, rz - 0.01]]) { _l.compose(_v.set(x, y, z), _q.identity(), _p.set(0.13, 0.09, 0.05)); _m.multiplyMatrices(M, _l); this.inds.setMatrixAt(ni++, _m); }
       }
-      // the police: red and blue taking turns (steady while parked with the siren off)
-      if (c.cop && nbar < 24) {
+      // the police: red and blue taking turns (off while on calm ambient patrol; steady while parked with siren off)
+      if (c.cop && (!c.patrol || c.siren) && nbar < 24) {
         const f = flash(c.i || 0), y = m.cab.roof + 0.13, z = (m.cab.zrf + m.cab.zrr) / 2;
         _l.compose(_v.set(0.3, y, z), _q.identity(), _p.set(0.5, 0.12, 0.22)); _m.multiplyMatrices(M, _l);
         if (!c.siren || f < 0.5) this.barR.setMatrixAt(nbar, _m); else this.barR.setMatrixAt(nbar, _l.makeScale(0, 0, 0));

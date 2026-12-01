@@ -55,8 +55,9 @@ export const MODELS = [
     lamps: { head: [2.5, 0.8, 0.68], tail: [-2.51, 1.0, 0.86] }, seat: [0.44, 0.78, 0.0], wheelAt: [0.44, 1.18, 0.56],
     phys: { mass: 2250, power: 160, top: 40, grip: 0.9, cg: 0.85, drag: 0.55, brake: 0.9 } }
 ];
-// two liveries on the Marlin: the island's police and its cabs (their own colours, built in)
+// three liveries: the island's police cruiser, tactical SWAT van, and cabs (their own colours, built in)
 MODELS.push(Object.assign({}, MODELS[0], { id: "cruiser", name: "Safety Cruiser", livery: "police", phys: Object.assign({}, MODELS[0].phys, { power: 210, top: 60, grip: 1.08 }) }));
+MODELS.push(Object.assign({}, MODELS[5], { id: "swat", name: "MKPD Tactical", livery: "swat", phys: Object.assign({}, MODELS[5].phys, { mass: 2800, power: 260, top: 52, grip: 1.02 }) }));
 MODELS.push(Object.assign({}, MODELS[0], { id: "cab", name: "Keys Cab", livery: "taxi" }));
 export const MODEL = Object.fromEntries(MODELS.map((m, i) => [m.id, Object.assign(m, { index: i })]));
 // how common each is on the street, and the paints each comes in
@@ -69,6 +70,27 @@ export const PAINTS = {
 };
 export function pickModel(R) { const tot = STREET.reduce((a, s) => a + s[1], 0); let r = R() * tot; for (const [id, w] of STREET) { r -= w; if (r <= 0) return MODEL[id]; } return MODEL.marlin; }
 export function pickPaint(m, R) { if (m.livery) return 0xffffff; const P = PAINTS[m.id] || PAINTS.default; return P[(R() * P.length) | 0]; }
+// human-readable car description for police radio & PA drones ("a red coupe", "a stolen police cruiser")
+const KIND_WORD = { saloon: "sedan", hatchback: "hatchback", estate: "station wagon", pickup: "pickup truck", coupe: "coupe", van: "van" };
+export function describeCar(c) {
+  if (!c || !c.m) return "a vehicle";
+  if (c.m.livery === "police") return "a stolen police cruiser";
+  if (c.m.livery === "swat") return "a stolen tactical van";
+  if (c.m.livery === "taxi") return "a yellow cab";
+  const col = new THREE.Color(c.paint ?? 0x8a8d92), hsl = {}; col.getHSL(hsl);
+  let name = "grey";
+  if (hsl.l > 0.65) name = "white";
+  else if (hsl.l < 0.06) name = "black";
+  else if (hsl.s < 0.14) name = hsl.l > 0.32 ? "silver" : "grey";
+  else if (hsl.h < 0.04 || hsl.h > 0.94) name = hsl.l < 0.16 ? "maroon" : "red";
+  else if (hsl.h < 0.1) name = hsl.l < 0.16 ? "brown" : "orange";
+  else if (hsl.h < 0.18) name = hsl.l > 0.3 ? "yellow" : "tan";
+  else if (hsl.h < 0.45) name = "green";
+  else if (hsl.h < 0.68) name = "blue";
+  else name = "purple";
+  const word = KIND_WORD[c.m.kind] || c.m.kind || "car";
+  return `${/^[aeiou]/.test(name) ? "an" : "a"} ${name} ${word}`;
+}
 
 /* ---------------- building ---------------- */
 // a polygon clipped to z0 <= z <= z1 (Sutherland-Hodgman, twice)
@@ -171,8 +193,8 @@ const CACHE = new Map();
 export function buildModel(m, fine = 0.22) {
   const key = m.id + ":" + fine; if (CACHE.has(key)) return CACHE.get(key);
   const P = new Parts(), G = new Parts(), D = new Parts(), DG = new Parts(), c = m.cab, hw = m.W / 2, sil = silhouette(m);
-  const police = m.livery === "police", taxi = m.livery === "taxi";
-  const BODY = police ? [0.07, 0.075, 0.09] : taxi ? [0.92, 0.72, 0.12] : [1, 1, 1], PAINT = police || taxi ? 0 : 1, DOORC = police ? [0.92, 0.92, 0.9] : BODY;
+  const swat = m.livery === "swat", police = m.livery === "police" || swat, taxi = m.livery === "taxi";
+  const BODY = swat ? [0.06, 0.065, 0.08] : police ? [0.07, 0.075, 0.09] : taxi ? [0.92, 0.72, 0.12] : [1, 1, 1], PAINT = police || taxi ? 0 : 1, DOORC = swat ? [0.09, 0.095, 0.11] : police ? [0.92, 0.92, 0.9] : BODY;
   const zEnd = m.outline[0][0], zTail = m.outline[m.outline.length - 1][0];
   // nose: solid, to the cabin's front
   P.add(extrude(clipZ(sil, c.zf, 9), -hw, hw, 0.07), BODY, PAINT, 0, true);

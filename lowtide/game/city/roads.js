@@ -165,7 +165,7 @@ export function buildRoads(mask) {
     e.pl = { pts, cum: cumul(pts) }; e.L = e.pl.cum[e.pl.cum.length - 1];
     A.ends.push({ e, start: true }); B.ends.push({ e, start: false });
   }
-  // how far each road stops short of a junction so the kerbs can turn the corner
+  // how far each road stops short of a junction so the kerbs can turn the corner cleanly without overlap
   for (const n of nodes) {
     n.deg = n.ends.length;
     const maxR = n.deg > 1 ? Math.min(...n.ends.map((d) => d.e.L)) * 0.35 : 0;
@@ -174,16 +174,44 @@ export function buildRoads(mask) {
       const p = at(d.e.pl, d.start ? n.r : d.e.L - n.r), sgn = d.start ? 1 : -1;
       d.dir = v2(p.tx * sgn, p.tz * sgn); d.p = v2(p.x, p.z); d.n = v2(-d.dir.z, d.dir.x);     // n: the counter-clockwise side
       d.ang = Math.atan2(d.dir.z, d.dir.x);
+      d.sCCW = n.r; d.sCW = n.r;
     }
     n.ends.sort((a, b) => a.ang - b.ang);
+    // on acute corners, push the sidewalk setback out so the two straight sidewalks meet cleanly instead of clipping
+    if (n.deg > 1) {
+      for (let k = 0; k < n.ends.length; k++) {
+        const A = n.ends[k], B = n.ends[(k + 1) % n.ends.length];
+        const dot = Math.max(-1, Math.min(1, A.dir.x * B.dir.x + A.dir.z * B.dir.z));
+        if (dot > -0.82) {
+          const th = Math.acos(dot);
+          const ra = A.e.w / 2 + SIDEWALK, rb = B.e.w / 2 + SIDEWALK;
+          const needA = (rb + ra * dot) / Math.max(0.25, Math.sin(th)) + 0.8;
+          const needB = (ra + rb * dot) / Math.max(0.25, Math.sin(th)) + 0.8;
+          A.sCCW = Math.max(A.sCCW, Math.min(needA, A.e.L * 0.42));
+          B.sCW = Math.max(B.sCW, Math.min(needB, B.e.L * 0.42));
+        }
+      }
+    }
   }
-  for (const e of E) { e.s0 = N[e.a].r; e.s1 = e.L - N[e.b].r; }
+  for (const e of E) {
+    const nA = N[e.a], nB = N[e.b];
+    const dA = nA.ends.find((d) => d.e === e && d.start), dB = nB.ends.find((d) => d.e === e && !d.start);
+    e.s0 = nA.r; e.s1 = e.L - nB.r;
+    // per-side sidewalk intervals: side +1 is CCW at start (nA) and CW at end (nB); side -1 is the opposite
+    e.s0P = dA ? dA.sCCW : e.s0; e.s1P = dB ? e.L - dB.sCW : e.s1;
+    e.s0M = dA ? dA.sCW : e.s0; e.s1M = dB ? e.L - dB.sCCW : e.s1;
+  }
 
   /* the mask: pavements, then roads, then junction discs, then kerb corners back on top */
   const corners = [], caps = [];
   for (const e of E) for (let i = 1; i < e.pl.pts.length; i++) mask.capsule(e.pl.pts[i - 1], e.pl.pts[i], e.w / 2 + SIDEWALK, 1);
   for (const e of E) for (let i = 1; i < e.pl.pts.length; i++) mask.capsule(e.pl.pts[i - 1], e.pl.pts[i], e.w / 2, 2, true);
   for (const n of nodes) if (n.deg > 1) mask.capsule(n, n, n.r - 1, 2, true);
+  const armFrame = (d, s) => {
+    const p = at(d.e.pl, d.start ? s : d.e.L - s), sgn = d.start ? 1 : -1;
+    const dir = v2(p.tx * sgn, p.tz * sgn);
+    return { p: v2(p.x, p.z), dir, n: v2(-dir.z, dir.x) };
+  };
   for (const n of nodes) {
     if (n.deg === 1) {   // a dead end: a turning circle, pavement round the back
       const d = n.ends[0], w = d.e.w / 2, ring = (r) => { const o = []; for (let k = 0; k <= 10; k++) { const a = Math.PI / 2 + Math.PI * k / 10, c = Math.cos(a), s = Math.sin(a); o.push(v2(n.x + d.n.x * r * s + d.dir.x * r * c, n.z + d.n.z * r * s + d.dir.z * r * c)); } return o; };
@@ -193,12 +221,46 @@ export function buildRoads(mask) {
     }
     for (let k = 0; k < n.ends.length; k++) {
       const A = n.ends[k], B = n.ends[(k + 1) % n.ends.length], wa = A.e.w / 2, wb = B.e.w / 2;
+      const fA = armFrame(A, A.sCCW), fB = armFrame(B, B.sCW);
+      const dot = fA.dir.x * fB.dir.x + fA.dir.z * fB.dir.z;
+      const straight = dot < -0.82;
       const curve = (ra, rb) => {
-        const a = v2(A.p.x + A.n.x * ra, A.p.z + A.n.z * ra), b = v2(B.p.x - B.n.x * rb, B.p.z - B.n.z * rb);
-        const c = meet(a, v2(-A.dir.x, -A.dir.z), b, v2(-B.dir.x, -B.dir.z)) || v2((a.x + b.x) / 2 * 0.7 + n.x * 0.3, (a.z + b.z) / 2 * 0.7 + n.z * 0.3);
+        const a = v2(fA.p.x + fA.n.x * ra, fA.p.z + fA.n.z * ra), b = v2(fB.p.x - fB.n.x * rb, fB.p.z - fB.n.z * rb);
+        const mid = v2((a.x + b.x) / 2, (a.z + b.z) / 2);
+        if (straight) return quadBez(a, mid, b, 8);
+        const m = meet(a, v2(-fA.dir.x, -fA.dir.z), b, v2(-fB.dir.x, -fB.dir.z));
+        const maxD = Math.hypot(b.x - a.x, b.z - a.z) * 1.8 + 4;
+        const c = m && Math.hypot(m.x - mid.x, m.z - mid.z) < maxD ? m : mid;
         return quadBez(a, c, b, 8);
       };
-      const inner = curve(wa, wb), outer = curve(wa + SIDEWALK, wb + SIDEWALK);
+      const inner = curve(wa, wb);
+      let outer = curve(wa + SIDEWALK, wb + SIDEWALK);
+      // guarantee outer never crosses inside inner or pinches on ultra-tight short edges (e.g. Palm Square ring)
+      const isFlipped = () => {
+        for (let i = 1; i < inner.length; i++) {
+          const a = inner[i - 1], b = inner[i], d = outer[i - 1], e = outer[i];
+          const cr1 = (b.x - a.x) * (d.z - a.z) - (b.z - a.z) * (d.x - a.x);
+          const cr2 = (e.x - d.x) * (b.z - d.z) - (e.z - d.z) * (b.x - d.x);
+          if (cr1 * cr2 > 0) return true;
+        }
+        return false;
+      };
+      if (isFlipped()) {
+        const mx = (outer[0].x + outer[outer.length - 1].x) / 2, mz = (outer[0].z + outer[outer.length - 1].z) / 2;
+        const dx = mx - n.x, dz = mz - n.z, dl = Math.hypot(dx, dz) || 1;
+        const needR = Math.max(dl, Math.hypot(outer[0].x - n.x, outer[0].z - n.z), Math.hypot(outer[outer.length - 1].x - n.x, outer[outer.length - 1].z - n.z));
+        const apex = v2(n.x + dx / dl * needR, n.z + dz / dl * needR);
+        outer = inner.map((p, i) => {
+          if (i === 0) return outer[0];
+          if (i === inner.length - 1) return outer[outer.length - 1];
+          const p0 = inner[i - 1], p1 = inner[i + 1], tx = p1.x - p0.x, tz = p1.z - p0.z, tl = Math.hypot(tx, tz) || 1;
+          let ox = -tz / tl, oz = tx / tl;
+          if (ox * (n.x - p.x) + oz * (n.z - p.z) > 0) { ox = -ox; oz = -oz; }
+          const cand = v2(p.x + ox * SIDEWALK, p.z + oz * SIDEWALK);
+          return v2(cand.x * 0.5 + apex.x * 0.5, cand.z * 0.5 + apex.z * 0.5);
+        });
+        if (isFlipped()) outer = inner.map(() => apex);
+      }
       corners.push({ n, A, B, inner, outer });
       mask.poly(inner.concat(outer.slice().reverse()), 1);
     }
@@ -207,8 +269,9 @@ export function buildRoads(mask) {
   /* pedestrian lanes: down the middle of each pavement */
   const lanes = [];
   for (const e of E) for (const side of [1, -1]) {
-    if (e.s1 <= e.s0) continue;
-    const pl = slice(e.pl, e.s0, e.s1, side * (e.w / 2 + SIDEWALK / 2));
+    const s0 = side > 0 ? e.s0P : e.s0M, s1 = side > 0 ? e.s1P : e.s1M;
+    if (s1 <= s0 + 0.5) continue;
+    const pl = slice(e.pl, s0, s1, side * (e.w / 2 + SIDEWALK / 2));
     lanes.push({ e, side, ...pl, L: pl.cum[pl.cum.length - 1], ends: [null, null] });
   }
   const laneOf = (e, side) => lanes.find((l) => l.e === e && l.side === side);

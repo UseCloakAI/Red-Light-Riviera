@@ -123,9 +123,26 @@ export class Vehicles {
     if (c === this.car && v > 9) { if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, Math.min(1.2, v / 18)); if (this.life && v > 14) this.life.damage((v - 14) * 2.2, { force: 0, cause: "crash" }); }
     if (c.occ && !c.occ.player && v > 20 && Math.random() < 0.5) c.occ.dead = true;
     if (c.occ && v > 6) c.stun = Math.max(c.stun || 0, 1.5 + v * 0.1);
+    if (c.runaway && !c.runaway.crashed && v > 2.2) { c.runaway.crashed = true; c.coast = false; }
+  }
+  // an NPC driver was shot and killed at the wheel: keep driving how it was until it crashes, then stop
+  driverKilled(c) {
+    if (!c || c === this.car) return;
+    if (c.occ) { c.occ.dead = true; if (c.occ.pd) { c.occ.pd.dead = true; c.occ.pd.hp = 0; } }
+    const sp = Math.max(c.speed || 0, Math.hypot(c.vx || 0, c.vz || 0));
+    if (c.ai && sp > 0.1) { c.vx = Math.sin(c.a) * sp; c.vz = Math.cos(c.a) * sp; }
+    c.ai = false; c.wasAi = false; c.pursue = false;
+    if (this.traffic) this.traffic.uncommit(c);
+    this.wake(c);
+    if (sp > 0.8) {
+      c.runaway = { thr: Math.max(0.45, Math.min(0.85, sp / 16)), steer: Math.max(-0.35, Math.min(0.35, (c.steer || 0) * 0.6)), crashed: false, t: 0 };
+      c.coast = false;
+    } else {
+      c.runaway = null; c.coast = true;
+    }
   }
   // a round hits car c at (x, y, z), travelling along (dx, dz): a small dent going in, the glass it goes through,
-  // and whoever's at the wheel if it finds them (the car rolls on without them)
+  // and whoever's at the wheel if it finds them (the car keeps driving until it crashes)
   shot(c, x, y, z, dx, dz) {
     this.hurt(c, 9);
     const k = this.seats.keys(c), d = this.fleet.detail(c); this.fleet.matrix(c, _m); _mi.copy(_m).invert();
@@ -133,9 +150,8 @@ export class Vehicles {
     d.hit(lp, ln, 3, 0.25);
     if (lp.y > k.belt - 0.05) for (const [list, g] of [[d.panes, d.glass], [d.doorPanes, d.doorGlass], [d.doorPanes2, d.doorGlass2]]) for (const pn of list) if (pn.ok && Math.hypot(pn.c[0] - lp.x, pn.c[1] - lp.y, pn.c[2] - lp.z) < 0.75) { d.smash(g, pn); if (this.sfx.glass) this.sfx.glass(0.6); if (this.fx) this.fx.sparks(new THREE.Vector3(x, y, z), 12, new THREE.Vector3(dx, 0.4, dz), 2.2, 0xbfe2ff, 0.45); }
     if (c.occ && !c.occ.player && !c.occ.dead && lp.y > k.belt - 0.25 && Math.abs(lp.x - k.sx) < 0.5 && lp.z > k.sz - 0.6 && lp.z < k.sz + 0.5) {
-      c.occ.dead = true; if (c.occ.pd) { c.occ.pd.dead = true; c.occ.pd.hp = 0; }
       if (this.peds && this.peds.fx && this.life && this.life.gore) this.life.gore.hit(new THREE.Vector3(x, y, z), new THREE.Vector3(dx, 0, dz), 1.6, this.peds.fx);
-      if (c.ai || this.dyn.has(c)) { this.wake(c); c.coast = true; }
+      this.driverKilled(c);
       if (this.peds) this.peds.alarm(c.x, c.z, 30, true, "gun");
     }
   }
@@ -294,7 +310,7 @@ export class Vehicles {
     }
     if (c.rage && this.sfx.horn) { this.sfx.horn(Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z)); } c.rage = false;
     if (c.wasAi && c.ai && !c.wreck && c.occ && !c.occ.dead && c.health > 25 && this.traffic && this.traffic.resume(c)) { c.wasAi = false; return; }
-    c.wasAi = false;
+    c.wasAi = false; c.runaway = null;
     if (c.ai) { c.ai = false; c.taken = true; }
     if (!c.obb && !c.hidden) { c.obb = this.world.grid.obb(c.x, c.z, c.S.hw, c.S.hl, -c.a, (c.y || 0) + (c.m ? c.m.cab.roof : 1.5)); c.obb.car = c; }
     // a driver that can still walk gets out after a crash and gets away from it
@@ -309,7 +325,15 @@ export class Vehicles {
     const n = Math.min(8, Math.ceil(dt * HZ)), h = dt / n, near = this.nearCars(list);
     for (let k = 0; k < n; k++) {
       for (const c of list) {
-        const ctl = c === this.car ? this.ctl : (c.ctl || (c.occ && !c.occ.dead ? { thr: 0, brk: c.stun > 0 ? 0.5 : 0.25, steer: 0 } : c.coast ? COAST : REST));
+        let ctl;
+        if (c === this.car) ctl = this.ctl;
+        else if (c.ctl) ctl = c.ctl;
+        else if (c.runaway) {
+          c.runaway.t += h;
+          if (c.runaway.t > 12) c.runaway.crashed = true;
+          ctl = c.runaway.crashed ? { thr: 0, brk: 0.75, steer: 0 } : { thr: c.runaway.thr, brk: 0, steer: c.runaway.steer };
+        } else if (c.occ && !c.occ.dead) ctl = { thr: 0, brk: c.stun > 0 ? 0.5 : 0.25, steer: 0 };
+        else ctl = c.coast ? COAST : REST;
         if (Math.abs(c.flip || 0) > 1.1) this.slide(c, h); else step(c, ctl, h, this.env);
         if (c !== this.car) c.brake = ctl.brk > 0.15;
       }
