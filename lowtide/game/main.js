@@ -193,8 +193,13 @@ export async function start(o) {
   // fast travel: haze thins with altitude so the island reads from the sky
   const fogMats = []; scene.traverse((m) => { if (m.material && m.material.uniforms && m.material.uniforms.uFogD) fogMats.push(m.material.uniforms.uFogD); });
   let FOG0 = scene.fog.density;
-  const setFog = (k) => { const d = FOG0 * (1 - 0.72 * k); scene.fog.density = d; for (const u of fogMats) u.value = d; };
-  const travel = new Travel({ world, player, rig, camera, blit, sfx: o.sfx || {}, hud, vehicles, life, setFog, onArrive: (sp) => { stats.trips++; hud.area = null; } });
+  // and the dusk/dawn haze (pink, purple) goes neutral up there, so the island isn't seen through a rose filter
+  const _fogN = new THREE.Color();
+  const setFog = (k) => {
+    const d = FOG0 * (1 - 0.9 * k); scene.fog.density = d; for (const u of fogMats) u.value = d;
+    if (k > 0) { const c = scene.fog.color, l = c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722; c.lerp(_fogN.setRGB(l * 0.9, l * 0.97, l * 1.1), Math.min(1, k * 1.3)); }
+  };
+  const travel = new Travel({ scene, sky, world, player, rig, camera, blit, sfx: o.sfx || {}, hud, vehicles, life, setFog, onArrive: (sp) => { stats.trips++; hud.area = null; } });
   /* headshots: every one counts; the first, and every few after, rides the bullet cam */
   const bulletcam = new BulletCam({ scene, camera, rig, blit, sfx: o.sfx || {}, hud, world });
   let heads = 0, nextCine = 1;
@@ -430,10 +435,11 @@ export async function start(o) {
     const inLight = indoors && interiors && interiors.inside ? interiors.inside.light : null;
     sky.update(t, player.pos, camera.position, clockMin, dt, inLight);
     FOG0 = sky.fogDensity * (low ? 1.45 : 1);
-    if (!travel.active) setFog(0);
+    setFog(travel.active ? travel.alt : 0);   // after sky.update, which resets the fog every frame
     blit.mat.uniforms.uTime.value = t;
     blit.mat.uniforms.uMoodVig.value = indoors ? 0.24 : sky.moodVig;
     blit.mat.uniforms.uMoodTint.value.copy(indoors ? _white : sky.moodTint);
+    if (travel.active && travel.alt > 0) { blit.mat.uniforms.uMoodTint.value.lerp(_white, travel.alt); blit.mat.uniforms.uMoodVig.value *= 1 - 0.6 * travel.alt; }
     vehicles.env.wetness = sky.wetness;
     if (vehicles.fleet && vehicles.fleet.setNight) vehicles.fleet.setNight(sky.nightFactor);
     if (o.sfx && o.sfx.weather) o.sfx.weather(sky.rainLevel, indoors);
@@ -498,7 +504,7 @@ export async function start(o) {
     const fading = interiors.fadeT > 0;
     const menuNow = !!interiors.shopMenu;
     if (input.locked && !down) {
-      const used = usedDoor || fading || interiors.watching || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, input));
+      const used = usedDoor || fading || interiors.watching || interiors.grabbing || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, input));
       inCar = vehicles.driving;
       if (!inCar && !used && !talking) arsenal.update(dt, input);
       else arsenal.suspend(inCar || homeLife.active || interiors.watching || menuNow || fading);
@@ -513,6 +519,7 @@ export async function start(o) {
     rig.car = vehicles.car;
     if (homeLife.active) { player.animate(dw); homeLife.pose(dt); }
     else if (interiors.watching) { interiors.watchStep(dt); player.animate(dw); interiors.poseWatcher(dt); }
+    else if (interiors.grabbing) { interiors.grabStep(dt); player.animate(dw); interiors.poseGrab(dt); }
     else if (menuNow) { player.animate(dw); }
     else if (input.locked && !inCar && !down && !vehicles.busy) { player.update(dw, input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
     else if (!inCar && !down && !vehicles.busy) player.animate(dw);

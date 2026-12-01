@@ -739,6 +739,32 @@
       });
       return h;
     },
+    /* store hold-up alarm: an electric bell under the counter (two struck partials, hammered ~18x a second) */
+    alarmBell: function () {
+      if (!ctx) return { stop: function () {} };
+      var t = now(), bus = G(0), lp = F("lowpass", 5200, 0.7); chain(bus, lp, B.sfx); send(lp, plate, 0.25);
+      bus.gain.setValueAtTime(0, t); bus.gain.linearRampToValueAtTime(0.16, t + 0.04);
+      var am = G(0), lfo = O("square", 18, t), lg = G(0.5), dc = ctx.createConstantSource ? ctx.createConstantSource() : null;
+      chain(lfo, lg, am.gain); if (dc) { dc.offset.value = 0.5; dc.connect(am.gain); dc.start(t); }
+      am.connect(bus);
+      var os = [O("square", 1180, t), O("triangle", 2470, t), O("sine", 3310, t)], vs = [0.35, 0.3, 0.15];
+      os.forEach(function (o, i) { var g = G(vs[i]); chain(o, g, am); o.start(t); });
+      lfo.start(t);
+      return { stop: function () { var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.05); os.concat([lfo]).forEach(function (o) { try { o.stop(t2 + 0.4); } catch (e) { /* */ } }); if (dc) try { dc.stop(t2 + 0.4); } catch (e) { /* */ } } };
+    },
+    /* cash drawer: the bell ding, then the drawer rolling out and hitting its stop */
+    till: function () {
+      if (!ctx) return; var t = now();
+      var o = O("sine", 2093, t), g = G(0); perc(g, t, 0.002, 0.22, 0.9); chain(o, g, B.sfx); o.start(t); o.stop(t + 1);
+      var o2 = O("sine", 4186, t), g2 = G(0); perc(g2, t, 0.002, 0.06, 0.4); chain(o2, g2, B.sfx); o2.start(t); o2.stop(t + 0.5);
+      var n = noise("brown", t + 0.05, 0.22), bp = F("bandpass", 420, 1.2), ng = G(0); perc(ng, t + 0.05, 0.03, 0.4, 0.18); chain(n, bp, ng, B.sfx);
+      var k = noise("white", t + 0.27, 0.04), kb = F("bandpass", 1800, 2), kg = G(0); perc(kg, t + 0.27, 0.001, 0.35, 0.05); chain(k, kb, kg, B.sfx);
+    },
+    /* a handful of bills: paper riffle */
+    cash: function () {
+      if (!ctx) return; var t = now();
+      for (var i = 0; i < 4; i++) { var t2 = t + i * 0.055, n = noise("white", t2, 0.05), b = F("bandpass", 3800 + rnd() * 1500, 1.5), g = G(0); perc(g, t2, 0.002, 0.12, 0.04); chain(n, b, g, B.sfx); }
+    },
     roomTone: function (kind) {
       if (!ctx) return { stop: function () {} };
       var t = now(), bus = G(0), nodes = [], timers = []; bus.connect(B.under); send(bus, plate, 0.2);
@@ -828,20 +854,87 @@
       var s2 = noise("white", t, 0.04), sb = F("bandpass", kind === "bat" ? 1900 : 2600, kind === "bat" ? 3 : 1.2), sg = G(0); perc(sg, t, 0.0006, kind === "bat" ? 0.6 : 0.35, kind === "bat" ? 0.045 : 0.025); chain(s2, sb, sg, bus);
       if (kind === "bat") { var w = O("triangle", 760, t), wg = G(0); perc(wg, t, 0.001, 0.12, 0.09); chain(w, wg, bus); w.start(t); w.stop(t + 0.15); }
     },
-    /* fast travel, the switch: each cut of the camera is air ripping past (noise
-       through a sweeping band), a sub thump you feel, a shutter tick, and a dark
-       stab that climbs a step with each cut going up and falls going down. */
+    /* fast travel, the switch. Each cut is a stack: a shutter crack, a saturated
+       sub boom that drops in pitch into a long tail, a wide stereo whoosh (two
+       noise bands sweeping opposite ways), a metallic "shing" of inharmonic
+       partials, a tape-glitch stutter, and a dark stab that climbs a step with
+       each cut going up and falls going down. */
     switchHop: function (up, k) {
-      if (!ctx) return; var t = now(), lvl = [0.8, 0.9, 1][k] || 0.9, bus = G(lvl); bus.connect(B.sfx); send(bus, hall, 0.3); send(bus, street(), 0.15);
-      var n = noise("pink", t, 1.0), bp = F("bandpass", up ? 260 : 3200, 1.3), g = G(0);
-      bp.frequency.exponentialRampToValueAtTime(up ? 2400 + k * 900 : 220, t + 0.6);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.55, t + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85); chain(n, bp, P(up ? -0.3 : 0.3), g, bus);
-      var w = noise("white", t, 0.5), wh = F("highpass", 5000), wg = G(0); wg.gain.setValueAtTime(0.0001, t); wg.gain.exponentialRampToValueAtTime(0.12, t + 0.06); wg.gain.exponentialRampToValueAtTime(0.0001, t + 0.45); chain(w, wh, wg, bus);
-      var o = O("sine", 92 - k * 8, t), og = G(0); o.frequency.exponentialRampToValueAtTime(30, t + 0.55); perc(og, t, 0.004, 1.0, 0.6); chain(o, og, bus); o.start(t); o.stop(t + 0.8);
-      var c = noise("white", t, 0.05), cb = F("bandpass", 2600, 3), cg = G(0); perc(cg, t, 0.0005, 0.5, 0.03); chain(c, cb, cg, bus);
-      var root = (up ? 40 + k * 3 : 46 - (2 - k) * 3), sl = F("lowpass", 900, 1.2), sg = G(0); sl.frequency.exponentialRampToValueAtTime(260, t + 0.7);
-      [0, 7, 10, 15].forEach(function (iv) { var so = O("sawtooth", mtof(root + iv), t); so.detune.value = (rnd() - 0.5) * 14; chain(so, sl); so.start(t); so.stop(t + 0.9); });
-      perc(sg, t, 0.006, 0.16, 0.75); chain(sl, sg, bus); send(sg, mverb, 0.3);
+      if (!ctx) return; var t = now(), lvl = [0.85, 0.95, 1.05][k] || 0.95, bus = G(lvl), sh = ctx.createWaveShaper(); sh.curve = SAT2;
+      chain(bus, sh, B.sfx); send(bus, hall, 0.32); send(bus, street(), 0.12);
+      // crack: the shutter
+      var c = noise("white", t, 0.06), cb = F("bandpass", 3200, 2.2), cg = G(0); perc(cg, t, 0.0004, 0.7, 0.035); chain(c, cb, cg, bus);
+      var c2 = noise("white", t, 0.03), ch = F("highpass", 7000), c2g = G(0); perc(c2g, t + 0.012, 0.0004, 0.25, 0.02); chain(c2, ch, c2g, bus);
+      // boom: sub drop, driven, long tail into the big room
+      var o = O("sine", up ? 84 - k * 6 : 70 + k * 4, t), o2 = O("triangle", up ? 168 - k * 12 : 140 + k * 8, t), og = G(0), od = ctx.createWaveShaper(); od.curve = SAT2;
+      o.frequency.exponentialRampToValueAtTime(27, t + 0.7); o2.frequency.exponentialRampToValueAtTime(54, t + 0.35);
+      var o2g = G(0.35); chain(o2, o2g, od); chain(o, od, og, bus); perc(og, t, 0.003, 1.15, 0.95); send(og, mverb, 0.22);
+      o.start(t); o.stop(t + 1.1); o2.start(t); o2.stop(t + 0.5);
+      var bn = noise("brown", t, 0.6), bl = F("lowpass", 520, 0.9), bg = G(0); bl.frequency.exponentialRampToValueAtTime(90, t + 0.5); perc(bg, t, 0.003, 0.7, 0.5); chain(bn, bl, bg, bus);
+      // whoosh: two bands, panned apart, sweeping opposite directions through the cut
+      [-0.7, 0.7].forEach(function (pan, j) {
+        var n = noise("pink", t, 1.0), bp = F("bandpass", up ? 220 + j * 120 : 3600 - j * 600, 1.6), g = G(0);
+        bp.frequency.exponentialRampToValueAtTime(up ? 2800 + k * 800 + j * 500 : 200 + j * 60, t + 0.55);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.42, t + 0.09); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
+        var p = P(pan * (up ? 1 : -1)); p.pan.linearRampToValueAtTime(-pan * 0.4, t + 0.7); chain(n, bp, p, g, bus);
+      });
+      var w = noise("white", t, 0.5), wh = F("highpass", 6000), wg = G(0); wg.gain.setValueAtTime(0.0001, t); wg.gain.exponentialRampToValueAtTime(0.1, t + 0.05); wg.gain.exponentialRampToValueAtTime(0.0001, t + 0.4); chain(w, wh, wg, bus);
+      // shing: inharmonic partials, a struck plate, into the plate verb
+      var sbus = G(0.05); chain(sbus, P(up ? 0.2 : -0.2), bus); send(sbus, mverb, 0.7);
+      [1, 2.76, 5.4, 8.93].forEach(function (r, i) { var so = O("sine", (up ? 410 : 360) * Math.pow(1.06, k) * r, t), sg2 = G(0); perc(sg2, t, 0.002, [1, 0.55, 0.32, 0.18][i], 0.9 - i * 0.18); chain(so, sg2, sbus); so.start(t); so.stop(t + 1); });
+      // glitch: three tape-stutter ticks, bit-crushed square
+      for (var gi = 0; gi < 3; gi++) { var gt = t + 0.05 + gi * 0.032, gq = O("square", 1800 - gi * 420 + rnd() * 200, gt), gf = F("bandpass", 2400, 4), gg = G(0); perc(gg, gt, 0.0005, 0.07 * (1 - gi * 0.25), 0.018); chain(gq, gf, gg, bus); gq.start(gt); gq.stop(gt + 0.03); }
+      // stab: the minor chord, climbing (up) or sinking (down)
+      var root = (up ? 40 + k * 3 : 46 - (2 - k) * 3), sl = F("lowpass", 1100, 1.4), stg = G(0); sl.frequency.exponentialRampToValueAtTime(240, t + 0.8);
+      [0, 7, 10, 15, 19].forEach(function (iv) { var so = O("sawtooth", mtof(root + iv), t); so.detune.value = (rnd() - 0.5) * 16; chain(so, sl); so.start(t); so.stop(t + 1.0); });
+      perc(stg, t, 0.006, 0.14, 0.85); chain(sl, stg, bus); send(stg, mverb, 0.35);
+    },
+    // the breath in before a cut: a reversed swell (noise opening up, a tone bending into the hit), cut dead on the beat
+    switchRise: function (dur, up) {
+      if (!ctx) return; var t = now(), d = Math.max(0.12, dur || 0.22), e = t + d, bus = G(0.9); bus.connect(B.sfx); send(bus, hall, 0.18);
+      var n = noise("white", t, d + 0.02), hp = F("bandpass", up ? 900 : 4200, 0.9), g = G(0);
+      hp.frequency.exponentialRampToValueAtTime(up ? 6200 : 700, e);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32, e - 0.01); g.gain.linearRampToValueAtTime(0.0001, e + 0.012); chain(n, hp, g, bus);
+      var o = O("sine", up ? 120 : 340, t), og = G(0); o.frequency.exponentialRampToValueAtTime(up ? 340 : 90, e);
+      og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.12, e - 0.01); og.gain.linearRampToValueAtTime(0.0001, e + 0.01); chain(o, og, bus); o.start(t); o.stop(e + 0.03);
+    },
+    /* across the sky: the coast from one end of the island to the other. A low
+       rumble of air and a bright air band that both swell to the top of the arc
+       and pan across, a jet-like resonant sweep through a detuned saw cluster,
+       a sub that sinks, a high shimmer pad that blooms into the reverb, a light
+       chatter of digital ticks (the camera's motor), and a reversed swell that
+       sucks in to the drop. Everything follows the arc: up to the middle, down
+       to the end. */
+    glideWhoosh: function (dur) {
+      if (!ctx) return; var t = now(), d = Math.max(1, dur || 2), mid = t + d * 0.5, e = t + d, bus = G(0); bus.connect(B.sfx); send(bus, hall, 0.35);
+      bus.gain.setValueAtTime(0.0001, t); bus.gain.exponentialRampToValueAtTime(1, t + 0.25); bus.gain.setValueAtTime(1, e - 0.05); bus.gain.exponentialRampToValueAtTime(0.0001, e + 0.5);
+      var pan = P(-0.75); pan.pan.setValueAtTime(-0.75, t); pan.pan.linearRampToValueAtTime(0.75, e); pan.connect(bus);
+      var arc = function (g, lo, hi) { g.gain.setValueAtTime(lo, t); g.gain.linearRampToValueAtTime(hi, mid); g.gain.linearRampToValueAtTime(lo, e); };
+      // air: low rumble + bright band
+      var rn = noise("brown", t, d + 0.6), rl = F("lowpass", 180, 0.8), rg = G(0);
+      rl.frequency.setValueAtTime(180, t); rl.frequency.exponentialRampToValueAtTime(560, mid); rl.frequency.exponentialRampToValueAtTime(160, e); arc(rg, 0.18, 0.5); chain(rn, rl, rg, bus);
+      var an = noise("pink", t, d + 0.6), ab = F("bandpass", 900, 0.9), ag = G(0);
+      ab.frequency.setValueAtTime(900, t); ab.frequency.exponentialRampToValueAtTime(3400, mid); ab.frequency.exponentialRampToValueAtTime(800, e); arc(ag, 0.05, 0.24); chain(an, ab, ag, pan);
+      // the pass: a resonant sweep through a saw cluster, pitched up into the arc and falling out of it (doppler)
+      var sw = F("bandpass", 400, 6), sg = G(0); arc(sg, 0.012, 0.05);
+      sw.frequency.setValueAtTime(400, t); sw.frequency.exponentialRampToValueAtTime(2200, mid); sw.frequency.exponentialRampToValueAtTime(350, e);
+      [36, 36.11, 43, 48.05].forEach(function (m) { var o = O("sawtooth", mtof(m), t); o.frequency.setValueAtTime(mtof(m), t); o.frequency.linearRampToValueAtTime(mtof(m + 1.2), mid); o.frequency.linearRampToValueAtTime(mtof(m - 1.5), e); chain(o, sw); o.start(t); o.stop(e + 0.6); });
+      chain(sw, sg, pan); send(sg, mverb, 0.3);
+      // sub: sinks under the whole pass
+      var sb = O("sine", 48, t), sbg = G(0); sb.frequency.exponentialRampToValueAtTime(34, e); arc(sbg, 0.12, 0.22); chain(sb, sbg, bus); sb.start(t); sb.stop(e + 0.6);
+      // shimmer: a high pad blooming to the top of the arc
+      var hg = G(0); hg.gain.setValueAtTime(0.0001, t); hg.gain.exponentialRampToValueAtTime(0.022, mid); hg.gain.exponentialRampToValueAtTime(0.0001, e + 0.3);
+      [79, 83, 86, 91].forEach(function (m, i) { var o = O(i % 2 ? "triangle" : "sine", mtof(m), t); o.detune.value = (rnd() - 0.5) * 12; chain(o, hg); o.start(t); o.stop(e + 0.4); });
+      chain(hg, P(0.3), bus); send(hg, mverb, 0.8);
+      // chatter: sparse digital ticks, the camera's motor working
+      for (var at = t + 0.15; at < e - 0.3; at += 0.09 + rnd() * 0.14) {
+        var tk = O("square", 2400 + rnd() * 2600, at), tf = F("highpass", 2000), tg = G(0), tp = P((rnd() - 0.5) * 1.4);
+        perc(tg, at, 0.0005, 0.018 + rnd() * 0.02, 0.012); chain(tk, tf, tg, tp, bus); tk.start(at); tk.stop(at + 0.02);
+      }
+      // the suck: a reversed swell into the drop
+      var rs = noise("white", e - 0.5, 0.52), rb = F("bandpass", 600, 1.1), rsg = G(0);
+      rb.frequency.setValueAtTime(600, e - 0.5); rb.frequency.exponentialRampToValueAtTime(5200, e);
+      rsg.gain.setValueAtTime(0.0001, e - 0.5); rsg.gain.exponentialRampToValueAtTime(0.2, e - 0.01); rsg.gain.linearRampToValueAtTime(0.0001, e + 0.01); chain(rs, rb, rsg, bus);
     },
     // up in the sky: wind across the lens, a low drone and a high airy shimmer, until the drop
     skyBed: function () {
@@ -856,13 +949,15 @@
       chain(hg, bus); send(hg, mverb, 0.6); wl.start(t); hl.start(t);
       return { stop: function () { var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.12); nodes.forEach(function (x) { x.stop(t2 + 0.8); }); } };
     },
-    // touchdown: the last cut lands with a deep hit and a reversed swell into it
+    // touchdown: the last cut lands with a deep driven hit, a crack, debris of air settling and the world rushing back
     switchLand: function () {
-      if (!ctx) return; var t = now(), bus = G(1); bus.connect(B.sfx); send(bus, hall, 0.4); send(bus, street(), 0.3);
-      var o = O("sine", 62, t + 0.04), og = G(0); o.frequency.exponentialRampToValueAtTime(26, t + 1.2); perc(og, t + 0.04, 0.005, 1.2, 1.1); chain(o, og, bus); o.start(t); o.stop(t + 1.4);
-      var n = noise("brown", t, 0.9), nl = F("lowpass", 700), ng = G(0); perc(ng, t + 0.04, 0.004, 0.7, 0.6); chain(n, nl, ng, bus);
-      var r = noise("white", t - 0, 0.5), rb = F("highpass", 3000), rg = G(0); rg.gain.setValueAtTime(0.0001, t); rg.gain.exponentialRampToValueAtTime(0.1, t + 0.035); rg.gain.exponentialRampToValueAtTime(0.0001, t + 0.5); chain(r, rb, rg, bus);
-      duck(0.1, 1);
+      if (!ctx) return; var t = now(), bus = G(1), sh = ctx.createWaveShaper(); sh.curve = SAT2; chain(bus, sh, B.sfx); send(bus, hall, 0.45); send(bus, street(), 0.3);
+      var o = O("sine", 66, t + 0.03), og = G(0); o.frequency.exponentialRampToValueAtTime(24, t + 1.4); perc(og, t + 0.03, 0.004, 1.3, 1.3); chain(o, og, bus); send(og, mverb, 0.25); o.start(t); o.stop(t + 1.6);
+      var n = noise("brown", t, 1.1), nl = F("lowpass", 800), ng = G(0); nl.frequency.exponentialRampToValueAtTime(120, t + 0.9); perc(ng, t + 0.03, 0.004, 0.8, 0.8); chain(n, nl, ng, bus);
+      var c = noise("white", t, 0.08), cb = F("bandpass", 2200, 1.5), cg = G(0); perc(cg, t + 0.03, 0.0005, 0.55, 0.06); chain(c, cb, cg, bus);
+      var r = noise("pink", t + 0.1, 1.4), rb = F("bandpass", 1800, 0.6), rg = G(0); rb.frequency.exponentialRampToValueAtTime(400, t + 1.4);
+      rg.gain.setValueAtTime(0.0001, t + 0.1); rg.gain.exponentialRampToValueAtTime(0.12, t + 0.25); rg.gain.exponentialRampToValueAtTime(0.0001, t + 1.5); chain(r, rb, P(0), rg, bus);
+      duck(0.15, 1);
     },
     // the world under the whole trip
     duckAll: function (sec) { duck(sec || 6, 0.25); },
