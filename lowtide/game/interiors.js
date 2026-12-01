@@ -1017,6 +1017,7 @@ export class Interiors {
       hospital: C("#dcf4f6"), precinct: C("#dce8f6"), gunshop: C("#ffe4b8"), baitshop: C("#d8ece8"),
       store: C("#eef4ff"), liquor: C("#f6f2ea")
     }[kind] || C("#fff4e4");
+    I.light = { dim, col: warm.clone(), kind };
 
     const lights = lamps.map(([lx, lz], idx) => ({
       x: lx, y: H - 0.35, z: lz,

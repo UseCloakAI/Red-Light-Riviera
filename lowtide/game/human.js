@@ -350,7 +350,7 @@ export class Human {
     m.bind(this.skeleton, new THREE.Matrix4());
     m.frustumCulled = false;
     m.castShadow = true;
-    m.receiveShadow = true;
+    m.receiveShadow = false;
     this.group.add(m);
     return m;
   }
