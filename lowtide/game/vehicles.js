@@ -19,6 +19,7 @@ import { flat } from "./ps1.js?v=dev";
 import { MODEL, MODELS, pickModel, pickPaint } from "./carmodels.js?v=dev";
 import { Fleet } from "./carrender.js?v=dev";
 import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed } from "./carphys.js?v=dev";
+import { Damage, dmgOf } from "./cardamage.js?v=dev";
 import { Seats, person } from "./occupants.js?v=dev";
 import { Ragdoll } from "./rig.js?v=dev";
 
@@ -53,6 +54,8 @@ export class Vehicles {
     if (scene) { const pm = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xbfe2ff, size: 0.12, transparent: true, opacity: 0.75, depthWrite: false })); pm.frustumCulled = false; scene.add(pm); }
     this.life = null;
     if (scene) this.boomKit(scene);
+    // what breaks: engine, radiator, the fuel tank and its leaks, fires (cardamage.js)
+    this.damage = scene ? new Damage({ scene, world, vehicles: this }) : null;
     // people who go down near a car can land on it, roll over its bonnet, be carried along by it
     Ragdoll.cars = (x, z, rag) => this.boxesNear(x, z, rag);
     this.you = player.model ? person(player.model, player.mixer, player.act) : null;
@@ -61,7 +64,7 @@ export class Vehicles {
   }
   // a car's model, paint and physical state
   init(c, m, paint) {
-    c.i = this.nextI++; initPhys(c, m); c.paint = paint; c.health = c.health ?? 100; c.door = 0; c.hidden = false;
+    c.i = this.nextI++; initPhys(c, m); c.paint = paint; c.health = c.health ?? 100; c.door = 0; c.hidden = false; c.dmg = null; c.stalled = false; c.pwr = 1; c.miss = 0;
     c.shirt = SHIRTS[(Math.random() * SHIRTS.length) | 0];
     return c;
   }
@@ -108,11 +111,13 @@ export class Vehicles {
   hit(c, p, n, v, other, y) {
     if (v < 1.2 || !c.m) return;
     const k = other && other.S ? other.S.mass / (other.S.mass + c.S.mass) : 0.8;
-    if (v > 3) this.hurt(c, (v - 3) * 2.6 * (0.4 + k));
     // the dent, in the car's own frame
     const d = this.fleet.detail(c); this.fleet.matrix(c, _m); _mi.copy(_m).invert();
     const py = y ?? (c.y || 0) + Math.min(0.75, 0.42 + Math.random() * 0.25);
     const lp = _v.set(p[0], py, p[1]).applyMatrix4(_mi), ln = _u.set(n[0], 0, n[1]).transformDirection(_mi);
+    // what breaks underneath it: the engine, the radiator, the tank (cardamage.js); no health bar to run out
+    if (this.damage) this.damage.crash(c, lp, v, k, p[0], p[1]); else if (v > 3) this.hurt(c, (v - 3) * 2.6 * (0.4 + k));
+    if (c.detail) c.detail.tint(Math.max(0.45, 1 - (c.dmg ? c.dmg.body : 0) / 260));
     const broke = d.hit(lp, ln, v, k);
     if (broke.glass && this.sfx.glass) this.sfx.glass(Math.min(1, 0.4 + broke.glass * 0.25));
     if (broke.glass && this.fx) this.fx.sparks(new THREE.Vector3(p[0], py + 0.4, p[1]), 10 + broke.glass * 6, new THREE.Vector3(n[0] * -1, 0.6, n[1] * -1), 2.5, 0xbfe2ff, 0.5);
@@ -144,9 +149,9 @@ export class Vehicles {
   // a round hits car c at (x, y, z), travelling along (dx, dz): a small dent going in, the glass it goes through,
   // and whoever's at the wheel if it finds them (the car keeps driving until it crashes)
   shot(c, x, y, z, dx, dz) {
-    this.hurt(c, 9);
     const k = this.seats.keys(c), d = this.fleet.detail(c); this.fleet.matrix(c, _m); _mi.copy(_m).invert();
     const lp = _v.set(x, y, z).applyMatrix4(_mi), ln = _u.set(dx, 0, dz).transformDirection(_mi);
+    if (this.damage) this.damage.bullet(c, lp); else this.hurt(c, 9);
     d.hit(lp, ln, 3, 0.25);
     if (lp.y > k.belt - 0.05) for (const [list, g] of [[d.panes, d.glass], [d.doorPanes, d.doorGlass], [d.doorPanes2, d.doorGlass2]]) for (const pn of list) if (pn.ok && Math.hypot(pn.c[0] - lp.x, pn.c[1] - lp.y, pn.c[2] - lp.z) < 0.75) { d.smash(g, pn); if (this.sfx.glass) this.sfx.glass(0.6); if (this.fx) this.fx.sparks(new THREE.Vector3(x, y, z), 12, new THREE.Vector3(dx, 0.4, dz), 2.2, 0xbfe2ff, 0.45); }
     if (c.occ && !c.occ.player && !c.occ.dead && lp.y > k.belt - 0.25 && Math.abs(lp.x - k.sx) < 0.5 && lp.z > k.sz - 0.6 && lp.z < k.sz + 0.5) {
@@ -160,9 +165,21 @@ export class Vehicles {
   // health down; smoke and fire take over below half
   hurt(c, amount) {
     if (c.wreck || amount <= 0) return;
+    if (this.damage && c.m) { const D = dmgOf(c); D.body = Math.min(300, D.body + amount); this.damage.touch(c); if (c.detail) c.detail.tint(Math.max(0.45, 1 - D.body / 260)); return; }
     c.health = Math.max(0, (c.health ?? 100) - amount);
     if (c.detail) c.detail.tint(0.75 + 0.25 * Math.min(1, c.health / 70));
     if (c.health < 55) this.burning.add(c);
+  }
+  // burnt out without going up (a fire with next to no fuel behind it): charred, dead, still in one piece
+  burnOut(c) {
+    if (c.wreck) return;
+    c.wreck = true; c.health = 0; c.charred = true; c.stalled = true;
+    this.fleet.detail(c).char();
+    if (this.car === c) this.exit(true);
+    if (c.occ && !c.occ.player) c.occ.dead = true;
+    this.burning.add(c); c.smoke = 25;
+    if (this.damage) { const D = dmgOf(c); D.efire = 0; D.tfire = 0; D.burnT = 6; this.damage.touch(c); }
+    if (c.ai && this.traffic) { c.ai = false; c.taken = true; }
   }
   explode(c) {
     c.wreck = true; c.health = 0; c.charred = true; this.burning.delete(c);
@@ -171,7 +188,8 @@ export class Vehicles {
     this.killInside(c, was);
     // thrown into the air, turning over
     this.wake(c); c.vy = 6 + Math.random() * 3; c.airT = 0.01; c.flipV = (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 4); c.om += (Math.random() - 0.5) * 3;
-    this.burning.add(c); c.smoke = 18;
+    this.burning.add(c); c.smoke = 40;
+    if (this.damage) this.damage.exploded(c);
     this.blast(c.x, (c.y || 0) + 1, c.z, 1, c);
     if (c.ai && this.traffic) { c.ai = false; c.taken = true; }
   }
@@ -231,8 +249,9 @@ export class Vehicles {
       if (o === from || o.wreck || o.hidden) continue; const d = Math.hypot(o.x - x, o.z - z); if (d > 9) continue;
       const k = 1 - d / 9, nx = (o.x - x) / (d || 1), nz = (o.z - z) / (d || 1);
       this.wake(o); o.vx += nx * 7 * k; o.vz += nz * 7 * k; o.om += (Math.random() - 0.5) * 2 * k; if (k > 0.5) { o.vy = 2 + 3 * k; o.airT = 0.01; }
-      this.impactCar(o, o.x - nx * o.S.hw, o.z - nz * o.S.hw, nx, nz, 16 * k + 3); this.hurt(o, 55 * k);
+      this.impactCar(o, o.x - nx * o.S.hw, o.z - nz * o.S.hw, nx, nz, 16 * k + 3); if (this.damage) this.damage.blast(o, k); else this.hurt(o, 55 * k);
     }
+    if (this.damage) this.damage.ignite(x, z, 6 * size, 1);
     for (const L of this.props.lamps) { if (L.broken) continue; const d = Math.hypot(L.x - x, L.z - z); if (d < 5.5) this.breakLamp(L, L.x - x, L.z - z, 10); }
   }
   // smoke, then fire, then the bang, for any hurt car (driven or not)
@@ -244,6 +263,7 @@ export class Vehicles {
         if (c.smokeT <= 0 && this.fx) { c.smokeT = 0.12; this.fx.puff(new THREE.Vector3(c.x + (Math.random() - 0.5), c.y + 1.2, c.z + (Math.random() - 0.5)), new THREE.Vector3((Math.random() - 0.5) * 0.4, 2 + Math.random(), (Math.random() - 0.5) * 0.4), 1.8, 2.6, Math.random() < 0.2 ? 0xff7a30 : 0x161412, 0.6); }
         continue;
       }
+      if (this.damage) { this.burning.delete(c); continue; }   // live cars: cardamage.js (smoke, steam, fires, the bang)
       if (c.health < 18) c.fire = (c.fire || 0) + dt;
       if (c.fire > 5) { this.explode(c); continue; }
       if (c.smokeT > 0 || !this.fx) continue;
@@ -318,7 +338,7 @@ export class Vehicles {
       return;
     }
     if (c.rage && this.sfx.horn) { this.sfx.horn(Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z)); } c.rage = false;
-    if (c.wasAi && c.ai && !c.wreck && c.occ && !c.occ.dead && c.health > 25 && this.traffic && this.traffic.resume(c)) { c.wasAi = false; return; }
+    if (c.wasAi && c.ai && !c.wreck && c.occ && !c.occ.dead && c.health > 25 && !c.stalled && !(c.dmg && (c.dmg.efire || c.dmg.tfire)) && this.traffic && this.traffic.resume(c)) { c.wasAi = false; return; }
     c.wasAi = false; c.runaway = null;
     if (c.ai) { c.ai = false; c.taken = true; }
     if (!c.obb && !c.hidden) { c.obb = this.world.grid.obb(c.x, c.z, c.S.hw, c.S.hl, -c.a, (c.y || 0) + (c.m ? c.m.cab.roof : 1.5)); c.obb.car = c; }
@@ -352,7 +372,7 @@ export class Vehicles {
       if (c !== this.car && this.peds && Math.hypot(c.vx, c.vz) > 3) this.runDown(c, false);
       const land = ride(c, dt, this.world.heightAt);
       if (c.flipV) { if (c.airT > 0) c.flip = (c.flip || 0) + c.flipV * dt; else { const target = Math.abs(Math.sin((c.flip || 0) / 2)) > 0.7 ? Math.PI : 0; c.flip += ((target ? Math.sign(c.flip) * Math.PI : 0) - c.flip) * Math.min(1, dt * 6); if (Math.abs(c.flipV) < 0.3) c.flipV = 0; else c.flipV *= 0.3; } }
-      if (land > 3 && c.m) { const v = land; if (this.sfx.crash) this.sfx.crash(Math.min(1, v / 14)); if (v > 6) { this.hurt(c, (v - 6) * 4); const d = this.fleet.detail(c); d.hit(_v.set(0, 0.05, c.m.axle[0] + 0.2), _u.set(0, 1, 0), v * 0.6, 0.5); } if (c === this.car && this.rig) this.rig.shake = Math.min(1, v / 10); }
+      if (land > 3 && c.m) { const v = land; if (this.sfx.crash) this.sfx.crash(Math.min(1, v / 14)); if (v > 6) { if (this.damage) this.damage.landing(c, v); else this.hurt(c, (v - 6) * 4); const d = this.fleet.detail(c); d.hit(_v.set(0, 0.05, c.m.axle[0] + 0.2), _u.set(0, 1, 0), v * 0.6, 0.5); } if (c === this.car && this.rig) this.rig.shake = Math.min(1, v / 10); }
       c.lift = (c.lift || 0) + (this.liftAt(c.x, c.z) - (c.lift || 0)) * Math.min(1, dt * 4);
       if (c !== this.car) {
         c.dynT += dt; if (c.stun > 0) c.stun -= dt;
@@ -367,7 +387,7 @@ export class Vehicles {
     const sp = Math.hypot(c.vx, c.vz), dec = Math.min(sp, 6.5 * h);
     if (sp > 1e-4) { c.vx -= c.vx / sp * dec; c.vz -= c.vz / sp * dec; }
     c.om *= 1 - Math.min(1, h * 2.5); c.a += c.om * h; c.x += c.vx * h; c.z += c.vz * h; c.speed = fwdSpeed(c);
-    if (sp > 2 && this.fx && Math.random() < h * 30) this.fx.sparks(new THREE.Vector3(c.x, c.y + 0.1, c.z), 3, new THREE.Vector3(-c.vx, 1, -c.vz).normalize(), 3, 0xffc070, 0.3);
+    if (sp > 2 && this.fx && Math.random() < h * 30) { this.fx.sparks(new THREE.Vector3(c.x, c.y + 0.1, c.z), 3, new THREE.Vector3(-c.vx, 1, -c.vz).normalize(), 3, 0xffc070, 0.3); if (this.damage && Math.random() < 0.3) this.damage.ignite(c.x, c.z, 1.5, 0.35); }
   }
   nearCars(list) {
     const out = this._near || (this._near = []); out.length = 0;
@@ -442,6 +462,7 @@ export class Vehicles {
   /* ---- the frame ---- */
   update(dt, input) {
     this.burn(dt); this.fall(dt); this.geyser(dt); this.boomFx(dt);
+    if (this.damage) this.damage.update(dt, this.camera ? this.camera.position : null);
     for (const c of this.cars) if (c.obb && !c.obb.car) c.obb.car = c;
     if (this.traffic) for (const c of this.traffic.cars) if (c.obb && !c.obb.car) c.obb.car = c;
     let used = false;
@@ -531,7 +552,7 @@ export class Vehicles {
     this.act = null; this.leaving = false; this.car = c; c.held = false; c.door = 0; c.occ = { player: true };
     c.coast = false; c.ctl = null; this.dyn.delete(c);
     if (this.player.model) this.player.model.visible = true;
-    this.engine = this.sfx.engine ? this.sfx.engine() : null;
+    this.engine = this.sfx.engine && !c.stalled ? this.sfx.engine() : null;
     this.skid = this.sfx.skid ? this.sfx.skid() : null;
     if (this.rig) { this.rig.yaw = c.a + Math.PI; this.rig.pitch = 0.22; }
     if (this.on) this.on("in-car");
@@ -617,7 +638,8 @@ export class Vehicles {
     if (c.camber) ctl.steer += (c.bent ? c.bent.reduce((x, y) => x + y, 0) : 0) * 0.15 * Math.min(1, Math.abs(u) / 6);
     // people in the way go down (and land on the bonnet)
     if (this.peds && Math.hypot(c.vx, c.vz) > 2) this.runDown(c, true);
-    if (this.engine) this.engine.set(Math.max(0, (c.rpm - 850) / 5650) * 0.9, ctl.thr);
+    // the engine note: a stutter when it misfires, gone when it's dead
+    if (this.engine) { if (c.stalled) { this.engine.stop(); this.engine = null; if (this.sfx.crash) this.sfx.crash(0.15); } else this.engine.set(Math.max(0, (c.rpm - 850) / 5650) * 0.9 * (c.miss > 0 ? 0.35 : 1), c.miss > 0 ? 0 : ctl.thr); }
     if (this.skid) {
       // the tyres: squeal on the limit, a howl sideways, a chirp of ABS, wheelspin
       const spd = Math.min(1, Math.hypot(c.vx, c.vz) / 6), sk = Math.max(0, Math.max(c.slipR || 0, c.slipF || 0) - 0.18) * spd + (c.spinR || 0) * 0.7 + (c.drift || 0) * 0.35 * spd;
@@ -753,7 +775,7 @@ export class Vehicles {
   parked(t, slot) {
     const c = { x: t.x, z: t.z, a: t.a, slot, obb: null };
     const finish = () => {
-      this.init(c, t.m, t.paint); Object.assign(c, { y: t.y, health: t.health, gp: t.gp, gr: t.gr, wy: t.wy ? t.wy.slice() : null, parked: true, charred: t.charred, camber: t.camber, bent: t.bent, flats: t.flats });
+      this.init(c, t.m, t.paint); Object.assign(c, { y: t.y, health: t.health, gp: t.gp, gr: t.gr, wy: t.wy ? t.wy.slice() : null, parked: true, charred: t.charred, camber: t.camber, bent: t.bent, flats: t.flats, dmg: t.dmg || null });
       if (t.detail) { c.detail = t.detail; t.detail = null; c.detail.c = c; }
       c.obb = this.world.grid.obb(c.x, c.z, c.S.hw, c.S.hl, -c.a, (c.y || 0) + c.m.cab.roof); c.obb.car = c;
       slot.car = c; this.cars.push(c); this.traffic.release(t);
