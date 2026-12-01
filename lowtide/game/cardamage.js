@@ -38,11 +38,19 @@ const tankAt = (c, out = _w) => toWorld(c, 0, c.m.axle[1] + 0.25, out);
 const bayAt = (c, out = _w2) => toWorld(c, 0, c.m.axle[0] + 0.15, out);
 
 /* ---------------- particles: flames (additive) and smoke/steam, camera-facing, one draw each ---------------- */
-const VS = `attribute vec3 aPos; attribute vec4 aCol; attribute vec2 aSz; varying vec2 vUv; varying vec4 vCol;
+const VS = `#include <common>
+#include <logdepthbuf_pars_vertex>
+attribute vec3 aPos; attribute vec4 aCol; attribute vec2 aSz; varying vec2 vUv; varying vec4 vCol;
 void main() { vUv = uv; vCol = aCol; vec4 mv = viewMatrix * vec4(aPos, 1.0); float c = cos(aSz.y), s = sin(aSz.y);
-  mv.xy += vec2(c * position.x - s * position.y, s * position.x + c * position.y) * aSz.x; gl_Position = projectionMatrix * mv; }`;
-const FS = `varying vec2 vUv; varying vec4 vCol;
-void main() { vec2 d = vUv - 0.5; float r = length(d) * 2.0; float a = smoothstep(1.0, 0.1, r); a *= a * (0.8 + 0.2 * sin(vUv.x * 19.0 + vUv.y * 13.0));
+  mv.xy += vec2(c * position.x - s * position.y, s * position.x + c * position.y) * aSz.x; gl_Position = projectionMatrix * mv;
+  #include <logdepthbuf_vertex>
+}`;
+const FS = `#include <common>
+#include <logdepthbuf_pars_fragment>
+varying vec2 vUv; varying vec4 vCol;
+void main() {
+  #include <logdepthbuf_fragment>
+  vec2 d = vUv - 0.5; float r = length(d) * 2.0; float a = smoothstep(1.0, 0.1, r); a *= a * (0.8 + 0.2 * sin(vUv.x * 19.0 + vUv.y * 13.0));
   if (vCol.a * a < 0.004) discard; gl_FragColor = vec4(vCol.rgb, vCol.a * a); }`;
 class Particles {
   constructor(scene, N, additive) {

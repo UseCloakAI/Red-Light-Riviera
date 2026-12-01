@@ -101,14 +101,14 @@ export function makeBlit() {
       // fast-travel "switch" lens: barrel/pincushion, zoom + vertical streak blur,
       // tilt-shift at altitude, cold switch grade, exposure kick, frame tear
       uTravel: { value: 0 }, uLens: { value: 0 }, uZoom: { value: 0 }, uStreak: { value: 0 },
-      uTilt: { value: 0 }, uGrade: { value: 0 }, uExpo: { value: 0 }, uTear: { value: 0 },
+      uTilt: { value: 0 }, uGrade: { value: 0 }, uExpo: { value: 0 }, uTear: { value: 0 }, uLift: { value: 0 },
       uMoodTint: { value: new THREE.Color(0.96, 0.98, 1.02) }
     },
     vertexShader: "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader: `
       uniform sampler2D tSrc; uniform vec2 res;
       uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig;
-      uniform float uTravel, uLens, uZoom, uStreak, uTilt, uGrade, uExpo, uTear;
+      uniform float uTravel, uLens, uZoom, uStreak, uTilt, uGrade, uExpo, uTear, uLift;
       uniform vec3 uMoodTint;
       varying vec2 vUv;
       float grain(vec2 p, float t){
@@ -165,6 +165,9 @@ export function makeBlit() {
           vec3 gr = mix(vec3(0.93, 0.98, 1.05), vec3(1.02, 1.0, 0.97), smoothstep(0.15, 0.75, gl));
           vec3 cg = clamp(mix(vec3(gl), c.rgb, 0.8) * 1.12 - 0.02, 0.0, 8.0) * gr;
           c.rgb = mix(c.rgb, cg, uGrade);
+          // night from altitude: open the exposure up and lift the floor so the island reads
+          float lm = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+          c.rgb = c.rgb * (1.0 + uLift * mix(1.2, 0.05, smoothstep(0.04, 0.4, lm))) + vec3(0.008, 0.011, 0.018) * uLift;
           // exposure kick: highlights bloom out on each cut, not a flat white card
           c.rgb *= 1.0 + uExpo * 1.8;
           c.rgb += vec3(0.9, 0.95, 1.0) * uExpo * 0.12 * (1.0 - smoothstep(0.0, 0.9, dot(dc, dc) * 2.0));
