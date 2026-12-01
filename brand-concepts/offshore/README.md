@@ -8,10 +8,9 @@ current Lowtide brand kit in `lowtide/brand/`.
 
 | File | What |
 |---|---|
-| `preview.png` | Preview: home screen, wordmark, logo options, type, menu |
+| `preview.png` | Preview: home screen, wordmark, logo, type, menu |
 | `offshore-wordmark.svg` / `-white.svg` | Wordmark, outlined |
-| `offshore-logo-a.svg` | Logo option A, Coast: the O with a coastline down its left side |
-| `offshore-logo-b.svg` | Logo option B, Shoreline: the O with the coast running corner to corner |
+| `offshore-logo.svg` / `-white.svg` | Logo: the O from the wordmark with a coastline down its left side |
 
 **Wordmark.** Chivo Black Italic, re-spaced by eye so the white between every
 letter pair weighs the same, with the two Fs joined into one bar.
