@@ -596,14 +596,21 @@ export class Vehicles {
     if (input.hit("KeyE")) { if (Math.abs(u) > 3.2) { this.bail(); return true; } this.leaving = true; }
     const W = input.down("KeyW", "ArrowUp"), S = input.down("KeyS", "ArrowDown"), ctl = this.ctl;
     // throttle and brakes; S at a stop is reverse, W while reversing brakes
-    if (this.leaving) { ctl.thr = 0; ctl.brk = 1; ctl.rev = false; if (Math.abs(u) < 0.6) { this.leaving = false; this.exit(); return true; } }
-    else if (c.gear < 0) { ctl.rev = S || u < -0.5; ctl.thr = S ? 1 : 0; ctl.brk = W ? 1 : 0; if (W && u > -0.6) { ctl.rev = false; ctl.thr = 1; ctl.brk = 0; } }
-    else { ctl.thr = W ? 1 : 0; ctl.brk = S && u > 0.8 ? 1 : 0; ctl.rev = S && u <= 0.8; if (ctl.rev) { ctl.thr = 1; ctl.brk = 0; } }
+    // the throttle is a key, but the foot isn't: it squeezes in over a fifth of a second and comes off quicker
+    // (the brake pedal's pressure builds in the physics)
+    let thr = 0;
+    if (this.leaving) { thr = 0; ctl.brk = 1; ctl.rev = false; if (Math.abs(u) < 0.6) { this.leaving = false; this.exit(); return true; } }
+    else if (c.gear < 0) { ctl.rev = S || u < -0.5; thr = S ? 1 : 0; ctl.brk = W ? 1 : 0; if (W && u > -0.6) { ctl.rev = false; thr = 1; ctl.brk = 0; } }
+    else { thr = W ? 1 : 0; ctl.brk = S && u > 0.8 ? 1 : 0; ctl.rev = S && u <= 0.8; if (ctl.rev) { thr = 1; ctl.brk = 0; } }
+    ctl.thr = thr > ctl.thr ? Math.min(thr, ctl.thr + dt * 5) : Math.max(thr, ctl.thr - dt * 9);
+    if (ctl.thr < 0.02 && !thr) ctl.thr = 0;
     ctl.hand = input.down("Space"); c.brake = ctl.brk > 0.05 || (ctl.hand && Math.abs(u) > 1);
     // steering: full lock at a crawl, less as it goes faster; a touch of counter-steer when the tail steps out
-    const want = (input.down("KeyA", "ArrowLeft") ? 1 : 0) - (input.down("KeyD", "ArrowRight") ? 1 : 0);
+    const want = (input.down("KeyA", "ArrowLeft") ? 1 : 0) - (input.down("KeyD", "ArrowRight") ? 1 : 0); ctl.want = want;
     const lock = Math.min(0.62, c.S.L * 9.8 * c.S.mu / (u * u + 1) * 1.15 + 0.07), beta = Math.abs(u) > 4 ? Math.atan2(c.vx * Math.cos(c.a) - c.vz * Math.sin(c.a), Math.abs(u)) : 0;
-    const target = Math.max(-0.62, Math.min(0.62, want * lock + (want === 0 ? beta * 0.55 : beta * 0.25) * Math.sign(u || 1)));
+    // sideways in a drift the hands catch it: more opposite lock the further the tail is out
+    const dr = c.drift || 0, cs = want === 0 ? 0.55 + 0.25 * dr : 0.25 + 0.45 * dr;
+    const target = Math.max(-0.62, Math.min(0.62, want * lock * (1 - 0.35 * dr) + beta * cs * Math.sign(u || 1)));
     const rate = (want !== 0 && Math.sign(target) === Math.sign(ctl.steer) ? 2.6 : 4.2);
     ctl.steer += Math.max(-rate * dt, Math.min(rate * dt, target - ctl.steer));
     if (c.flats) ctl.steer += Math.sin(performance.now() / 160) * 0.04 * Math.min(1, Math.abs(u) / 8);
@@ -611,7 +618,16 @@ export class Vehicles {
     // people in the way go down (and land on the bonnet)
     if (this.peds && Math.hypot(c.vx, c.vz) > 2) this.runDown(c, true);
     if (this.engine) this.engine.set(Math.max(0, (c.rpm - 850) / 5650) * 0.9, ctl.thr);
-    if (this.skid) { const sk = Math.max(0, Math.max(c.slipR || 0, c.slipF || 0) - 0.18) * Math.min(1, Math.hypot(c.vx, c.vz) / 6) + (c.spinR || 0) * 0.7; this.skid.set(Math.min(1, sk * 2.2)); if (sk > 0.25 && this.fx && Math.random() < dt * 12) this.fx.puff(new THREE.Vector3(c.x - Math.sin(c.a) * 1.4, c.y + 0.2, c.z - Math.cos(c.a) * 1.4), new THREE.Vector3(0, 0.6, 0), 1.1, 1.4, 0xb8b4ac, 0.25); }
+    if (this.skid) {
+      // the tyres: squeal on the limit, a howl sideways, a chirp of ABS, wheelspin
+      const spd = Math.min(1, Math.hypot(c.vx, c.vz) / 6), sk = Math.max(0, Math.max(c.slipR || 0, c.slipF || 0) - 0.18) * spd + (c.spinR || 0) * 0.7 + (c.drift || 0) * 0.35 * spd;
+      this.skid.set(Math.min(1, sk * 2.2));
+      // smoke off the rear tyres
+      if (sk > 0.25 && this.fx) for (const side of [1, -1]) if (Math.random() < dt * 9 * Math.min(2, sk * 2)) {
+        const sn = Math.sin(c.a), cs = Math.cos(c.a), lx = side * c.S.track / 2, lz = c.m.axle[1];
+        this.fx.puff(new THREE.Vector3(c.x + lx * cs + lz * sn, c.y + 0.2, c.z - lx * sn + lz * cs), new THREE.Vector3(-c.vx * 0.08, 0.6, -c.vz * 0.08), 1.1 + sk * 0.6, 1.4 + sk, 0xb8b4ac, 0.22 + 0.12 * Math.min(1, sk));
+      }
+    }
     return true;
   }
   // you ride along: the camera follows the car, the body sits in it
