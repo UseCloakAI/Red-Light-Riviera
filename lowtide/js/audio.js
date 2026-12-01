@@ -1025,11 +1025,11 @@
     s.connect(dest); s.start(t, offset || 0); playing.push(s); return s;
   }
   /* the loading song: in on the loading screen, out when the city appears; loops if loading runs long */
-  var SONG = { src: null, want: false };
+  var SONG = { src: null, want: false, t0: 0 };
   function songPlay(fade) {
     if (!ctx) return; SONG.want = true;
     if (!BAKE.song || SONG.src) return;   // not decoded yet: starts when it is (loadBaked resolves, then call again)
-    var t = now() + 0.02; SONG.src = playBaked("song", t, 0, true, B.song);
+    var t = now() + 0.02; SONG.src = playBaked("song", t, 0, true, B.song); SONG.t0 = t;
     B.song.gain.cancelScheduledValues(t); B.song.gain.setValueAtTime(0, t); B.song.gain.linearRampToValueAtTime(0.9, t + (fade || 0.6));
   }
   function songStop(fade) {
@@ -1037,6 +1037,28 @@
     var t = now(), s = SONG.src; SONG.src = null; fade = fade || 1.5;
     B.song.gain.cancelScheduledValues(t); B.song.gain.setValueAtTime(B.song.gain.value, t); B.song.gain.linearRampToValueAtTime(0, t + fade);
     s.stop(t + fade + 0.05);
+  }
+  /* the song's ending (tools/music/ending.py): when the city is ready the song stops on its next beat, the way
+     a band would, then a two-beat riff and the last hit on D minor. Four endings in one file, END.slot s apart:
+     full or soft (soft inside the intro, where the band is behind the wall), falling (a V-i lick, when the beat
+     lands on a dominant bar) or rising (the hook's own motif). Returns the audio time the last hit lands. */
+  var END = { beats: 96, slot: 6, fall: [3, 7, 11, 18, 19, 23] };
+  function songEnd() {
+    SONG.want = false;
+    if (!ctx || !SONG.src || !BAKE.song || !BAKE.songEnd) { songStop(2.4); return 0; }
+    var len = BAKE.song.duration, beat = len / END.beats, t = now() + 0.06;
+    var pos = (t - SONG.t0) % len; if (pos < 0) pos += len;
+    var k = Math.ceil(pos / beat - 1e-6), tc = t + k * beat - pos, bar = Math.floor((k % END.beats) / 4);
+    var v = (bar < 4 ? 2 : 0) + (END.fall.indexOf(bar) >= 0 ? 0 : 1);
+    // the band chokes on the beat; its last moment rings on in the hall (sent before the fader)
+    var s = SONG.src, g = B.song.gain, thr = G(0); SONG.src = null;
+    s.connect(thr); thr.connect(hall);
+    thr.gain.setValueAtTime(0, tc - 0.12); thr.gain.linearRampToValueAtTime(0.35, tc - 0.02); thr.gain.linearRampToValueAtTime(0, tc + 0.06);
+    g.cancelScheduledValues(tc); g.setValueAtTime(0.9, tc); g.linearRampToValueAtTime(0, tc + 0.07);
+    s.stop(tc + 0.1);
+    var e = ctx.createBufferSource(), eg = G(0.9); e.buffer = BAKE.songEnd;
+    chain(e, eg, B.mtrim); e.start(tc, v * END.slot, END.slot); playing.push(e);
+    return tc + 2 * beat;
   }
   // the intro film's soundtrack, positioned so buffer time p is heard when the video shows p
   function playIntro(t, offset) { return BAKE.intro ? playBaked("intro", t, offset, false, B.seq) : null; }
@@ -1068,7 +1090,7 @@
     },
     init: init, now: now, sfx: sfx, ui: ui, pause: pauseMix, mix: function (S) { mix(S || (window.LT_SET ? LT_SET.all() : {})); },
     cue: { intro: cueIntro, skip: cueSkip },
-    song: { play: songPlay, stop: songStop, get wanted() { return SONG.want; } },
+    song: { play: songPlay, stop: songStop, end: songEnd, get wanted() { return SONG.want; } },
     music: { start: musicStart, section: musicSection, stop: musicStop, get on() { return M.on; } },
     amb: { start: ambStart, stop: ambStop, get on() { return W.on; } },
     _pump: pump,

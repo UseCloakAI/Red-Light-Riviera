@@ -194,7 +194,9 @@
     var aud = LT.loadBaked({ intro: MEDIA + "intro.flac", loop: MEDIA + "theme.mp3?v=dev" });
     // the loading screen's song and art: fetched behind the intro, never holding it up
     aud.then(function () { preloadSlides(); return LT.loadBaked({ song: MEDIA + "loading.mp3?v=dev" }); })
-      .then(function () { if (LT.song.wanted) LT.song.play(1); }).catch(function (e) { console.warn("Lowtide: loading song", e); });
+      .then(function () { if (LT.song.wanted) LT.song.play(1); }).catch(function (e) { console.warn("Lowtide: loading song", e); })
+      .then(function () { return LT.loadBaked({ songEnd: MEDIA + "loading-end.mp3?v=dev" }); })   // without it the song just fades
+      .catch(function (e) { console.warn("Lowtide: loading song ending", e); });
     var vid = new Promise(function (res, rej) {
       if (V.intro.readyState >= 3) return res();
       V.intro.addEventListener("canplaythrough", res, { once: true });
@@ -358,7 +360,11 @@
       real = 1;
       return new Promise(function (r) { setTimeout(r, Math.max(0, hold - (performance.now() - t0))); });
     }).then(function () {
-      clearInterval(tipT); clearInterval(barT); slideStop(); LT.song.stop(2.4);
+      clearInterval(tipT); clearInterval(barT); slideStop();
+      // the song ends on its next beat (a riff, then the last hit) and the city cuts in on that hit
+      var hit = LT.song.end(), wait = hit ? Math.min(2.5, Math.max(0, hit - LT.now() + lat())) : 0;
+      return new Promise(function (r) { setTimeout(r, wait * 1000); });
+    }).then(function () {
       base = "game"; state = "game"; V.bg.pause();
       show("game"); play(el.game, [{ opacity: 0 }, { opacity: 1 }], 900, cueNow(), E.out);
       LT.amb.start(LT.now(), 0.3);
