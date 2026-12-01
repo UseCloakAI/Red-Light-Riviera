@@ -21,7 +21,7 @@ import { Police, STATION } from "./police.js?v=dev";
 import { Gore } from "./gore.js?v=dev";
 import { makeVoice } from "./voice.js?v=dev";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { createHuman, lockStory } from "./human.js?v=dev";
+import { createHuman, EXAMPLE_BLONDE_MALE } from "./human.js?v=dev";
 import { HomeLife } from "./homelife.js?v=dev";
 import { StreetLife } from "./streetlife.js?v=dev";
 import { Drones, describe } from "./drones.js?v=dev";
@@ -29,10 +29,11 @@ import { DebugMenu } from "./debug.js?v=dev";
 import { PS1, configure, setPs1Grit, applyPS1, makeBlit, crunch } from "./ps1.js?v=dev";
 import { ROOMS_ON } from "./city/build.js?v=dev";
 
-// the player: the character from the creator (MakeHuman, game/human.js); the Mixamo model is the fallback
+// the player: custom low-poly PS1 character (game/human.js); Mixamo fallback only if something unexpected fails
 async function loadCharacter(params) {
   try {
-    if (params) { const h = await createHuman(lockStory(params)); return { scene: h.group, clips: h.clips, human: h }; }
+    const h = await createHuman(params || EXAMPLE_BLONDE_MALE);
+    return { scene: h.group, clips: h.clips, human: h };
   } catch (e) { console.warn("Offshore: created character failed, using the fallback", e); }
   try {
     const [gltf, anims] = await Promise.all([
@@ -334,7 +335,7 @@ export async function start(o) {
   const lowKit = (on) => {
     fpsCap = on ? 30 : 0; viewR = on ? 300 : Infinity;
     FOG0 = sky.fogDensity * (on ? 1.45 : 1); setFog(0);
-    camera.far = on ? 900 : 2800; camera.updateProjectionMatrix(); if (sky.sky) sky.sky.scale.setScalar(on ? 0.45 : 1);
+    camera.far = on ? 900 : 2800; camera.updateProjectionMatrix(); if (sky.sky) sky.sky.scale.setScalar(on ? 0.36 : 1);
     ROOMS_ON.value = on ? 45 : 1e6;
     if (sky.seaDetail) sky.seaDetail(on);
     liteHumans(on || ps1);

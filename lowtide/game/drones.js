@@ -21,10 +21,23 @@ const pick = (a) => a[(Math.random() * a.length) | 0];
 const DIRS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 
 // what you're wearing, in words (the wardrobe's names, and the rest)
-const OUTFIT = { male_casualsuit05: "a field jacket and jeans", male_casualsuit03: "a striped shirt and jeans", male_casualsuit06: "a white t-shirt and jeans", female_casualsuit01: "a blue t-shirt and jeans",
-  female_casualsuit02: "a t-shirt and denim shorts", male_casualsuit02: "a blue sweater and jeans", female_sportsuit01: "a crop top and leggings", female_elegantsuit01: "a blouse and a skirt",
-  male_worksuit01: "work overalls", male_elegantsuit01: "a black suit", male_casualsuit04: "a hooded top and jeans" };
-const HAIR = { afro01: "an afro", bob01: "a bob", bob02: "a bob", braid01: "a braid", long01: "long hair", ponytail01: "a ponytail", short01: "short hair", short02: "short hair", short03: "short hair", short04: "cropped hair" };
+const OUTFIT = {
+  male_casualsuit01: "a leather bomber jacket and jeans", male_casualsuit05: "a field jacket and jeans",
+  male_casualsuit03: "a striped shirt and chinos", male_casualsuit06: "a white t-shirt and jeans",
+  female_casualsuit01: "a fitted t-shirt and jeans", female_casualsuit02: "a tank top and denim shorts",
+  male_casualsuit02: "a knit sweater and jeans", female_sportsuit01: "a sport top and leggings",
+  female_elegantsuit01: "a blouse, tie and skirt", female_dress01: "a retro dress",
+  male_worksuit01: "a work shirt and cargo pants", male_elegantsuit01: "a dark suit and tie",
+  male_casualsuit04: "a hooded top and jeans"
+};
+const HAIR = {
+  afro01: "an afro", bob01: "a bob", bob02: "a layered bob", braid01: "a braid",
+  long01: "long hair", long02: "long wavy hair", medium01: "medium wavy hair",
+  ponytail01: "a ponytail", short01: "short parted hair", short02: "a crew cut",
+  short03: "slicked back hair", short04: "curtained hair", short05: "tousled hair",
+  buzz01: "a buzz cut", bald: "a shaved head"
+};
+const HAT = { fedora01: ", and a fedora", cap01: ", and a baseball cap", beanie01: ", and a knit beanie" };
 function hairColour(hex) {
   const c = new THREE.Color(hex || "#2a1c14"), hsl = {}; c.getHSL(hsl);
   if (hsl.s < 0.12 && hsl.l > 0.6) return "white"; if (hsl.s < 0.12 && hsl.l > 0.35) return "grey";
@@ -32,10 +45,11 @@ function hairColour(hex) {
 }
 // a description anyone would give
 export function describe(p) {
-  if (!p) return "a woman in dark clothes";
+  if (!p) return "a suspect in dark clothes";
   const woman = p.sex < 0.5, age = Math.round((p.age || 30) / 5) * 5, decade = age < 22 ? "about twenty" : age < 30 ? "in " + (woman ? "her" : "his") + " twenties" : age < 40 ? "in " + (woman ? "her" : "his") + " thirties" : age < 50 ? "in " + (woman ? "her" : "his") + " forties" : "about " + age;
-  const col = hairColour(p.hairColor), hs = HAIR[p.hair] || "hair", hair = /^an? /.test(hs) ? "a " + col + " " + hs.replace(/^an? /, "") : col + " " + hs;   // "a black ponytail", "short brown hair"
-  const clothes = OUTFIT[p.outfit] || "dark clothes", hat = p.hat ? ", and a fedora" : "";
+  const col = hairColour(p.hairColor), hs = HAIR[p.hair] || "hair";
+  const hair = p.hair === "bald" ? "a shaved head" : (/^an? /.test(hs) ? "a " + col + " " + hs.replace(/^an? /, "") : col + " " + hs);
+  const clothes = OUTFIT[p.outfit] || "dark clothes", hat = (p.hat && HAT[p.hat]) || (p.hat ? ", and a hat" : "");
   return `${woman ? "a woman" : "a man"} ${decade}, with ${hair}, wearing ${clothes}${hat}`;
 }
 

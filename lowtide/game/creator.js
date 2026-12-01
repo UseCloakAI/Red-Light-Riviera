@@ -1,10 +1,16 @@
-/* The character creator. A studio at dusk, the character in idle, and a panel
-   driving game/human.js. Two modes, saved separately:
-   - Story: Hollis Vane is a fixed person. Only looks (hair, outfit, shoes, hat) change.
-   - Online: start from a preset, then shape everything. */
+/* Custom PS1 Character Creator. A studio at dusk with live sculpted PS1 character
+   preview and full facial/body/hair/clothing customization driving game/human.js.
+   Two modes, saved separately:
+   - Story: Protagonist look (hair, outfit, colours, shoes, hat).
+   - Online / Custom: Full custom PS1 character creator (presets, body, height in
+     ft/in, skin colour, eye colour & shape, eyebrows, sculpted facial features,
+     facial hair, 14 hairstyles, outfits & custom clothing colours). */
 import * as THREE from "three";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { loadHumanData, Human, HOLLIS, SWATCHES, lockStory } from "./human.js?v=dev";
+import {
+  loadHumanData, Human, HOLLIS, EXAMPLE_BLONDE_MALE, SWATCHES, lockStory,
+  EYE_COLORS, EYE_SHAPES, BROW_STYLES, EXPRESSIONS, FACIAL_HAIR_STYLES,
+  HAIR_STYLES, HAT_STYLES, OUTFIT_DEFS, SHOE_DEFS, formatFeetInches
+} from "./human.js?v=dev";
 
 const KEY = { story: "lowtide_character", online: "lowtide_online_character" };
 const load = (k) => { try { const s = localStorage.getItem(KEY[k]); return s ? JSON.parse(s) : null; } catch (e) { return null; } };
@@ -13,23 +19,52 @@ export function savedCharacter() { const s = load("story"); return s ? lockStory
 export function savedOnlineCharacter() { return load("online"); }
 
 const base = (o) => Object.assign(JSON.parse(JSON.stringify(HOLLIS)), o, { detail: Object.assign({}, o.detail || {}) });
-/* Online presets: finished people to start from. sex 0 = feminine, 1 = masculine. */
+
+/* Presets showcasing full PS1 customizability — led by the 6'0" blonde blue-eyed male example */
 export const PRESETS = [
-  { name: "Marcus Dell", tag: "Dock worker", p: base({ sex: 1, age: 34, muscle: 0.78, weight: 0.6, height: 0.62, proportions: 0.6, african: 0.85, asian: 0, caucasian: 0.15, tone: -0.1, hair: "short02", hairColor: "#120d0a", eyes: "brown", brows: "eyebrow003", browColor: "#120d0a", outfit: "male_worksuit01", shoes: "shoes05", hat: null, detail: { jaw: 0.45, chin_width: 0.3, neck: 0.3, shoulders: 0.4 } }) },
-  { name: "Mei Tanaka", tag: "Socialite", p: base({ sex: 0, age: 29, muscle: 0.4, weight: 0.32, height: 0.5, proportions: 0.75, african: 0, asian: 0.85, caucasian: 0.15, tone: 0.15, hair: "bob01", hairColor: "#120d0a", eyes: "brown", brows: "eyebrow010", browColor: "#120d0a", outfit: "female_elegantsuit01", shoes: "shoes03", hat: null, detail: { cheekbones: 0.35, face_fullness: -0.2, lower_lip: 0.25 } }) },
-  { name: "Jake Rourke", tag: "Street racer", p: base({ sex: 1, age: 24, muscle: 0.55, weight: 0.4, height: 0.55, proportions: 0.65, african: 0, asian: 0.2, caucasian: 0.8, tone: 0.05, hair: "short04", hairColor: "#5a3d27", eyes: "bluegreen", brows: "eyebrow006", browColor: "#3a2a20", outfit: "male_casualsuit03", shoes: "shoes01", hat: null, detail: { jaw: 0.15, nose_bridge: 0.2 } }) },
-  { name: "Nia Okafor", tag: "Runner", p: base({ sex: 0, age: 26, muscle: 0.65, weight: 0.3, height: 0.6, proportions: 0.7, african: 0.8, asian: 0, caucasian: 0.2, tone: -0.15, hair: "ponytail01", hairColor: "#120d0a", eyes: "brown", brows: "eyebrow002", browColor: "#120d0a", outfit: "female_sportsuit01", shoes: "shoes06", hat: null, detail: { cheekbones: 0.4, face_length: 0.15 } }) },
-  { name: "Walter Price", tag: "Old money", p: base({ sex: 1, age: 63, muscle: 0.4, weight: 0.55, height: 0.58, proportions: 0.55, african: 0, asian: 0, caucasian: 1, tone: 0.1, hair: "short01", hairColor: "#d8d5cf", eyes: "grey", brows: "eyebrow008", browColor: "#9a9690", outfit: "male_elegantsuit01", shoes: "shoes02", hat: "fedora01", detail: { face_fullness: 0.15, nose_length: 0.2, ears: 0.15 } }) },
-  { name: "Rosa Vega", tag: "Bartender", p: base({ sex: 0, age: 38, muscle: 0.45, weight: 0.5, height: 0.45, proportions: 0.6, african: 0.15, asian: 0.1, caucasian: 0.75, tone: -0.2, hair: "braid01", hairColor: "#2a1c14", eyes: "brownlight", brows: "eyebrow005", browColor: "#2a1d16", outfit: "female_casualsuit02", shoes: "shoes04", hat: null, detail: { mouth_width: 0.2, upper_lip: 0.2 } }) },
-  { name: "Dmitri Volkov", tag: "Enforcer", p: base({ sex: 1, age: 45, muscle: 0.7, weight: 0.78, height: 0.72, proportions: 0.45, african: 0, asian: 0.05, caucasian: 0.95, tone: 0.15, hair: "short03", hairColor: "#7a5634", eyes: "ice", brows: "eyebrow001", browColor: "#5a3d27", outfit: "male_casualsuit06", shoes: "shoes05", hat: null, detail: { jaw: 0.5, brow_height: -0.25, neck: 0.5, belly: 0.3 } }) },
-  { name: "Jess Harlow", tag: "Drifter", p: base({ sex: 0, age: 33, muscle: 0.5, weight: 0.4, height: 0.55, proportions: 0.6, african: 0.3, asian: 0.2, caucasian: 0.5, tone: 0, hair: "long01", hairColor: "#a37a4c", eyes: "green", brows: "eyebrow011", browColor: "#5a3d27", outfit: "female_casualsuit01", shoes: "shoes01", hat: null, detail: { eye_size: 0.15, chin: 0.1 } }) }
+  { name: "Cole Mercer", tag: "6'0\" Blonde · Blue Eyes", p: JSON.parse(JSON.stringify(EXAMPLE_BLONDE_MALE)) },
+  { name: "June Mori", tag: "Classic PS1 Bob", p: base({
+    sex: 0, age: 23, muscle: 0.38, weight: 0.34, height: 0.28, skinColor: "#f1d4be", tone: 0.02,
+    hair: "bob01", hairColor: "#14100d", eyes: "brown", eyeShape: "almond", brows: "natural", browColor: "#14100d",
+    expression: "neutral", facialHair: "none", blush: 0.24, underEye: 0.14,
+    outfit: "female_elegantsuit01", topColor: "#cbb58e", pantsColor: "#1b1918", shoes: "shoes03", hat: null,
+    detail: { cheekbones: 0.32, face_fullness: -0.14, jaw: -0.10, nose_width: -0.15, lower_lip: 0.22 }
+  }) },
+  { name: "Marcus Dell", tag: "Dock Enforcer", p: base({
+    sex: 1, age: 34, muscle: 0.82, weight: 0.62, height: 0.72, skinColor: "#6a412a", tone: 0.04,
+    hair: "short02", hairColor: "#14100d", eyes: "brown", eyeShape: "sharp", brows: "thick", browColor: "#14100d",
+    expression: "serious", facialHair: "beard", blush: 0.08, underEye: 0.18,
+    outfit: "male_worksuit01", topColor: "#46525e", pantsColor: "#262b30", shoes: "shoes05", hat: null,
+    detail: { jaw: 0.50, chin_width: 0.30, neck: 0.35, shoulders: 0.45, cheekbones: 0.35 }
+  }) },
+  { name: "Rina Castellanos", tag: "Ghost Auditor", p: base({
+    sex: 0, age: 31, muscle: 0.52, weight: 0.38, height: 0.36, skinColor: "#c4946c", tone: 0.0,
+    hair: "long01", hairColor: "#261a13", eyes: "hazel", eyeShape: "sharp", brows: "arched", browColor: "#281c14",
+    expression: "smirk", facialHair: "none", blush: 0.22, underEye: 0.12,
+    outfit: "male_casualsuit05", topColor: "#3a4533", pantsColor: "#212832", shoes: "shoes04", hat: null,
+    detail: { cheekbones: 0.45, face_fullness: -0.22, jaw: 0.15, eye_tilt: 0.22, lower_lip: 0.25 }
+  }) },
+  { name: "Dante Morales", tag: "Salvage Driver", p: base({
+    sex: 1, age: 33, muscle: 0.68, weight: 0.48, height: 0.60, skinColor: "#b58056", tone: -0.04,
+    hair: "short04", hairColor: "#261a13", eyes: "brownlight", eyeShape: "hooded", brows: "straight", browColor: "#281c14",
+    expression: "smirk", facialHair: "stubble", blush: 0.12, underEye: 0.20,
+    outfit: "male_casualsuit06", topColor: "#ded9ce", pantsColor: "#2b3d54", shoes: "shoes01", hat: null,
+    detail: { jaw: 0.35, cheekbones: 0.30, nose_bridge: 0.22, shoulders: 0.25 }
+  }) },
+  { name: "Elena Vance", tag: "Retro Horror", p: base({
+    sex: 0, age: 25, muscle: 0.40, weight: 0.36, height: 0.32, skinColor: "#e9c1a1", tone: 0.06,
+    hair: "ponytail01", hairColor: "#8c3822", eyes: "green", eyeShape: "wide", brows: "arched", browColor: "#5e432c",
+    expression: "neutral", facialHair: "none", freckles: true, blush: 0.26, underEye: 0.24,
+    outfit: "female_dress01", topColor: "#486b4a", pantsColor: "#3c5a3e", shoes: "shoes02", hat: null,
+    detail: { cheekbones: 0.28, face_fullness: -0.15, eye_size: 0.18, lower_lip: 0.18 }
+  }) }
 ];
-/* Story looks: outfits for Hollis, nothing about the body. */
+
 const LOOKS = [
-  { name: "Harbour", tag: "Default", p: { hair: "ponytail01", hairColor: "#3b2a20", outfit: "male_casualsuit05", shoes: "shoes02", hat: null } },
-  { name: "Night out", tag: "Formal", p: { hair: "bob02", hairColor: "#3b2a20", outfit: "female_elegantsuit01", shoes: "shoes03", hat: null } },
-  { name: "On the job", tag: "Work", p: { hair: "short02", hairColor: "#2a1c14", outfit: "male_worksuit01", shoes: "shoes05", hat: null } },
-  { name: "Low profile", tag: "Casual", p: { hair: "braid01", hairColor: "#2a1c14", outfit: "female_casualsuit01", shoes: "shoes01", hat: "fedora01" } }
+  { name: "Harbour",     tag: "Default", p: { hair: "ponytail01", hairColor: "#3d291d", outfit: "male_casualsuit05", topColor: null, pantsColor: null, shoes: "shoes02", hat: null } },
+  { name: "Night out",   tag: "Formal",  p: { hair: "bob02",      hairColor: "#261a13", outfit: "female_elegantsuit01", topColor: null, pantsColor: null, shoes: "shoes03", hat: null } },
+  { name: "On the job",  tag: "Work",    p: { hair: "short02",    hairColor: "#261a13", outfit: "male_worksuit01", topColor: null, pantsColor: null, shoes: "shoes05", hat: null } },
+  { name: "Low profile", tag: "Casual",  p: { hair: "braid01",    hairColor: "#3d291d", outfit: "female_casualsuit01", topColor: null, pantsColor: null, shoes: "shoes01", hat: "fedora01" } }
 ];
 
 const pct = (v) => Math.round(v * 100) + "%";
@@ -38,34 +73,35 @@ const signed = (v) => (v > 0 ? "+" : "") + Math.round(v * 100);
 export async function openCreator(o) {
   const root = o.root, D = await loadHumanData();
   const chars = { story: savedCharacter() || lockStory(null), online: savedOnlineCharacter() || JSON.parse(JSON.stringify(PRESETS[0].p)) };
-  let mode = o.mode === "online" ? "online" : "story", p = chars[mode];
+  let mode = o.mode === "story" ? "story" : "online", p = chars[mode];
   if (o.progress) o.progress(0.6);
 
-  /* ---------- the studio ---------- */
+  /* ---------- studio tuned for crisp low-poly PS1 characters ---------- */
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   root.querySelector(".cc-view").appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  const pm = new THREE.PMREMGenerator(renderer), roomEnv = new RoomEnvironment(), envRT = pm.fromScene(roomEnv, 0.04);
-  scene.environment = envRT.texture; scene.environmentIntensity = 0.4; pm.dispose(); roomEnv.dispose();
-  // backdrop: a curved sweep fading from dusk violet to night
-  const sweep = new THREE.Mesh(new THREE.SphereGeometry(30, 48, 24), new THREE.ShaderMaterial({
+
+  // Moody PS1 studio sweep backdrop
+  const sweep = new THREE.Mesh(new THREE.SphereGeometry(30, 36, 20), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
     vertexShader: "varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-    fragmentShader: "varying vec3 vP;void main(){float h=normalize(vP).y;vec3 c=mix(vec3(.16,.06,.16),vec3(.03,.035,.07),smoothstep(-.05,.45,h));c+=vec3(.5,.16,.22)*exp(-abs(h+.02)*9.)*.35;gl_FragColor=vec4(c,1.);}"
+    fragmentShader: "varying vec3 vP;void main(){float h=normalize(vP).y;vec3 c=mix(vec3(.13,.09,.15),vec3(.03,.04,.065),smoothstep(-.05,.45,h));c+=vec3(.36,.16,.22)*exp(-abs(h+.02)*8.)*.28;gl_FragColor=vec4(c,1.);}"
   }));
   scene.add(sweep);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1a1520, roughness: 0.85 }));
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 48).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x1e1a24 }));
   floor.receiveShadow = true; scene.add(floor);
-  const key = new THREE.DirectionalLight(0xffe4cc, 2.7); key.position.set(-2.2, 3.6, 3.4); key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; Object.assign(key.shadow.camera, { left: -1.5, right: 1.5, top: 2.4, bottom: -0.2, near: 0.5, far: 12 });
-  const rim = new THREE.DirectionalLight(0xff5f8f, 1.7); rim.position.set(2.5, 2.6, -3.2);
-  const rim2 = new THREE.DirectionalLight(0xffa860, 1.2); rim2.position.set(-3, 1.8, -2.5);
-  const fill = new THREE.DirectionalLight(0x8ea6ff, 0.55); fill.position.set(3.5, 1.2, 2.5);
-  scene.add(key, rim, rim2, fill);
-  const camera = new THREE.PerspectiveCamera(24, innerWidth / innerHeight, 0.05, 100);
+
+  const hemi = new THREE.HemisphereLight(0xcbd8ec, 0x2e262c, 0.85);
+  const key = new THREE.DirectionalLight(0xfff0dc, 1.95); key.position.set(-2.0, 3.4, 3.6); key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0005;
+  Object.assign(key.shadow.camera, { left: -1.5, right: 1.5, top: 2.4, bottom: -0.2, near: 0.5, far: 12 });
+  const rim = new THREE.DirectionalLight(0x7ca6e8, 0.95); rim.position.set(2.4, 2.5, -2.8);
+  const fill = new THREE.DirectionalLight(0xf5b89a, 0.55); fill.position.set(2.8, 1.4, 2.4);
+  scene.add(hemi, key, rim, fill);
+  const camera = new THREE.PerspectiveCamera(26, innerWidth / innerHeight, 0.05, 100);
 
   const human = new Human(D, p);
   scene.add(human.group);
@@ -74,55 +110,69 @@ export async function openCreator(o) {
   const playIdle = () => {
     const t = action ? action.time : 0;
     mixer.stopAllAction(); mixer.uncacheRoot(human.group);
-    action = mixer.clipAction(human.clips.find((c) => c.name === "idle")); action.play(); action.time = t;
+    const clip = human.clips.find((c) => c.name === "idle") || human.clips[0];
+    if (clip) { action = mixer.clipAction(clip); action.play(); action.time = t % clip.duration; }
   };
   playIdle();
   if (o.progress) o.progress(0.9);
 
-  /* ---------- the panel ---------- */
-  const proxies = (kind) => D.meta.proxies.filter((x) => x.kind === kind).map((x) => ({ id: x.id, label: x.label }));
-  const eyeNames = Object.keys(D.meta.eyeColors);
-  const detail = (group) => D.meta.local.filter((l) => l.group === group).map((l) => ({ type: "slider", label: l.label, min: -1, max: 1, step: 0.01, path: ["detail", l.key], fmt: signed }));
+  /* ---------- customization panels ---------- */
+  const eyeOptions = Object.entries(EYE_COLORS).map(([id, v]) => ({ id, label: v.label }));
+  const outfitOptions = Object.entries(OUTFIT_DEFS).map(([id, v]) => ({ id, label: v.label }));
+  const shoeOptions = Object.entries(SHOE_DEFS).map(([id, v]) => ({ id, label: v.label }));
+  const detail = (group) => D.meta.local.filter((l) => l.group === group).map((l) => ({ type: "slider", label: l.label, min: -1, max: 1, step: 0.02, path: ["detail", l.key], fmt: signed }));
+
   const hairRows = [
-    { type: "pick", label: "Hair", path: ["hair"], options: proxies("hair") },
-    { type: "swatch", label: "Hair colour", path: ["hairColor"], colors: SWATCHES.hair }];
+    { type: "pick", label: "Hairstyle", path: ["hair"], options: HAIR_STYLES },
+    { type: "swatch", label: "Hair colour", path: ["hairColor"], colors: SWATCHES.hair },
+    { type: "pick", label: "Facial hair", path: ["facialHair"], options: FACIAL_HAIR_STYLES }
+  ];
   const styleRows = [
-    { type: "pick", label: "Outfit", path: ["outfit"], options: proxies("outfit") },
-    { type: "pick", label: "Shoes", path: ["shoes"], options: proxies("shoes") },
-    { type: "pick", label: "Hat", path: ["hat"], options: [{ id: null, label: "None" }, ...proxies("hat")] }];
+    { type: "pick", label: "Outfit", path: ["outfit"], options: outfitOptions },
+    { type: "swatch", label: "Top colour", path: ["topColor"], colors: SWATCHES.cloth },
+    { type: "swatch", label: "Pants colour", path: ["pantsColor"], colors: SWATCHES.pants },
+    { type: "pick", label: "Shoes", path: ["shoes"], options: shoeOptions },
+    { type: "pick", label: "Hat", path: ["hat"], options: [{ id: null, label: "None" }, ...HAT_STYLES] }
+  ];
+
   const MODES = {
     story: [
       { id: "looks", label: "Looks", cam: "body", rows: [
         { type: "presets", list: LOOKS },
-        { type: "note", text: "Hollis is set by the story. Body, face and height stay as they are; hair and clothes are yours." }] },
-      { id: "hair", label: "Hair", cam: "face", rows: hairRows },
-      { id: "style", label: "Clothes", cam: "body", rows: styleRows }],
+        { type: "note", text: "Story character preset. Switch to Online / Custom (Tab) for full PS1 face, skin, eye & body customization." }] },
+      { id: "hair", label: "Hair", cam: "face", rows: hairRows.slice(0, 2) },
+      { id: "style", label: "Clothes", cam: "body", rows: styleRows }
+    ],
     online: [
       { id: "presets", label: "Presets", cam: "body", rows: [{ type: "presets", list: PRESETS }] },
       { id: "body", label: "Body", cam: "body", rows: [
-        { type: "slider", label: "Sex", min: 0, max: 1, step: 0.01, path: ["sex"], fmt: (v) => (v < 0.35 ? "Feminine" : v > 0.65 ? "Masculine" : "Between") },
-        { type: "slider", label: "Age", min: 25, max: 80, step: 1, path: ["age"], fmt: (v) => v + " yrs" },
-        { type: "slider", label: "Height", min: 0.15, max: 0.85, step: 0.01, path: ["height"], fmt: () => (human.height ? human.height.toFixed(2) + " m" : "") },
-        { type: "slider", label: "Build", min: 0.1, max: 0.95, step: 0.01, path: ["weight"], fmt: pct },
-        { type: "slider", label: "Muscle", min: 0.1, max: 0.95, step: 0.01, path: ["muscle"], fmt: pct },
-        { type: "slider", label: "Skin tone", min: -1, max: 1, step: 0.01, path: ["tone"], fmt: signed },
-        { type: "more", label: "Heritage and proportions", rows: [
-          { type: "slider", label: "African", min: 0, max: 1, step: 0.01, path: ["african"], fmt: (v) => share(v) },
-          { type: "slider", label: "Asian", min: 0, max: 1, step: 0.01, path: ["asian"], fmt: (v) => share(v) },
-          { type: "slider", label: "European", min: 0, max: 1, step: 0.01, path: ["caucasian"], fmt: (v) => share(v) },
-          { type: "slider", label: "Proportions", min: 0.2, max: 0.9, step: 0.01, path: ["proportions"], fmt: pct },
-          ...detail("body")] }] },
+        { type: "slider", label: "Sex / Frame", min: 0, max: 1, step: 0.02, path: ["sex"], fmt: (v) => (v < 0.35 ? "Feminine" : v > 0.65 ? "Masculine" : "Androgynous") },
+        { type: "slider", label: "Age", min: 18, max: 75, step: 1, path: ["age"], fmt: (v) => v + " yrs" },
+        { type: "slider", label: "Height", min: 0, max: 1, step: 0.008, path: ["height"], fmt: () => formatFeetInches(human.height || 1.829) },
+        { type: "slider", label: "Build", min: 0.1, max: 0.95, step: 0.02, path: ["weight"], fmt: pct },
+        { type: "slider", label: "Muscle", min: 0.1, max: 0.95, step: 0.02, path: ["muscle"], fmt: pct },
+        { type: "swatch", label: "Skin colour", path: ["skinColor"], colors: SWATCHES.skin },
+        { type: "slider", label: "Skin tone fine", min: -0.6, max: 0.6, step: 0.02, path: ["tone"], fmt: signed },
+        ...detail("body")
+      ] },
       { id: "face", label: "Face", cam: "face", rows: [
-        { type: "pick", label: "Eye colour", path: ["eyes"], options: eyeNames.map((n) => ({ id: n, label: n.replace(/(light|deep)/, " $1").replace(/^./, (c) => c.toUpperCase()).trim() })) },
-        { type: "pick", label: "Brows", path: ["brows"], options: proxies("brows").map((b, i) => ({ id: b.id, label: "Style " + (i + 1) })) },
+        { type: "pick", label: "Eye colour", path: ["eyes"], options: eyeOptions },
+        { type: "pick", label: "Eye shape", path: ["eyeShape"], options: EYE_SHAPES },
+        { type: "pick", label: "Eyebrows", path: ["brows"], options: BROW_STYLES },
         { type: "swatch", label: "Brow colour", path: ["browColor"], colors: SWATCHES.brow },
-        ...["face_width", "face_fullness", "cheekbones", "jaw", "chin", "nose_width", "mouth_width", "eye_size"].map((k) => detail("face").find((r) => r.path[1] === k)).filter(Boolean),
-        { type: "more", label: "All face detail", rows: detail("face").filter((r) => !["face_width", "face_fullness", "cheekbones", "jaw", "chin", "nose_width", "mouth_width", "eye_size"].includes(r.path[1])) }] },
+        { type: "pick", label: "Expression", path: ["expression"], options: EXPRESSIONS },
+        { type: "pick", label: "Facial hair", path: ["facialHair"], options: FACIAL_HAIR_STYLES },
+        { type: "slider", label: "Under-eye shadow", min: 0, max: 0.85, step: 0.02, path: ["underEye"], fmt: pct },
+        { type: "slider", label: "Cheek warmth", min: 0, max: 0.7, step: 0.02, path: ["blush"], fmt: pct },
+        ...["cheekbones", "jaw", "face_width", "face_fullness", "nose_width", "nose_bridge", "eye_size", "eye_tilt"].map((k) => detail("face").find((r) => r.path[1] === k)).filter(Boolean),
+        { type: "more", label: "All facial sculpt", rows: detail("face").filter((r) => !["cheekbones", "jaw", "face_width", "face_fullness", "nose_width", "nose_bridge", "eye_size", "eye_tilt"].includes(r.path[1])) }
+      ] },
       { id: "hair", label: "Hair", cam: "face", rows: hairRows },
-      { id: "style", label: "Clothes", cam: "body", rows: styleRows }]
+      { id: "style", label: "Clothes", cam: "body", rows: styleRows }
+    ]
   };
+
   let TABS = MODES[mode];
-  function share(v) { const t = p.african + p.asian + p.caucasian || 1; return Math.round((v / t) * 100) + "%"; }
   const get = (path) => path.reduce((o, k) => (o == null ? undefined : o[k]), p) ?? 0;
   const set = (path, v) => { let o = p; for (let i = 0; i < path.length - 1; i++) o = o[path[i]] = o[path[i]] || {}; o[path[path.length - 1]] = v; };
 
@@ -137,10 +187,10 @@ export async function openCreator(o) {
   function setMode(m, quiet) {
     mode = m; p = chars[m]; TABS = MODES[m];
     modeEl.querySelectorAll("button").forEach((b) => b.classList.toggle("sel", b.dataset.m === m));
-    kickerEl.textContent = m === "story" ? "Story Mode" : "Offshore Online";
+    kickerEl.textContent = m === "story" ? "Story Mode" : "Custom PS1 Character";
     titleEl.textContent = m === "story" ? "Hollis Vane" : presetName.online;
     root.querySelector(".cc-random").hidden = false;
-    buildTabs(); schedule(true); showTab(0, quiet);
+    buildTabs(); if (!quiet) schedule(true); showTab(0, quiet);
   }
   const ac = new AbortController(), sig = { signal: ac.signal };
   modeEl.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { if (b.dataset.m !== mode) setMode(b.dataset.m); }, sig));
@@ -167,7 +217,7 @@ export async function openCreator(o) {
     tabsEl.querySelectorAll("button").forEach((b, k) => b.classList.toggle("sel", k === tab));
     const b = tabsEl.children[tab]; ink.style.transform = `translateX(${b.offsetLeft}px) scaleX(${b.offsetWidth})`;
     renderRows(); focusRow(0);
-    listEl.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: "cubic-bezier(.16,1,.3,1)" });
+    listEl.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 280, easing: "cubic-bezier(.16,1,.3,1)" });
     if (o.sfx && !quiet) o.sfx("tab");
   }
   function focusRow(i) {
@@ -211,7 +261,6 @@ export async function openCreator(o) {
     else el._step(d);
   }
 
-  /* ---------- live rebuild ---------- */
   let pending = false, full = false, clipT = 0, schedRaf = 0;
   function schedule(final) {
     if (final) full = true;
@@ -220,52 +269,57 @@ export async function openCreator(o) {
       pending = false; schedRaf = 0;
       if (!running) return;
       human.update(p);
-      clearTimeout(clipT); clipT = setTimeout(() => { if (running) playIdle(); }, full ? 0 : 140); full = false;
+      clearTimeout(clipT); clipT = setTimeout(() => { if (running) playIdle(); }, full ? 0 : 120); full = false;
       listEl.querySelectorAll(".cc-row").forEach((el) => { const r = rows[+el.dataset.i]; if (r && r.type === "slider") refreshLabel(el, r); });
     });
   }
   function randomize() {
     const R = Math.random, pick = (a) => a[(R() * a.length) | 0];
     if (mode === "story") {
-      p.hair = pick(proxies("hair")).id; p.hairColor = pick(SWATCHES.hair.slice(0, 7));
-      p.outfit = pick(proxies("outfit")).id; p.shoes = pick(proxies("shoes")).id; p.hat = R() < 0.15 ? "fedora01" : null;
+      p.hair = pick(HAIR_STYLES).id; p.hairColor = pick(SWATCHES.hair.slice(0, 9));
+      p.outfit = pick(outfitOptions).id; p.topColor = null; p.pantsColor = null;
+      p.shoes = pick(shoeOptions).id; p.hat = R() < 0.15 ? pick(HAT_STYLES).id : null;
     } else {
-      const g = () => (R() + R() + R()) / 3, her = [R() ** 2, R() ** 2, R() ** 2];
-      p.african = her[0]; p.asian = her[1]; p.caucasian = her[2]; p.tone = (R() - 0.5) * 0.5;
-      p.sex = R() < 0.5 ? R() * 0.25 : 0.75 + R() * 0.25; p.age = Math.round(25 + R() * R() * 55);
-      p.height = 0.3 + g() * 0.4; p.weight = 0.25 + g() * 0.55; p.muscle = 0.25 + g() * 0.55; p.proportions = 0.35 + g() * 0.45;
-      p.detail = {}; for (const l of D.meta.local) p.detail[l.key] = (g() - 0.5) * 1.1;
-      p.hair = pick(proxies("hair")).id; p.hairColor = pick(SWATCHES.hair.slice(0, p.age > 55 ? 10 : 7)); if (p.age > 62 && R() < 0.6) p.hairColor = pick(["#8b8a86", "#d8d5cf"]);
-      p.brows = pick(proxies("brows")).id; p.browColor = pick(SWATCHES.brow); p.eyes = pick(eyeNames);
-      p.outfit = pick(proxies("outfit")).id; p.shoes = pick(proxies("shoes")).id; p.hat = R() < 0.15 ? "fedora01" : null;
-      presetName.online = "Your character"; titleEl.textContent = presetName.online;
+      const g = () => (R() + R() + R()) / 3;
+      p.sex = R() < 0.5 ? 0 : 1; p.age = Math.round(20 + R() * R() * 48);
+      p.height = (p.sex ? 0.45 : 0.20) + g() * 0.40; p.weight = 0.25 + g() * 0.50; p.muscle = 0.25 + g() * 0.55;
+      p.skinColor = pick(SWATCHES.skin); p.tone = (R() - 0.5) * 0.2;
+      p.detail = {}; for (const l of D.meta.local) p.detail[l.key] = (g() - 0.5) * 0.75;
+      p.eyes = pick(eyeOptions).id; p.eyeShape = pick(EYE_SHAPES).id;
+      p.brows = pick(BROW_STYLES).id; p.browColor = pick(SWATCHES.brow);
+      p.expression = pick(EXPRESSIONS).id; p.facialHair = p.sex && R() < 0.5 ? pick(FACIAL_HAIR_STYLES).id : "none";
+      p.underEye = 0.08 + R() * 0.24; p.blush = p.sex ? 0.12 : 0.22;
+      p.hair = pick(HAIR_STYLES).id; p.hairColor = pick(SWATCHES.hair);
+      p.outfit = pick(outfitOptions).id; p.topColor = pick(SWATCHES.cloth); p.pantsColor = pick(SWATCHES.pants);
+      p.shoes = pick(shoeOptions).id; p.hat = R() < 0.14 ? pick(HAT_STYLES).id : null;
+      presetName.online = "Custom Citizen"; titleEl.textContent = presetName.online;
     }
     schedule(true); showTab(tab, true); if (o.sfx) o.sfx("select");
   }
 
   /* ---------- camera, orbit, loop ---------- */
-  let spin = 0.35, spinV = 0, drag = null, zoom = 0;
+  let spin = 0.28, spinV = 0, drag = null, zoom = 0;
   const view = root.querySelector(".cc-view");
   view.addEventListener("pointerdown", (e) => { drag = e.clientX; view.setPointerCapture(e.pointerId); }, sig);
   view.addEventListener("pointermove", (e) => { if (drag != null) { spinV = (e.clientX - drag) * 0.01; spin += spinV; drag = e.clientX; } }, sig);
   view.addEventListener("pointerup", () => { drag = null; }, sig);
   view.addEventListener("pointercancel", () => { drag = null; }, sig);
-  view.addEventListener("wheel", (e) => { zoom = Math.max(-0.6, Math.min(0.6, zoom + e.deltaY * 0.0015)); e.preventDefault(); }, { passive: false, signal: ac.signal });
-  const cur = { pos: new THREE.Vector3(0.9, 1.0, 6.2), look: new THREE.Vector3(0, 0.92, 0) };
+  view.addEventListener("wheel", (e) => { zoom = Math.max(-0.55, Math.min(0.6, zoom + e.deltaY * 0.0015)); e.preventDefault(); }, { passive: false, signal: ac.signal });
+  const cur = { pos: new THREE.Vector3(0.7, 1.0, 5.2), look: new THREE.Vector3(0, 0.94, 0) };
   let running = true, last = performance.now(), raf = 0;
+  scene.add(key.target);
   function frame(now) {
     if (!running) return; raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;
     if (drag == null) { spinV *= 0.92; spin += spinV; }
     human.group.rotation.y = spin;
     const head = human.headPosition(), face = camMode === "face";
-    const lookT = face ? new THREE.Vector3(0, head.y + 0.08, 0) : new THREE.Vector3(0, human.height * 0.52, 0);
-    const dist = (face ? 1.2 : 4.7) * (1 + zoom), side = face ? 0.12 : 0.45;
-    const posT = new THREE.Vector3(side, lookT.y + (face ? 0.02 : 0.08), dist);
+    const lookT = face ? new THREE.Vector3(0, head.y + 0.10, 0) : new THREE.Vector3(0, human.height * 0.52, 0);
+    const dist = (face ? 1.05 : 4.4) * (1 + zoom), side = face ? 0.08 : 0.36;
+    const posT = new THREE.Vector3(side, lookT.y + (face ? 0.02 : 0.06), dist);
     const k = 1 - Math.exp(-dt * 6);
     cur.pos.lerp(posT, k); cur.look.lerp(lookT, k);
     camera.position.copy(cur.pos); camera.lookAt(cur.look);
-    // keep the character in the right two thirds of the frame, clear of the panel
     camera.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.14, 0, innerWidth, innerHeight);
     key.target.position.set(0, 1, 0);
     mixer.update(dt);
@@ -303,13 +357,15 @@ export async function openCreator(o) {
     if (!running) return;
     running = false; cancelAnimationFrame(raf); cancelAnimationFrame(schedRaf); clearTimeout(clipT);
     ac.abort(); removeEventListener("keydown", onKey); removeEventListener("resize", onResize);
-    human.dispose(); envRT.dispose(); sweep.geometry.dispose(); sweep.material.dispose(); floor.geometry.dispose(); floor.material.dispose();
+    human.dispose(); sweep.geometry.dispose(); sweep.material.dispose(); floor.geometry.dispose(); floor.material.dispose();
     renderer.dispose(); renderer.domElement.remove();
   }
   function done() {
     const story = lockStory(chars.story);
-    store("story", story); store("online", Object.assign({}, chars.online, { name: presetName.online }));
-    if (o.sfx) o.sfx("select"); close(); resolveDone(story);
+    const custom = Object.assign({}, chars.online, { name: presetName.online });
+    const chosen = mode === "online" ? custom : story;
+    store("story", chosen); store("online", custom);
+    if (o.sfx) o.sfx("select"); close(); resolveDone(chosen);
   }
   function cancel() { if (o.sfx) o.sfx("back"); close(); resolveDone(null); }
 

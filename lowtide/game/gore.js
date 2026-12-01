@@ -233,8 +233,8 @@ export class Gore {
           pd._origMats.push({ mat, u, tone: u.tone.value, color: mat.color ? mat.color.getHex() : null });
           u.tone.value = -2.2; // deep charred skin tone
           if (mat.color) mat.color.setHex(0x3a201c);
-        } else if (mat.color && (m.name === "outfit" || m.name === "shoes" || m.name === "hair")) {
-          // clone shared outfit material before charring so other NPCs aren't affected
+        } else if (mat.color && (m.name === "body" || m.name === "head" || m.name === "outfit" || m.name === "shoes" || m.name === "hair")) {
+          // clone material before charring so other NPCs aren't affected
           const cloned = mat.clone();
           pd._origMats.push({ mesh: m, origMat: mat, clonedMat: cloned });
           cloned.color.multiplyScalar(0.22);
