@@ -427,7 +427,8 @@ export async function start(o) {
   SET.on((k, v, S) => { if (k && k !== "fps") return; fpsEl.style.display = S.fps ? "block" : "none"; fpsN = 0; fpsT0 = 0; fpsEl.textContent = "-- FPS"; });
 
   const syncAtmosphere = (dt, indoors) => {
-    sky.update(t, player.pos, camera.position, clockMin, dt);
+    const inLight = indoors && interiors && interiors.inside ? interiors.inside.light : null;
+    sky.update(t, player.pos, camera.position, clockMin, dt, inLight);
     FOG0 = sky.fogDensity * (low ? 1.45 : 1);
     if (!travel.active) setFog(0);
     blit.mat.uniforms.uTime.value = t;
