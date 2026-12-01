@@ -16,7 +16,7 @@
    Position (LKP) search (no omniscient tracking), and hot-car / outfit recognition so
    ducking into alleys or swapping into a clean car lets you slip past cones. */
 import * as THREE from "three";
-import { findBones, ik, wpos } from "./rig.js?v=dev";
+import { findBones, ik, turnWorld, wpos } from "./rig.js?v=dev";
 import { lanePoint } from "./world.js?v=dev";
 import { shotgunModel } from "./weapons.js?v=dev";
 import { createSpotlight, updateSpotlight, setSpotlightVisible } from "./spotlight.js?v=dev";
@@ -150,7 +150,7 @@ export class Police {
       const c = this.patrols[i];
       if (!c.active || !c.cop || c.taken || c.wreck) { this.patrols.splice(i, 1); continue; }
       if (Math.hypot(c.x - P.x, c.z - P.z) > 190) continue;
-      const free = this.cops.filter((pd) => !pd.active && !pd.dead);
+      const free = this.cops.filter((pd) => !pd.active && !pd.dead && !pd.incap);
       if (free.length < 1) break;
       this.patrols.splice(i, 1);
       c.patrol = false; c.pursue = true; c.siren = true; c.v0 = 1.22; c.role = this.units.length % 2 ? "flank" : "lead";
@@ -165,7 +165,7 @@ export class Police {
   crime(kind, at) {
     const P = this.player.pos, x = at ? at.x : P.x, z = at ? at.z : P.z;
     const byCop = this.copSees(x, z, 72, true);
-    const witness = byCop || this.peds.peds.some((pd, i) => !pd.cop && !pd.dead && (i < this.peds.limit) && pd.h.group.visible && Math.hypot(pd.h.group.position.x - x, pd.h.group.position.z - z) < 45);
+    const witness = byCop || this.peds.peds.some((pd, i) => !pd.cop && !pd.dead && !pd.incap && (i < this.peds.limit) && pd.h.group.visible && Math.hypot(pd.h.group.position.x - x, pd.h.group.position.z - z) < 45);
     if (kind === "murder") this.kills++;
     if (kind === "copkill") this.copKills++;
     if (!witness && !this.wanted) return;
@@ -196,7 +196,7 @@ export class Police {
     let placed = false;
     for (const pd of ws.slice(0, 3)) {
       if (pd.calling || (pd.brave < 0.15 && pd.fear && Math.random() < 0.5)) continue;
-      if (this.peds.call(pd, placed ? null : line, 3.5 + Math.random() * 2.5, () => { if (!pd.dead && !(pd.down > 0) && (this.level < n)) go(); })) placed = true;
+      if (this.peds.call(pd, placed ? null : line, 3.5 + Math.random() * 2.5, () => { if (!pd.dead && !pd.incap && !(pd.down > 0) && (this.level < n)) go(); })) placed = true;
       if (placed && Math.random() < 0.6) break;
     }
     if (!placed) this.pending.push({ t: 2 + Math.random(), go });
@@ -210,7 +210,7 @@ export class Police {
     const proxCar = loud ? 28 : 14;
     // on-foot officers
     for (const pd of this.cops) {
-      if (pd.active !== "foot" || pd.dead) continue;
+      if (pd.active !== "foot" || pd.dead || pd.incap) continue;
       const g = pd.h.group.position;
       if (!inVisionCone(g.x, g.z, pd.h.group.rotation.y, x, z, Math.min(range, 58) * visMul, 0.5, proxFoot)) continue;
       _vA.set(g.x, g.y + 1.6, g.z);
@@ -283,11 +283,11 @@ export class Police {
   dispatch() {
     const want = CARS[this.level];
     this.units = this.units.filter((u) => u.car.active && u.car.cop);
-    let live = this.units.filter((u) => u.car.pursue || u.cops.some((pd) => pd.active && !pd.dead)).length;
+    let live = this.units.filter((u) => u.car.pursue || u.cops.some((pd) => pd.active && !pd.dead && !pd.incap)).length;
     const wantSwat = this.level >= 5 ? 2 : this.level >= 4 ? 1 : 0;
-    let liveSwat = this.units.filter((u) => u.swat && (u.car.pursue || u.cops.some((pd) => pd.active && !pd.dead))).length;
+    let liveSwat = this.units.filter((u) => u.swat && (u.car.pursue || u.cops.some((pd) => pd.active && !pd.dead && !pd.incap))).length;
     while (live < want) {
-      const free = this.cops.filter((pd) => !pd.active && !pd.dead);
+      const free = this.cops.filter((pd) => !pd.active && !pd.dead && !pd.incap);
       if (free.length < 1) break;
       const sendSwat = liveSwat < wantSwat && free.length >= 2;
       const P = this.player.pos;
@@ -312,7 +312,7 @@ export class Police {
     for (const u of this.units) {
       const c = u.car; c.pursue = false; c.siren = false; c.target = null;
       if (c.sirenSfx) { c.sirenSfx.stop(); c.sirenSfx = null; }
-      for (const pd of u.cops) { if (pd.active === "foot" && !pd.dead) pd.state = "return"; else if (pd.active === "car") pd.active = false; }
+      for (const pd of u.cops) { if (pd.active === "foot" && !pd.dead && !pd.incap) pd.state = "return"; else if (pd.active === "car") pd.active = false; }
     }
     this.kills = 0; this.copKills = 0; this.evade = 0; this.searchTime = 0; this.spotFill = 0;
     this.hotCar = null; this.carKnown = true; this.pending.length = 0;
@@ -355,7 +355,9 @@ export class Police {
     if (pd.shotgun) pd.shotgun.visible = false;
     if (pd.carbine) pd.carbine.visible = false;
     if (pd.baton) pd.baton.visible = false;
-    if (pd.dead) { pd.dead = false; pd.rag = null; }
+    if (this.peds && this.peds.clearBody) this.peds.clearBody(pd);
+    pd.dead = false; pd.rag = null; pd.incap = null; pd.limp = null; pd.armHurt = 0;
+    pd.legDmg = { L: 0, R: 0 }; pd.armDmg = { L: 0, R: 0 };
     if (this.peds.setSwat) this.peds.setSwat(pd, false);
     pd.hp = 100; pd.stagger = 0; pd.reloadT = 0; pd.burst = 0; pd.coverPt = null; pd.deadNoted = false;
   }
@@ -533,7 +535,7 @@ export class Police {
     // 1-star arrest / surrender logic & HUD status hint
     let statusHint = "";
     if (this.level === 1 && !this.vehicles.driving && !this.armed()) {
-      const close = this.cops.find((pd) => pd.active === "foot" && !pd.dead && Math.hypot(pd.h.group.position.x - P.x, pd.h.group.position.z - P.z) < 9);
+      const close = this.cops.find((pd) => pd.active === "foot" && !pd.dead && !pd.incap && Math.hypot(pd.h.group.position.x - P.x, pd.h.group.position.z - P.z) < 9);
       const veryClose = close && Math.hypot(close.h.group.position.x - P.x, close.h.group.position.z - P.z) < 2.1;
       const holdingX = !!(this.input && this.input.down("KeyX"));
       if (close) statusHint = holdingX ? "Surrendering..." : "Hold [X] to surrender";
@@ -630,7 +632,7 @@ export class Police {
       pc.x = pt.x; pc.z = pt.z; pc.a = Math.atan2(ux * s, uz * s) + s * 0.28;
       pc.y = this.world.heightAt(pt.x, pt.z); this.traffic.place(pc);
       pc.obb = this.world.grid.obb(pc.x, pc.z, pc.S ? pc.S.hw : 0.95, pc.S ? pc.S.hl : 2.2, -pc.a, 1.5);
-      const free = this.cops.filter((pd) => !pd.active && !pd.dead);
+      const free = this.cops.filter((pd) => !pd.active && !pd.dead && !pd.incap);
       const crew = free.slice(0, 1);
       for (const pd of crew) { pd.active = "car"; if (this.peds.setSwat) this.peds.setSwat(pd, useSwat); }
       const u = { car: pc, cops: crew, swat: useSwat };
@@ -704,25 +706,28 @@ export class Police {
       }
     }
 
-    // morale check: if a unit partner died, notify surviving unit mates
+    // morale check: if a unit partner died or went down incapacitated, notify surviving unit mates
     for (const u of this.units) {
       for (const pd of u.cops) {
-        if (pd.dead && !pd.deadNoted) {
+        if ((pd.dead || pd.incap) && !pd.deadNoted) {
           pd.deadNoted = true;
-          const mate = u.cops.find((q) => q !== pd && q.active === "foot" && !q.dead);
+          const mate = u.cops.find((q) => q !== pd && q.active === "foot" && !q.dead && !q.incap);
           if (mate) { this.line(pick(SAY.down), mate); mate.tactic = "suppress"; mate.coverT = 0; }
         }
       }
     }
 
+    const _lq = new THREE.Quaternion();
     for (const pd of this.cops) {
       if (pd.active !== "foot" || pd.boarding) continue;
       const g = pd.h.group;
-      if (pd.dead) {
+      if (pd.dead || pd.incap) {
         if (pd.gun) pd.gun.visible = false; if (pd.shotgun) pd.shotgun.visible = false; if (pd.carbine) pd.carbine.visible = false; if (pd.baton) pd.baton.visible = false;
-        if (Math.hypot(g.position.x - P.x, g.position.z - P.z) > 140) this.despawnCop(pd);
+        const bp = pd.rag ? pd.rag.p[0] : g.position;
+        if (Math.hypot(bp.x - P.x, bp.z - P.z) > 140) this.despawnCop(pd);
         continue;
       }
+      if (pd.armHurt > 0) pd.armHurt = Math.max(0, pd.armHurt - dt);
       const targetX = this.seen ? (driving ? driving.x : P.x) : this.last.x;
       const targetZ = this.seen ? (driving ? driving.z : P.z) : this.last.z;
       const dx = targetX - g.position.x, dz = targetZ - g.position.z, d = Math.hypot(dx, dz) || 1;
@@ -736,10 +741,10 @@ export class Police {
         const done = () => {
           pd.active = "car"; g.visible = false;
           if (pd.gun) pd.gun.visible = false; if (pd.shotgun) pd.shotgun.visible = false; if (pd.carbine) pd.carbine.visible = false; if (pd.baton) pd.baton.visible = false;
-          if (pd.unit.cops.every((q) => q.active !== "foot" || q.dead)) {
+          if (pd.unit.cops.every((q) => q.active !== "foot" || q.dead || q.incap)) {
             if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; }
             c.ai = true; c.siren = false; c.pursue = false; c.taken = false; c.occ = { shirt: 0x1d2a4a, own: true };
-            this.snapToLane(c); for (const q of pd.unit.cops) if (!q.dead) q.active = false;
+            this.snapToLane(c); for (const q of pd.unit.cops) if (!q.dead && !q.incap) q.active = false;
           }
         };
         if (Math.hypot(goal.x - g.position.x, goal.z - g.position.z) < (door ? 0.45 : 2.2)) { if (!this.climbIn(pd, c, done)) done(); continue; }
@@ -751,7 +756,7 @@ export class Police {
         const done = () => {
           pd.active = "car"; g.visible = false;
           if (pd.gun) pd.gun.visible = false; if (pd.shotgun) pd.shotgun.visible = false; if (pd.carbine) pd.carbine.visible = false; if (pd.baton) pd.baton.visible = false;
-          if (pd.unit.cops.every((q) => q.active !== "foot" || q.dead)) {
+          if (pd.unit.cops.every((q) => q.active !== "foot" || q.dead || q.incap)) {
             if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; }
             c.ai = true; c.pursue = true; c.siren = true; c.deployed = false; c.mode = "direct"; c.taken = false; c.speed = 0; c.stopT = 0;
             c.occ = { shirt: c.swat ? 0x181b20 : 0x1d2a4a, own: true }; this.snapToLane(c);
@@ -762,7 +767,7 @@ export class Police {
         // re-board car if suspect escaped far away or drove off (or LKP search has been cold > 8s)
         const car0 = pd.unit && pd.unit.car;
         if (car0 && car0.active && !car0.wreck && ((this.seen && (d > 38 || (driving && d > 14))) || (!this.seen && this.searchTime > 8)) && Math.hypot(car0.x - g.position.x, car0.z - g.position.z) < 32) {
-          for (const q of pd.unit.cops) if (q.active === "foot" && !q.dead) q.state = "board";
+          for (const q of pd.unit.cops) if (q.active === "foot" && !q.dead && !q.incap) q.state = "board";
         }
         const sees = this.seen && this.world.grid.hit(A.set(g.position.x, g.position.y + 1.6, g.position.z), C.set(targetX, P.y + 1.2, targetZ)).t >= 1;
         const keep = arrest ? 1.2 : lethal ? (sees ? (pd.arm === "shotgun" ? 6 : pd.arm === "carbine" ? 13 : 10) + (pd.k % 3) : 2.5) : 3;
@@ -819,9 +824,9 @@ export class Police {
           }
         }
 
-        // burst fire & reload cycle
+        // burst fire & reload cycle (slowed if arm was shot!)
         if (lethal && aiming && pd.reloadT <= 0) {
-          pd.fireT -= dt;
+          pd.fireT -= dt * (pd.armHurt > 0 ? 0.5 : 1);
           if (pd.fireT <= 0) {
             this.shoot(pd, d, !!driving);
             pd.mag = (pd.mag ?? 12) - 1;
@@ -839,7 +844,8 @@ export class Police {
         }
       }
 
-      // movement & animation
+      // movement & animation (injured leg halves speed & forces hobble gait)
+      if (pd.limp) speed *= 0.52;
       if (goal) {
         const gx = goal.x - g.position.x, gz = goal.z - g.position.z, gd = Math.hypot(gx, gz) || 1, step = Math.min(gd, speed * dt);
         const q = { x: g.position.x + gx / gd * step, z: g.position.z + gz / gd * step }; this.world.grid.resolve(q, 0.3, g.position.y + 0.2, 1.6);
@@ -848,18 +854,25 @@ export class Police {
         if (!aiming) face = Math.atan2(gx, gz);
       } else { pd.vx = pd.vz = 0; }
       let dy = face - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); g.rotation.y += dy * Math.min(1, dt * 9);
-      const mv = goal && speed > 0, run = mv && speed > pd.speed * 1.5, k = Math.min(1, dt * 8);
+      const mv = goal && speed > 0, run = !pd.limp && mv && speed > pd.speed * 1.5, k = Math.min(1, dt * 8);
       pd.wW += ((mv && !run ? 1 : 0) - pd.wW) * k; pd.rW += ((run ? 1 : 0) - pd.rW) * k;
       const duck = (pd.inCover && !mv && (pd.fireT > 0.45 || pd.reloadT > 0)) ? 1 : 0;
       pd.cW = (pd.cW || 0) + (duck - (pd.cW || 0)) * k;
       if (pd.act.sneak_pose) pd.act.sneak_pose.setEffectiveWeight(pd.cW);
       pd.act.walk.setEffectiveWeight(pd.wW); pd.act.run.setEffectiveWeight(pd.rW); pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - pd.rW - pd.cW));
-      pd.act.walk.timeScale = 1.2; pd.act.run.timeScale = pd.run / 4.8;
+      pd.act.walk.timeScale = pd.limp ? 0.85 : 1.2; pd.act.run.timeScale = pd.run / 4.8;
       pd.mixer.update(dt);
 
       const B = pd.B || (pd.B = findBones(g)); g.updateMatrixWorld(true);
       if (B) {
         wpos(B.chest, C); F.set(Math.sin(g.rotation.y), 0, Math.cos(g.rotation.y)); RT.set(-F.z, 0, F.x);
+        if (pd.limp) {
+          const sgn = pd.limp === "L" ? 1 : -1, st = Math.max(0, Math.sin((pd.act.walk ? pd.act.walk.time : this.t) * 5.2));
+          _lq.setFromAxisAngle(F, sgn * (0.14 + st * 0.16)); turnWorld(B.spine, _lq);
+          _lq.setFromAxisAngle(RT, 0.12 + st * 0.08); turnWorld(B.chest, _lq);
+          const leg = pd.limp === "L" ? B.legL : B.legR;
+          _lq.setFromAxisAngle(RT, 0.28 * st); turnWorld(leg[1], _lq);
+        }
         const aimDir = A.set(targetX - C.x, (P.y + 1.1) - C.y, targetZ - C.z).normalize();
         pd.aimW = (pd.aimW || 0) + ((aiming ? 1 : 0) - (pd.aimW || 0)) * Math.min(1, dt * 8);
         if (pd.aimW > 0.02) {
@@ -903,7 +916,7 @@ export class Police {
     if (this.fx) { this.fx.puff(m, new THREE.Vector3(0, 0.3, 0), 0.25, 0.6, 0xb8b2a8, 0.3); this.fx.sparks(m, 3, new THREE.Vector3(Math.sin(pd.h.group.rotation.y), 0, Math.cos(pd.h.group.rotation.y)), 2, 0xffd080, 0.08); }
     if (Math.random() < 0.24) this.line(pick(SAY.shoot), pd);
     const baseOdds = sg ? (d < 25 ? 0.68 * (1 - d / 30) : 0.04) : carb ? 0.5 * Math.max(0.16, 1 - d / 65) : 0.44 * Math.max(0.12, 1 - d / 55);
-    const odds = baseOdds * (this.player.speed > 3 ? 0.55 : 1) * (inCar ? 0.65 : 1);
+    const odds = baseOdds * (this.player.speed > 3 ? 0.55 : 1) * (inCar ? 0.65 : 1) * (pd.armHurt > 0 ? 0.48 : 1);
     const dir = new THREE.Vector3(P.x - m.x, 0, P.z - m.z).normalize();
     if (Math.random() < odds) {
       if (inCar) { const c = this.vehicles.car; this.vehicles.hurt(c, sg ? 9 : carb ? 6 : 4); this.vehicles.impactCar(c, P.x - dir.x, P.z - dir.z, dir.x, dir.z, 3); if (Math.random() < 0.25) this.life.damage(5, { dir, force: 0 }); }
@@ -1109,7 +1122,7 @@ export class Police {
       out.push(b);
     }
     for (const pd of this.cops) {
-      if (pd.active !== "foot" || pd.dead) continue;
+      if (pd.active !== "foot" || pd.dead || pd.incap) continue;
       const b = { x: pd.h.group.position.x, z: pd.h.group.position.z, cop: true, foot: true, swat: !!pd.swat };
       if (showSearchCones) b.cone = { yaw: pd.h.group.rotation.y, fov: 1.0, range: 52 * visMul };
       out.push(b);

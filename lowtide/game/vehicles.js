@@ -186,12 +186,12 @@ export class Vehicles {
       const a = this.npcActs[i].a; if (a.c !== c) continue; this.npcActs.splice(i, 1); if (a.cop) a.cop.boarding = a.cop.exiting = false;
       const d = this.drivers.find((x) => x.w === a.w), pd = d ? d.pd : a.cop || (a.w && this.peds && this.peds.peds.find((q) => q.h.group === a.w.g));
       if (d) this.releaseDriver(d.pd);
-      if (pd && this.peds) { pd.inCar = null; pd.exiting = false; const g = pd.h.group.position; this.peds.damage(pd, { point: g.clone().setY(g.y + 1), dir: new THREE.Vector3(g.x - c.x, 1.3, g.z - c.z).normalize(), damage: 9999, from: { x: c.x, z: c.z }, force: 11 }); }
+      if (pd && this.peds) { pd.inCar = null; pd.exiting = false; const g = pd.h.group.position; this.peds.damage(pd, { point: g.clone().setY(g.y + 1), dir: new THREE.Vector3(g.x - c.x, 1.3, g.z - c.z).normalize(), damage: 9999, from: { x: c.x, z: c.z }, force: 12, blast: true, blastDist: 1.5 }); }
     }
     // whoever's at the wheel
     if (c.occ && !c.occ.player) {
       c.occ.dead = true;
-      if (c.occ.pd && this.peds) this.peds.damage(c.occ.pd, { point: at, dir: new THREE.Vector3(0, 1, 0), damage: 9999, from: { x: c.x, z: c.z } });
+      if (c.occ.pd && this.peds) this.peds.damage(c.occ.pd, { point: at, dir: new THREE.Vector3(0, 1, 0), damage: 9999, from: { x: c.x, z: c.z }, blast: true, blastDist: 1.0 });
     }
     // the police riding in it (police.js)
     if (this.onCarDestroyed) this.onCarDestroyed(c);
@@ -213,9 +213,18 @@ export class Vehicles {
     }
     if (this.sfx.explosion) this.sfx.explosion(dist); else if (this.sfx.boom) this.sfx.boom(dist * 0.3, 0);
     if (this.rig) { const k = Math.max(0, 1 - dist / 90); this.rig.shake = Math.max(this.rig.shake || 0, 2.2 * k); this.rig.recoil = (this.rig.recoil || 0) + 0.06 * k; }
-    // the people: you, the street
+    // the people: you, the street (living, incapacitated, and nearby corpses get scorched & launched)
     if (this.life && dist < 11) { const k = 1 - dist / 11; this.life.damage((this.driving ? 70 : 130) * harm * Math.pow(k, 1.2 + (1 - harm) * 2), { point: at, dir: new THREE.Vector3(P.pos.x - x, 1.4, P.pos.z - z).normalize(), force: 10 * k, cause: "blast" }); }
-    if (this.peds) { for (const pd of this.peds.peds) { if (pd.dead || !pd.h.group.visible) continue; const g = pd.h.group.position, d = Math.hypot(g.x - x, g.z - z); if (d < 9) this.peds.damage(pd, { point: g.clone().setY(g.y + 1), dir: new THREE.Vector3(g.x - x, 1.3, g.z - z).normalize(), damage: (d < 6 ? 300 : 60) * harm, from: { x, z }, force: 10 * (1 - d / 9) + 2 }); } this.peds.alarm(x, z, 80); }
+    if (this.peds) {
+      for (const pd of this.peds.peds) {
+        if (!pd.h.group.visible) continue;
+        const g = pd.rag ? pd.rag.p[0] : pd.h.group.position, d = Math.hypot(g.x - x, g.z - z);
+        if (d < (pd.dead ? 7.5 : 9.5)) {
+          this.peds.damage(pd, { point: g.clone().setY(g.y + (pd.dead ? 0.3 : 1)), dir: new THREE.Vector3(g.x - x, 1.3, g.z - z).normalize(), damage: (d < 6 ? 320 : 65) * harm, from: { x, z }, force: 11 * (1 - d / 10) + 2.5, blast: true, blastDist: d });
+        }
+      }
+      this.peds.alarm(x, z, 80);
+    }
     if (this.traffic) this.traffic.panic(x, z, 90);
     // other cars take it: shoved away, dented on the near side (and may go up too); lamp posts go over
     for (const o of this.all()) {

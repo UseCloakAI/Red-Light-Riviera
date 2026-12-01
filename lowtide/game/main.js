@@ -159,8 +159,9 @@ export async function start(o) {
   wrap(life, "die", () => stats.deaths++);
   if (life && life.respawn) { const r0 = life.respawn.bind(life); life.respawn = () => { const jail = !!life.busted; r0(); stats.bills += jail ? 300 : 150; }; }
   if (peds && peds.damage) { const d0 = peds.damage.bind(peds); peds.damage = (pd, hit) => {
-    const was = pd.dead; const r = d0(pd, hit); if (!was && pd.dead) { stats.downed++; if (pd.cop && hit && hit.byPlayer) stats.copsDowned++; }
-    if (police && hit && hit.byPlayer && !was) police.crime(pd.dead ? (pd.cop ? "copkill" : "murder") : (pd.cop ? "copassault" : "assault"), pd.h.group.position);
+    const was = pd.dead; const r = d0(pd, hit);
+    if (!was && pd.dead) { stats.downed++; if (pd.cop && hit && hit.byPlayer) stats.copsDowned++; if (hit && hit.decap) stats.headshots++; }
+    if (police && hit && hit.byPlayer && !was) police.crime(pd.dead ? (pd.cop ? "copkill" : "murder") : (pd.cop ? "copassault" : "assault"), pd.rag ? pd.rag.p[0] : pd.h.group.position);
     return r; }; }
   let clockMin = 19 * 60 + 12;   // dusk on Marlowe Keys; a game minute every two seconds
   const clockStr = () => { const m = Math.floor(clockMin) % 1440, h = Math.floor(m / 60), mm = m % 60; return ((h + 11) % 12 + 1) + ":" + String(mm).padStart(2, "0") + (h < 12 ? " AM" : " PM"); };
@@ -171,6 +172,9 @@ export async function start(o) {
   const tip0 = hud.tip.bind(hud); hud.tip = (t, ms) => { note("tip", t); tip0(t, ms); };
   SET.on((k, v, S) => {
     rig.sens = (S.sens || 100) / 100; rig.invert = !!S.invert; rig.baseFov = S.fov || 70; rig.shakeMul = S.shake === false ? 0 : 1; subsOn = S.subtitles !== false;
+    arsenal.aimMode = S.aimMode || "partial";
+    arsenal.aimStrength = (S.aimStrength ?? 80) / 100;
+    arsenal.aimZone = S.aimZone || "chest";
     if (!subsOn && hud.subEl) hud.subEl.classList.remove("on");
   });
   // fast travel: haze thins with altitude so the island reads from the sky
@@ -209,7 +213,7 @@ export async function start(o) {
     wheel: "Point at a weapon, then let go of {Tab}. Time slows while you choose.",
     "equip:pistol": "Right click or {Q} to aim. Tap to lock the aim on, tap again to lower it. Click or {E} fires.",
     "equip:shotgun": "The shotgun loads one shell at a time. Fire to stop loading early.",
-    aim: "Raise your gun near someone and the sights find them. The view slows while you're on a target.",
+    aim: "Lock-on finds nearby targets when you aim. Nudge up for headshots, aim at limbs to disable, or press {Z} / {C} to switch targets. Adjust targeting in Settings.",
     empty: "Out of rounds. {R} reloads.",
     "near-car": "{E} gets in. Every car on the island is unlocked, apparently.",
     melee: "Unarmed, click or {F} throws punches. Land three in a row for a knockout. {4} or the wheel gets the bat.",
@@ -324,7 +328,7 @@ export async function start(o) {
   };
   /* static scenery drawn as instances (palms, trees, benches, bins, containers, poles): one batch each, so
      no culling; on low, each batch is compacted to the instances within the view, a few times a second */
-  const dynamic = new Set([world.props.hydrantMesh, world.props.redMesh, world.props.greenMesh, ...vehicles.fleet.meshes, ...street.meshes, gore.splats, arsenal.fx.holes, arsenal.fx.brass, arsenal.fx.hulls]);
+  const dynamic = new Set([world.props.hydrantMesh, world.props.redMesh, world.props.amberMesh, world.props.greenMesh, ...vehicles.fleet.meshes, ...street.meshes, gore.splats, gore.gibMesh, arsenal.fx.holes, arsenal.fx.brass, arsenal.fx.hulls]);
   if (world.props.lampMeshes) for (const k of ["pI", "hI", "lI"]) dynamic.add(world.props.lampMeshes[k]);
   const statics = [];
   scene.traverse((o) => { if (o.isInstancedMesh && !dynamic.has(o) && o.count > 8) { const n = o.count, m = new THREE.Matrix4(), c = new Float32Array(n * 2); for (let i = 0; i < n; i++) { o.getMatrixAt(i, m); c[i * 2] = m.elements[12]; c[i * 2 + 1] = m.elements[14]; } statics.push({ o, all: o.instanceMatrix.array.slice(), c, n }); } });

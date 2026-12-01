@@ -218,23 +218,92 @@ class Fx {
   }
 }
 
-/* ---------------- tracing ---------------- */
+/* ---------------- tracing & 11-part skeletal hitboxes ---------------- */
 const _s = new THREE.Vector3(), _u = new THREE.Vector3(), _w = new THREE.Vector3(), _hp = new THREE.Vector3();
-// how far along the ray (o + d*t, 0 <= t <= max) it passes within r of the segment a-b; Infinity if it doesn't
-function rayCapsule(o, d, max, a, b, r) {
+const _pA = new THREE.Vector3(), _pB = new THREE.Vector3(), _pC = new THREE.Vector3(), _pD = new THREE.Vector3();
+const _nrm = new THREE.Vector3(), _hitPt = new THREE.Vector3();
+// how far along the ray (o + d*t, 0 <= t <= max) it passes within r of the segment a-b; writes surface normal into outN if hit
+function rayCapsule(o, d, max, a, b, r, outN) {
   _u.copy(b).sub(a); _w.copy(o).sub(a);
-  const A = d.dot(d), B = d.dot(_u), C = _u.dot(_u), D = d.dot(_w), E = _u.dot(_w), den = A * C - B * B;
+  const A = d.dot(d), B = d.dot(_u), C = Math.max(1e-8, _u.dot(_u)), D = d.dot(_w), E = _u.dot(_w), den = A * C - B * B;
   let t = den > 1e-9 ? (B * E - C * D) / den : 0, s;
   t = THREE.MathUtils.clamp(t, 0, max); s = THREE.MathUtils.clamp((B * t + E) / C, 0, 1);
   t = THREE.MathUtils.clamp((B * s - D) / A, 0, max);
   _s.copy(o).addScaledVector(d, t); _hp.copy(a).addScaledVector(_u, s);
-  const dist = _s.distanceTo(_hp);
-  return dist < r ? Math.max(0, t - Math.sqrt(r * r - dist * dist)) : Infinity;
+  const distSq = _s.distanceToSquared(_hp);
+  if (distSq >= r * r) return Infinity;
+  const hitT = Math.max(0, t - Math.sqrt(r * r - distSq));
+  if (outN) {
+    _hitPt.copy(o).addScaledVector(d, hitT);
+    outN.copy(_hitPt).sub(_hp);
+    if (outN.lengthSq() < 1e-8) outN.copy(d).negate(); else outN.normalize();
+  }
+  return hitT;
 }
-function raySphere(o, d, max, c, r) {
+function raySphere(o, d, max, c, r, outN) {
   _w.copy(o).sub(c); const b = _w.dot(d), cc = _w.dot(_w) - r * r, disc = b * b - cc;
-  if (disc < 0) return Infinity; const t = -b - Math.sqrt(disc); return t >= 0 && t <= max ? t : Infinity;
+  if (disc < 0) return Infinity;
+  const t = -b - Math.sqrt(disc);
+  if (t < 0 || t > max) return Infinity;
+  if (outN) {
+    _hitPt.copy(o).addScaledVector(d, t);
+    outN.copy(_hitPt).sub(c);
+    if (outN.lengthSq() < 1e-8) outN.copy(d).negate(); else outN.normalize();
+  }
+  return t;
 }
+
+// 11-part skeletal hitbox test against live bones (works standing, limping, writhing, or ragdolled)
+export function tracePed(o, d, max, pd) {
+  const g = pd.h.group;
+  const bp = pd.rag ? pd.rag.p[0] : g.position;
+  if (Math.abs(bp.x - o.x) > max + 2.4 || Math.abs(bp.z - o.z) > max + 2.4) return null;
+  // broadphase bounding sphere around hips/body center
+  _pA.set(bp.x, bp.y + (pd.rag ? 0.12 : 0.92), bp.z);
+  if (raySphere(o, d, max, _pA, 1.38) === Infinity) {
+    // if ray origin is inside the broadphase sphere, still test bones!
+    if (o.distanceToSquared(_pA) > 1.38 * 1.38) return null;
+  }
+  const B = pd.B || (pd.B = findBones(g));
+  if (!B) return null;
+
+  let best = max, zone = null, bone = null, head = false;
+  const bestN = _pD.set(0, 1, 0);
+  const testCap = (bA, bB, r, z, hitBone) => {
+    wpos(bA, _pA); wpos(bB, _pB);
+    const t = rayCapsule(o, d, best, _pA, _pB, r, _nrm);
+    if (t < best) { best = t; zone = z; bone = hitBone; head = false; bestN.copy(_nrm); }
+  };
+
+  // 1. Head sphere aligned along neck -> head axis (tracks accurately even when lying flat!)
+  if (!pd.headless && B.head && B.neck) {
+    wpos(B.neck, _pA); wpos(B.head, _pB);
+    _pC.copy(_pB).sub(_pA);
+    if (_pC.lengthSq() < 1e-6) _pC.set(0, 0.08, 0);
+    _pB.addScaledVector(_pC, 0.55);
+    const th = raySphere(o, d, best, _pB, 0.118, _nrm);
+    if (th < best) { best = th; zone = "head"; bone = B.head; head = true; bestN.copy(_nrm); }
+  }
+  // 2. Neck, chest, pelvis
+  testCap(B.chest, B.neck, 0.095, "neck", B.neck);
+  testCap(B.spine, B.neck, 0.175, "chest", B.chest);
+  testCap(B.hips, B.spine, 0.165, "pelvis", B.hips);
+  // 3. Arms (upper + forearm each side)
+  testCap(B.armL[0], B.armL[1], 0.075, "armL", B.armL[0]);
+  testCap(B.armL[1], B.armL[2], 0.065, "armL", B.armL[1]);
+  testCap(B.armR[0], B.armR[1], 0.075, "armR", B.armR[0]);
+  testCap(B.armR[1], B.armR[2], 0.065, "armR", B.armR[1]);
+  // 4. Legs (thigh + shin each side)
+  testCap(B.legL[0], B.legL[1], 0.105, "legL", B.legL[0]);
+  testCap(B.legL[1], B.legL[2], 0.085, "legL", B.legL[1]);
+  testCap(B.legR[0], B.legR[1], 0.105, "legR", B.legR[0]);
+  testCap(B.legR[1], B.legR[2], 0.085, "legR", B.legR[1]);
+
+  if (!zone) return null;
+  return { t: best, zone, bone, head, normal: bestN.clone() };
+}
+
+const ZONE_DMG = { head: 10, neck: 1.65, chest: 1.0, pelvis: 0.9, armL: 0.45, armR: 0.45, legL: 0.5, legR: 0.5 };
 
 export class Arsenal {
   constructor({ scene, camera, world, player, rig, hud, peds, sfx, onShot }) {
@@ -245,7 +314,9 @@ export class Arsenal {
     this.bat = batModel(); this.bat.visible = false; scene.add(this.bat);
     this.atk = null; this.combo = 0; this.lastEnd = -9; this.queued = false; this.guardT = 0; this.gw = 0; this.hitStop = 0; this.clock = 0;
     this.cur = 0; this.aim = 0; this.quick = 0; this.cool = 0; this.reloading = 0; this.bloom = 0; this.kick = 0; this.pending = false; this.held = 0;
-    this.latch = false; this.press = {}; this.assist = null; this.pumpT = 0; this.timeScale = 1; this.wheelOpen = false; this.wv = new THREE.Vector2(); this.wsel = 0;
+    this.latch = false; this.press = {}; this.assist = null; this.lock = null; this.lockReleased = false;
+    this.aimMode = "partial"; this.aimStrength = 0.8; this.aimZone = "chest";
+    this.pumpT = 0; this.timeScale = 1; this.wheelOpen = false; this.wv = new THREE.Vector2(); this.wsel = 0;
     // one model per weapon, each with its own muzzle flash
     const ft = flashTex(), fm = new THREE.MeshBasicMaterial({ map: ft, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     this.models = {};
@@ -297,6 +368,7 @@ export class Arsenal {
   suspend(hideMesh = false) {
     if (this.wheelOpen) { this.wheelOpen = false; if (this.hud.wheel) this.hud.wheel(false, this.wheelSel, this.slots.filter(Boolean)); }
     this.timeScale = 1; this.hitStop = 0; this.pending = false; this.latch = false; this.quick = 0; this.aim = 0; this.atk = null;
+    this.lock = null; this.assist = null; this.lockReleased = false;
     if (this.rig) { this.rig.aim = 0; this.rig.slow = 1; }
     if (this.hud.reticle) this.hud.reticle(0, 0, false);
     this.hideMeshes = !!hideMesh;
@@ -320,25 +392,26 @@ export class Arsenal {
     if (melee) this.meleeUpdate(dt, input); else if (this.atk) { this.atk = null; this.player.aimYaw = null; }
     this.quick = Math.max(0, this.quick - dt); this.cool = Math.max(0, this.cool - dt);
     const holdR = this.tapHold(input, "Mouse2", dt), holdQ = this.tapHold(input, "KeyQ", dt);
-    if (!armed || (input.down("ShiftLeft", "ShiftRight") && this.player.speed > 3)) this.latch = false;   // sprinting drops the aim   // sprinting drops the aim
+    if (!armed || (input.down("ShiftLeft", "ShiftRight") && this.player.speed > 3)) this.latch = false;   // sprinting drops the aim
     const wantAim = armed && !this.wheelOpen && (holdR || holdQ || this.latch || this.quick > 0);
-    // assisted aim: raising the gun finds the nearest person near the reticle
-    if (wantAim && this.aim < 0.15 && !this.assist) this.assist = this.findTarget(0.22, 45);
-    if (!wantAim) this.assist = null;
-    if (wantAim && !this.wasAim) this.emit("aim"); this.wasAim = wantAim;
+    const wasAim = !!this.wasAim;
+    if (wantAim && !wasAim) this.emit("aim");
+    this.wasAim = wantAim;
     this.aim += ((wantAim ? 1 : 0) - this.aim) * Math.min(1, dt * (wantAim ? 12 : 8));
     if (this.aim < 0.002) this.aim = 0;
     this.rig.aim = this.aim;
     if (!this.atk) this.player.aimYaw = wantAim ? this.rig.yaw + Math.PI : null;
-    if (this.assist) this.pullToward(this.assist, dt);
 
-    // where the reticle points
-    this.camera.getWorldDirection(_dir); const hit = this.trace(this.camera.position, _dir, 180);
+    // Rockstar-style adjustable lock-on aim (full / partial / free_assist / free)
+    this.updateLock(dt, input, wantAim, wasAim);
+
+    // where the reticle points (exclude already-dead corpses from reticle highlight & aim friction)
+    this.camera.getWorldDirection(_dir); const hit = this.trace(this.camera.position, _dir, 180, false);
     this.target.copy(hit.point); this.over = hit.ped && this.aim > 0.5 ? hit.ped : null;
-    this.rig.slow = this.over ? 0.55 : 1;   // friction over a target
-    // a gun pointed at someone: they put their hands out and back away
+    this.rig.slow = this.aimMode === "free" ? 1 : this.lock ? 0.45 : this.over ? (this.aimMode === "free_assist" ? 0.72 : 0.55) : 1;
+    // a gun pointed at a civilian: they put their hands out and back away (never trigger on cops, shopkeepers, or downed people)
     this.held = Math.max(0, this.held - dt);
-    if (this.over && this.aim > 0.8 && hit.t < 20 && !this.over.fear && this.peds) {
+    if (this.over && this.aim > 0.8 && hit.t < 20 && !this.over.fear && !this.over.cop && !this.over.npc && !this.over.dead && !this.over.incap && this.peds) {
       const p = this.over.h.group.position; this.peds.alarm(p.x, p.z, 6, false);
       if (this.held <= 0 && this.hud.subtitle) { const line = HELD[(Math.random() * HELD.length) | 0]; this.hud.subtitle(line); if (this.say) this.say(line, this.over); this.held = 8; }
     }
@@ -373,7 +446,7 @@ export class Arsenal {
     this.bloom *= 1 - Math.min(1, dt * 5); this.kick *= 1 - Math.min(1, dt * 10);
     if (this.flashT > 0 && (this.flashT -= dt) <= 0) for (const m of Object.values(this.models)) m.userData.flash.visible = false;
     this.fx.update(dt, this.world, (v, p, kind) => this.sfx.shell && this.sfx.shell(v * 0.8, 0, kind));
-    if (this.hud.reticle) this.hud.reticle(armed ? this.aim : 0, this.spread() * 900, !!this.over);
+    if (this.hud.reticle) this.hud.reticle(armed ? this.aim : 0, this.spread() * 900, !!this.over, { locked: !!this.lock, zone: hit.ped ? hit.zone : null });
   }
   /* ---- melee: fists (a jab, a cross, a hook that can put them down) and the bat ---- */
   meleeUpdate(dt, input) {
@@ -384,7 +457,7 @@ export class Arsenal {
     const a = this.atk; if (!a) return;
     a.t += dt;
     // face the target and close the gap during the wind-up
-    if (a.target && !a.target.dead && !(a.target.down > 0)) {
+    if (a.target && !a.target.dead && !a.target.incap && !(a.target.down > 0)) {
       const g = a.target.h.group.position, dx = g.x - P.pos.x, dz = g.z - P.pos.z, d = Math.hypot(dx, dz) || 1;
       P.aimYaw = Math.atan2(dx, dz);
       if (a.t < a.dur * a.at && d > a.reach * 0.7) { const st = Math.min(d - a.reach * 0.65, 3.4 * dt); P.pos.x += dx / d * st; P.pos.z += dz / d * st; this.world.grid.resolve(P.pos, 0.32, P.pos.y + 0.35, 1.8); P.pos.y = this.world.heightAt(P.pos.x, P.pos.z); }
@@ -410,7 +483,7 @@ export class Arsenal {
     const eye = new THREE.Vector3(P.x, P.y + 1.2, P.z), to = new THREE.Vector3();
     let best = null, bs = Infinity;
     for (const pd of this.peds.peds) {
-      if (pd.dead || pd.down > 0 || !pd.h.group.visible) continue;
+      if (pd.dead || pd.incap || pd.down > 0 || !pd.h.group.visible) continue;
       const g = pd.h.group.position, dx = g.x - P.x, dz = g.z - P.z, d = Math.hypot(dx, dz);
       if (d > range || d < 1e-3) continue;
       const c = (dx * fx + dz * fz) / d; if (c < 0.35) continue;
@@ -421,23 +494,23 @@ export class Arsenal {
   }
   strike(a) {
     const P = this.player, yaw = P.aimYaw !== null && P.aimYaw !== undefined ? P.aimYaw : P.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw);
-    // a person in reach, in front
+    // a person in reach, in front (including downed/writhing targets)
     let pd = null, bd = Infinity;
     if (this.peds) for (const q of this.peds.peds) {
       if (q.dead || !q.h.group.visible) continue;
-      const g = q.h.group.position, dx = g.x - P.pos.x, dz = g.z - P.pos.z, d = Math.hypot(dx, dz);
+      const g = q.rag ? q.rag.p[0] : q.h.group.position, dx = g.x - P.pos.x, dz = g.z - P.pos.z, d = Math.hypot(dx, dz);
       if (d > a.reach + 0.25 || (dx * fx + dz * fz) / (d || 1) < 0.4) continue;
       if (d < bd) { bd = d; pd = q; }
     }
     const dir = new THREE.Vector3(fx, 0.12, fz).normalize();
     if (pd) {
-      const g = pd.h.group.position, low = pd.down > 0, point = new THREE.Vector3(g.x, g.y + (low ? 0.3 : a.k === 3 ? 1.5 : 1.35), g.z);
+      const g = pd.rag ? pd.rag.p[0] : pd.h.group.position, low = pd.down > 0 || !!pd.incap, point = new THREE.Vector3(g.x, g.y + (low ? 0.25 : a.k === 3 ? 1.5 : 1.35), g.z);
       const dmg = a.bat ? 48 : a.k === 3 ? 26 : 15;
       const knock = a.bat ? Math.random() < 0.75 : a.k === 3 && Math.random() < 0.8;
       const r = this.peds.damage(pd, { point, dir, damage: dmg, from: P.pos.clone(), byPlayer: true, melee: true, blunt: a.bat ? 0.8 : 0.25, knock, force: a.bat ? 6.5 : a.k === 3 ? 5 : 3 });
       if (this.sfx.punch) this.sfx.punch(a.bat ? "bat" : "fist", 0);
       this.rig.shake = Math.max(this.rig.shake, a.bat ? 0.45 : 0.22); this.hitStop = a.bat ? 0.09 : a.k === 3 ? 0.07 : 0.045;
-      if (this.hud.hitmark && r !== "body") this.hud.hitmark(r === "dead");
+      if (this.hud.hitmark && r !== "body") this.hud.hitmark(r === "dead", false, r === "incap");
       this.peds.alarm(P.pos.x, P.pos.z, 16, true, "fight");
       if (this.onMelee) this.onMelee(pd, r);
       return;
@@ -496,28 +569,147 @@ export class Arsenal {
     return w.spread + this.bloom + (1 - this.aim) * 0.03 + Math.min(this.player.speed, 3) * 0.004;
   }
 
-  /* ---- assisted aim ---- */
-  // the person closest to the reticle within `cone` radians and `range` metres, in clear view
-  findTarget(cone, range) {
-    if (!this.peds) return null;
-    this.camera.getWorldDirection(_dir); let best = null, ba = cone;
-    for (let i = 0; i < this.peds.peds.length; i++) {
-      const pd = this.peds.peds[i]; if (pd.dead || !pd.h.group.visible || pd.inCar || (i >= this.peds.limit && !pd.cop && !pd.npc && !pd.extra && !pd.driver)) continue;
-      pd.B = pd.B || findBones(pd.h.group); if (!pd.B) continue;
-      const c = wpos(pd.B.chest, _t), to = _v.copy(c).sub(this.camera.position), d = to.length();
-      if (d > range || d < 1) continue;
-      const a = to.normalize().angleTo(_dir);
-      if (a < ba && this.world.grid.hit(this.camera.position, c).t >= 1) { ba = a; best = pd; }
+  /* ---- Rockstar adjustable lock-on aim ---- */
+  // resolve the locked bone target point according to aimZone ("chest" | "head" | "limb")
+  aimPoint(pd, out) {
+    const B = pd.B;
+    if (this.aimZone === "head" && !pd.headless && B.head && B.neck) {
+      wpos(B.neck, _pA); wpos(B.head, out);
+      _pC.copy(out).sub(_pA);
+      if (_pC.lengthSq() < 1e-6) _pC.set(0, 0.08, 0);
+      return out.addScaledVector(_pC, 0.55);
     }
-    return best ? { pd: best, t: 0.22 } : null;
+    if (this.aimZone === "limb" && B.legL && B.legR) {
+      const knee = pd.limp === "L" ? B.legR[1] : B.legL[1];
+      return wpos(knee, out);
+    }
+    return wpos(B.chest, out);
   }
-  // swing the view onto them quickly, then let go
-  pullToward(as, dt) {
-    if (as.pd.dead || (as.t -= dt) <= 0) { this.assist = null; return; }
-    const c = wpos(as.pd.B.chest, _t), f = _v.copy(c).sub(this.camera.position).normalize();
+  // find best lock-on target within cone (rad) & range (m); prioritizes active threats, supports Z/C or flick dirBias (-1 left, +1 right)
+  findTarget(cone, range, exclude = null, dirBias = 0) {
+    if (!this.peds) return null;
+    this.camera.getWorldDirection(_dir);
+    const camRight = _r.set(-_dir.z, 0, _dir.x);
+    if (camRight.lengthSq() < 1e-6) camRight.set(1, 0, 0); else camRight.normalize();
+    let excludeSide = 0;
+    if (exclude && exclude.B && dirBias) {
+      const ec = this.aimPoint(exclude, _t), eto = _v.copy(ec).sub(this.camera.position);
+      if (eto.lengthSq() > 1e-6) excludeSide = eto.normalize().dot(camRight);
+    }
+    let best = null, bs = Infinity;
+    for (let i = 0; i < this.peds.peds.length; i++) {
+      const pd = this.peds.peds[i];
+      if (pd === exclude || pd.dead || !pd.h.group.visible || pd.inCar || (i >= this.peds.limit && !pd.cop && !pd.npc && !pd.extra && !pd.driver)) continue;
+      pd.B = pd.B || findBones(pd.h.group); if (!pd.B) continue;
+      const c = this.aimPoint(pd, _t), to = _v.copy(c).sub(this.camera.position), d = to.length();
+      if (d > range || d < 1.0) continue;
+      to.divideScalar(d);
+      const a = to.angleTo(_dir);
+      if (a > cone) continue;
+      if (dirBias) {
+        const sideDot = to.dot(camRight) - excludeSide;
+        if (sideDot * dirBias <= 0.015) continue;
+      }
+      if (this.world.grid.hit(this.camera.position, c).t < 1) continue;
+      // prioritize hostile threats (cops on foot, fighting brawlers), strongly deprioritize already-disabled writhing peds
+      const hostile = (pd.cop && pd.active === "foot" && !pd.incap) || (pd.free && pd.free.mode === "fight");
+      const sc = pd.incap
+        ? a * 2.0 + 0.28 + (d / range) * 0.04
+        : (hostile ? a * 0.62 - 0.04 : a) + (d / range) * 0.04;
+      if (sc < bs) { bs = sc; best = pd; }
+    }
+    return best;
+  }
+  // full / partial / free_assist / free targeting with Rockstar micro-offset nudging & target flicking
+  updateLock(dt, input, wantAim, wasAim) {
+    const mode = this.aimMode || "partial";
+    const str = THREE.MathUtils.clamp(this.aimStrength ?? 0.8, 0.2, 1.0);
+    if (!wantAim || mode === "free") {
+      this.lock = null; this.assist = null; this.lockReleased = false;
+      return;
+    }
+    const cfg = mode === "full"
+      ? { cone: 0.34, range: 65, dur: Infinity }
+      : mode === "partial"
+        ? { cone: 0.26, range: 55, dur: 0.95 }
+        : { cone: 0.18, range: 45, dur: 0.22 };
+
+    // acquire lock when raising aim
+    if (!this.lock && !this.lockReleased && (!wasAim || this.aim < 0.15)) {
+      const pd = this.findTarget(cfg.cone, cfg.range);
+      if (pd) this.lock = { pd, t: cfg.dur, lostT: 0, offX: 0, offY: 0, swipeX: 0, losT: 0 };
+      else this.lockReleased = true;
+    }
+
+    if (!this.lock) return;
+    const L = this.lock, pd = L.pd;
+
+    // check target validity & duration
+    if (!pd || pd.dead || !pd.h.group.visible || pd.inCar) {
+      if (mode === "full") {
+        const next = this.findTarget(cfg.cone, cfg.range, pd);
+        if (next) { this.lock = { pd: next, t: cfg.dur, lostT: 0, offX: 0, offY: 0, swipeX: 0, losT: 0 }; return; }
+      }
+      this.lock = null; this.lockReleased = true; return;
+    }
+    if (isFinite(L.t) && (L.t -= dt) <= 0) {
+      this.lock = null; this.lockReleased = true; return;
+    }
+
+    // explicit Z / C target switch in full & partial modes
+    if (mode === "full" || mode === "partial") {
+      const sw = (input.hit("KeyC") ? 1 : 0) - (input.hit("KeyZ") ? 1 : 0);
+      if (sw) {
+        const next = this.findTarget(0.55, cfg.range, pd, sw);
+        if (next) { this.lock = { pd: next, t: cfg.dur, lostT: 0, offX: 0, offY: 0, swipeX: 0, losT: 0 }; return; }
+      }
+    }
+
+    // Rockstar micro-offset nudging (nudge mouse up from chest -> headshot, down -> knees!) & hard-swipe flicking
+    const dx = this.rig ? (this.rig.lastDx || 0) : 0;
+    const dy = this.rig ? (this.rig.lastDy || 0) : 0;
+    if (mode === "full" || mode === "partial") {
+      const inv = this.rig && this.rig.invert ? -1 : 1;
+      L.offX = THREE.MathUtils.clamp(L.offX + dx * 0.0026, -0.36, 0.36);
+      L.offY = THREE.MathUtils.clamp(L.offY - dy * 0.0044 * inv, -0.88, 0.54);
+      L.swipeX = L.swipeX * Math.max(0, 1 - dt * 6) + dx;
+      if (Math.abs(L.swipeX) > 125) {
+        const dirBias = Math.sign(L.swipeX);
+        const next = this.findTarget(0.58, cfg.range, pd, dirBias);
+        if (next) { this.lock = { pd: next, t: cfg.dur, lostT: 0, offX: 0, offY: 0, swipeX: 0, losT: 0 }; return; }
+        if (mode === "partial") { this.lock = null; this.lockReleased = true; return; }
+        L.swipeX = 0;
+      }
+    }
+
+    // compute world aim point + micro-offset
+    const c = this.aimPoint(pd, _t);
+    const dist = c.distanceTo(this.camera.position);
+    if (dist > cfg.range * 1.15 || dist < 0.8) { this.lock = null; this.lockReleased = true; return; }
+
+    // periodic LOS check (drop lock if obscured > 0.35s)
+    L.losT -= dt;
+    if (L.losT <= 0) {
+      L.losT = 0.1;
+      if (this.world.grid.hit(this.camera.position, c).t < 1) L.lostT += 0.1;
+      else L.lostT = 0;
+      if (L.lostT > 0.35) { this.lock = null; this.lockReleased = true; return; }
+    }
+
+    // apply world-space micro-offset along camera right & world up
+    this.camera.getWorldDirection(_dir);
+    const camRight = _r.set(-_dir.z, 0, _dir.x);
+    if (camRight.lengthSq() < 1e-6) camRight.set(1, 0, 0); else camRight.normalize();
+    c.addScaledVector(camRight, L.offX);
+    c.y += L.offY;
+
+    const f = _v.copy(c).sub(this.camera.position).normalize();
     const yaw = Math.atan2(-f.x, -f.z), pitch = Math.asin(THREE.MathUtils.clamp(-f.y, -1, 1));
-    const k = Math.min(1, dt * 22), dy = Math.atan2(Math.sin(yaw - this.rig.yaw), Math.cos(yaw - this.rig.yaw));
-    this.rig.yaw += dy * k; this.rig.pitch += (pitch - this.rig.pitch) * k;
+    const speed = 10 + 18 * str;
+    const k = Math.min(1, dt * speed);
+    const dyaw = Math.atan2(Math.sin(yaw - this.rig.yaw), Math.cos(yaw - this.rig.yaw));
+    this.rig.yaw += dyaw * k;
+    this.rig.pitch = THREE.MathUtils.clamp(this.rig.pitch + (pitch - this.rig.pitch) * k, -0.85, 1.15);
   }
 
   /* ---- the weapon wheel: hold Tab, point, let go ---- */
@@ -557,13 +749,13 @@ export class Arsenal {
     this.camera.getWorldDirection(_dir); const base = _dir.clone(), sp = this.spread();
     const shots = [];
     for (let i = 0; i < w.pellets; i++) {
-      // a disc of spread around the reticle; then check the muzzle's path to that point
+      // a disc of spread around the reticle; then check the muzzle's path to that point (includeDead = true so corpses react!)
       const r = sp * Math.sqrt(Math.random()), a = Math.random() * 6.283;
       const side = _u.set(base.z, 0, -base.x).normalize(), upv = _w.crossVectors(side, base);
       const d = base.clone().addScaledVector(side, Math.cos(a) * r).addScaledVector(upv, Math.sin(a) * r).normalize();
-      const aimed = this.trace(this.camera.position, d, w.range);
+      const aimed = this.trace(this.camera.position, d, w.range, true);
       const to = aimed.point.clone().sub(muzzle), len = to.length(); to.normalize();
-      shots.push([len > 0.05 ? this.trace(muzzle, to, len + 0.05) : aimed, to]);
+      shots.push([len > 0.05 ? this.trace(muzzle, to, len + 0.05, true) : aimed, to]);
     }
 
     // the gun goes off
@@ -575,16 +767,28 @@ export class Arsenal {
     if (w.pellets > 1 ? this.sfx.boom : this.sfx.shot) (w.pellets > 1 ? this.sfx.boom : this.sfx.shot)(0, 0);
     this.hudSync();
 
-    // what it hit: people take every pellet; walls get a hole each
+    // count shotgun head pellets per ped so close/mid shotgun blasts cleanly decapitate
+    const sgHead = w.pellets > 1 ? new Map() : null;
+    if (sgHead) {
+      for (const [hit] of shots) {
+        if (!hit.ped || (!hit.head && hit.zone !== "neck")) continue;
+        const st = sgHead.get(hit.ped) || { n: 0, headN: 0, minT: Infinity, done: false };
+        st.n++; if (hit.head) st.headN++; st.minT = Math.min(st.minT, hit.t);
+        sgHead.set(hit.ped, st);
+      }
+    }
+
+    // what it hit: people take every pellet with anatomical damage; walls get a hole each
     let marked = null, sounds = 0, cine = false, headMark = false;
+    const markPri = { hurt: 1, incap: 2, dead: 3 };
     for (const [hit, to] of shots) {
-      if (hit.obj) { hit.obj.hit(w.damage, hit.point); this.fx.sparks(hit.point, 5, hit.normal, 3, 0xffc070, 0.2); marked = marked || "body"; continue; }
+      if (hit.obj) { hit.obj.hit(w.damage, hit.point); this.fx.sparks(hit.point, 5, hit.normal, 3, 0xffc070, 0.2); marked = marked || "hurt"; continue; }
       // a headshot with a single round: maybe the bullet cam (main.js decides); it lands the shot when the round arrives
       if (hit.ped && hit.head && w.pellets === 1 && !hit.ped.dead && this.onHeadshot && !cine) {
-        const pd = hit.ped, pt = hit.point.clone(), dd = to.clone(), from = this.player.pos.clone();
+        const pd = hit.ped, pt = hit.point.clone(), dd = to.clone(), nrm = hit.normal.clone(), bone = hit.bone, from = this.player.pos.clone();
         const apply = () => {
-          const r = this.peds.damage(pd, { point: pt, dir: dd, damage: w.damage, head: true, from, byPlayer: true, force: 6.5 });
-          if (this.hud.hitmark) this.hud.hitmark(r === "dead", true);
+          const r = this.peds.damage(pd, { point: pt, dir: dd, normal: nrm, damage: w.damage, head: true, zone: "head", bone, from, byPlayer: true, force: 6.5 });
+          if (this.hud.hitmark) this.hud.hitmark(r === "dead", true, false);
           if (this.sfx.impact) this.sfx.impact("flesh", 0, 0);
           this.fx.puff(pt, dd.clone().multiplyScalar(1.4), 0.55, 0.9, 0x5a0808, 0.75); this.fx.sparks(pt, 10, dd, 3, 0x4a0606, 0.5);
         };
@@ -593,12 +797,29 @@ export class Arsenal {
       }
       if (hit.ped) {
         const fall = w.pellets > 1 ? THREE.MathUtils.clamp(1 - (hit.t - 8) / 40, 0.3, 1) : 1;
-        const r = this.peds.damage(hit.ped, { point: hit.point, dir: to, damage: w.damage * fall * (hit.head && w.pellets > 1 ? 3 : 1), head: hit.head && w.pellets === 1,
-          from: this.player.pos, force: w.pellets > 1 ? 7 * fall : undefined, byPlayer: true });
-        this.fx.puff(hit.point, to.clone().multiplyScalar(0.6), 0.22, 0.45, 0x4a0c0c, 0.55);
-        this.fx.sparks(hit.point, 4, to, 1.6, 0x3a0606, 0.35);
+        const z = hit.zone || (hit.head ? "head" : "chest");
+        const mult = ZONE_DMG[z] ?? 1.0;
+        let decap = false, isHead = hit.head;
+        if (sgHead && (hit.head || z === "neck")) {
+          const st = sgHead.get(hit.ped);
+          if (st && !st.done && ((st.headN >= 1 && st.minT < 16) || (st.headN >= 2 && st.minT < 28) || (st.headN >= 1 && st.n >= 2 && st.minT < 20))) {
+            decap = true; isHead = true; st.done = true;
+            if (!hit.ped.dead) headMark = true;
+          } else if (w.pellets > 1 && hit.head && st && st.minT >= 28) {
+            isHead = false; // distant single stray pellet grazes instead of blowing head off
+          }
+        }
+        const dmg = w.damage * fall * (isHead && w.pellets > 1 ? 3.5 : mult);
+        const force = w.pellets > 1 ? (decap ? 8.5 : 7.2 * fall) : (isHead ? 5.0 : 3.8);
+        const r = this.peds.damage(hit.ped, {
+          point: hit.point, dir: to, normal: hit.normal, damage: dmg,
+          head: isHead, zone: decap ? "head" : z, bone: hit.bone, decap,
+          from: this.player.pos, force, byPlayer: true
+        });
+        this.fx.puff(hit.point, to.clone().multiplyScalar(0.6), decap ? 0.55 : 0.24, decap ? 0.8 : 0.45, 0x4a0c0c, 0.6);
+        this.fx.sparks(hit.point, decap ? 10 : 4, to, decap ? 3.2 : 1.6, 0x3a0606, 0.4);
         if (sounds++ < 2 && this.sfx.impact) this.sfx.impact("flesh", hit.t, 0);
-        if (r !== "body") marked = marked === "dead" ? "dead" : r;
+        if (r !== "body" && (markPri[r] || 0) > (markPri[marked] || 0)) marked = r;
       } else if (hit.t < w.range) {
         const n = hit.normal, sand = hit.kind === "sand";
         if (!sand) this.fx.hole(hit.point, n);
@@ -607,14 +828,14 @@ export class Arsenal {
         if (sounds++ < 2 && this.sfx.impact) this.sfx.impact(sand ? "sand" : "hard", hit.t, 0);
       }
     }
-    if (marked && this.hud.hitmark) this.hud.hitmark(marked === "dead", headMark);
+    if (marked && this.hud.hitmark) this.hud.hitmark(marked === "dead", headMark, marked === "incap");
     if (this.peds) this.peds.alarm(this.player.pos.x, this.player.pos.z, w.pellets > 1 ? 70 : 55);
     if (this.onShot) this.onShot(this.player.pos, shots[0][0]);
   }
 
-  // nearest thing along o + d*t: buildings and posts, the ground, people
-  trace(o, d, max) {
-    let best = max, normal = new THREE.Vector3(0, 1, 0), kind = "air", ped = null, head = false;
+  // nearest thing along o + d*t: buildings and posts, the ground, 11-part skeletal people, other targets
+  trace(o, d, max, includeDead = false) {
+    let best = max, normal = new THREE.Vector3(0, 1, 0), kind = "air", ped = null, head = false, zone = null, bone = null;
     const end = _e.copy(o).addScaledVector(d, max), h = this.world.grid.hit(o, end);
     if (h.t < 1) { best = h.t * max; normal.set(h.nx, h.ny, h.nz); kind = "hard"; }
     // the ground: march, then bisect (handles slopes and embankments for any ray pitch)
@@ -630,25 +851,23 @@ export class Arsenal {
         prev = t;
       }
     }
-    // people: a capsule for the body and a sphere for the head
+    // people: 11-part skeletal hitboxes (head, neck, chest, pelvis, upper/lower arms, thighs/shins)
     if (this.peds) {
       const P = this.peds.peds;
       for (let i = 0; i < P.length; i++) {
-        const pd = P[i], g = pd.h.group; if (pd.dead || !g.visible || (i >= this.peds.limit && !pd.cop && !pd.npc && !pd.extra && !pd.driver)) continue;
-        const gp = g.position; if (Math.abs(gp.x - o.x) > best + 1 || Math.abs(gp.z - o.z) > best + 1) continue;
-        pd.B = pd.B || findBones(g); if (!pd.B) continue;
-        const hc = wpos(pd.B.head, _hc); hc.y += 0.07;
-        const th = raySphere(o, d, best, hc, 0.12);
-        const a = _ca.set(gp.x, gp.y + 0.2, gp.z), b = _cb.copy(wpos(pd.B.neck, _cb)); b.y -= 0.05;
-        const tb = rayCapsule(o, d, best, a, b, 0.21);
-        const t = Math.min(th, tb);
-        if (t < best) { best = t; ped = pd; head = th <= tb; kind = "flesh"; normal.copy(d).negate(); }
+        const pd = P[i], g = pd.h.group;
+        if ((!includeDead && pd.dead) || !g.visible || (i >= this.peds.limit && !pd.cop && !pd.npc && !pd.extra && !pd.driver)) continue;
+        const ph = tracePed(o, d, best, pd);
+        if (ph && ph.t < best) {
+          best = ph.t; ped = pd; head = ph.head; zone = ph.zone; bone = ph.bone; kind = "flesh";
+          normal.copy(ph.normal);
+        }
       }
     }
-    // other targets (the police helicopter)
+    // other targets (the police helicopter & drones)
     let obj = null;
-    if (this.targets) for (const tg of this.targets()) { const tt = raySphere(o, d, best, tg.c, tg.r); if (tt < best) { best = tt; obj = tg; ped = null; kind = "metal"; normal.copy(d).negate(); } }
-    return { t: best, point: o.clone().addScaledVector(d, best), normal, kind, ped, head, obj };
+    if (this.targets) for (const tg of this.targets()) { const tt = raySphere(o, d, best, tg.c, tg.r); if (tt < best) { best = tt; obj = tg; ped = null; head = false; zone = null; bone = null; kind = "metal"; normal.copy(d).negate(); } }
+    return { t: best, point: o.clone().addScaledVector(d, best), normal, kind, ped, head, zone, bone, obj };
   }
 
   // after the clips: raise the arms onto the aim, seat the gun

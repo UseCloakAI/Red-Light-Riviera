@@ -89,13 +89,20 @@ export class Hud {
     el.dataset.w = w.id;
     el.querySelector("b").textContent = w.melee ? "" : w.ammo; el.querySelector("span").textContent = w.melee ? w.name : "/ " + w.left; el.classList.toggle("reloading", !!w.reloading);
   }
-  // shown while aiming; the ticks open with the spread and go red over a person
-  reticle(alpha, spreadPx, target) {
+  // shown while aiming; ticks open with spread, lock ring shows active lock-on, tint reflects head/limb/body
+  reticle(alpha, spreadPx, target, opt) {
     const el = this.rEl || (this.rEl = this.root.querySelector(".reticle")); if (!el) return;
     const o = alpha > 0.3 ? 1 : 0, s = Math.round(4 + Math.min(40, spreadPx));
+    const locked = !!(opt && opt.locked);
+    const zone = (opt && opt.zone) || "";
+    const isHead = zone === "head";
+    const isLimb = zone === "legL" || zone === "legR" || zone === "armL" || zone === "armR";
     if (o !== this.rO) { el.style.opacity = o; this.rO = o; }
     if (s !== this.rS) { el.style.setProperty("--s", s + "px"); this.rS = s; }
     if (target !== this.rT) { el.classList.toggle("target", target); this.rT = target; }
+    if (locked !== this.rL) { el.classList.toggle("locked", locked); this.rL = locked; }
+    if (isHead !== this.rH) { el.classList.toggle("head", isHead); this.rH = isHead; }
+    if (isLimb !== this.rM) { el.classList.toggle("limb", isLimb); this.rM = isLimb; }
   }
   // the weapon wheel: open, the selected place (0..7, clockwise from the top), what you carry
   wheel(open, sel, list) {
@@ -118,10 +125,11 @@ export class Hud {
     const w = list.find((x) => x.id === this.wsl[sel].dataset.id);
     el.querySelector(".wc b").textContent = w ? w.name : "Unarmed"; el.querySelector(".wc span").textContent = w && !w.melee ? w.ammo + " / " + w.left : "";
   }
-  hitmark(kill, head) {
+  hitmark(kill, head, incap) {
     const el = this.hEl || (this.hEl = this.root.querySelector(".hitmark")); if (!el) return;
-    el.classList.toggle("kill", !!kill); el.classList.toggle("head", !!head); el.getAnimations().forEach((a) => a.cancel());
-    el.animate([{ opacity: 1, scale: 1.25 }, { opacity: 1, scale: 1, offset: 0.25 }, { opacity: 0, scale: 1 }], { duration: head ? 900 : kill ? 420 : 260, easing: "cubic-bezier(.16,1,.3,1)" });
+    el.classList.toggle("kill", !!kill); el.classList.toggle("head", !!head); el.classList.toggle("incap", !!incap && !kill && !head);
+    el.getAnimations().forEach((a) => a.cancel());
+    el.animate([{ opacity: 1, scale: 1.25 }, { opacity: 1, scale: 1, offset: 0.25 }, { opacity: 0, scale: 1 }], { duration: head ? 900 : incap ? 700 : kill ? 420 : 260, easing: "cubic-bezier(.16,1,.3,1)" });
   }
   setWanted(n) {
     this.wanted = n;

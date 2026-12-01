@@ -172,9 +172,11 @@ export class CamRig {
     this.cam = camera; this.w = world; this.yaw = yaw + Math.PI; this.pitch = 0.16; this.dist = 4.3;
     this.pivot = new THREE.Vector3(); this.cur = null; this.fov = 70; this.shake = 0; this.aim = 0; this.recoil = 0; this.slow = 1; this.car = null; this.idle = 0;
     this.sens = 1; this.invert = false; this.baseFov = 70; this.shakeMul = 1;   // from the settings
+    this.lastDx = 0; this.lastDy = 0;
   }
   update(dt, input, player) {
     const [dx, dy] = input.take(), sens = 0.0022 * this.sens * (1 - this.aim * 0.35) * this.slow;
+    this.lastDx = dx; this.lastDy = dy;
     // recoil kicks the view up; the player pulls it back down
     const kick = this.recoil * Math.min(1, dt * 30); this.recoil -= kick;
     this.yaw -= dx * sens; this.pitch = THREE.MathUtils.clamp(this.pitch + dy * sens * (this.invert ? -1 : 1) - kick, -0.45 - this.aim * 0.4, 1.15);
