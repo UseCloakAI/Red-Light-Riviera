@@ -201,7 +201,8 @@ export async function spawnPeds(scene, world, o = {}) {
     if (!best) { const sp = spot(pd, g); best = { l: sp.l, s: sp.s }; }
     pd.w = laneWalk(best.l.ends[R() < 0.5 ? 0 : 1], best.s); pd.s = 0; pd.side = 0;
   }
-  // someone sleeping rough: worn, dirty clothes; streetlife.js places them
+  // someone sleeping rough: the same person as the rest of the crowd, in worn clothes. streetlife.js camps them.
+  // rise stays null while they're on the ground, and 0 once they've stood, so a scare plays the get-up before they run.
   async function makeHomeless() {
     const p = randomPerson(R); p.age = 30 + ((R() * 35) | 0);
     const h = new Human(D, p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
@@ -210,8 +211,8 @@ export async function spawnPeds(scene, world, o = {}) {
     const mixer = new THREE.AnimationMixer(h.group), act = {};
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
     act.idle.setEffectiveWeight(1);
-    const pd = { extra: true, homeless: true, out: false, voice: { female: p.sex < 0.5, pitch: 0.86 + R() * 0.12, age: p.age }, h, mixer, act, head: h.bones.find((b) => b.name === "head"), neck: h.bones.find((b) => b.name === "neck01"),
-      speed: 1.0 + R() * 0.3, run: 3.8 + R() * 1.0, wW: 0, rW: 0, cW: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0, side: 0, stagger: 0, down: 0, free: null, anger: 0, bumpT: -9, brave: R(), fear: null, cower: 0, pause: 0, w: null, s: 0, gW: 0, gT: 0, gest: null, look: 0, st: null };
+    const pd = { extra: true, homeless: true, out: false, rise: null, voice: { female: p.sex < 0.5, pitch: 0.86 + R() * 0.12, age: p.age }, h, mixer, act, head: h.bones.find((b) => b.name === "head"), neck: h.bones.find((b) => b.name === "neck01"),
+      speed: 1.05 + R() * 0.35, run: 4.1 + R() * 1.1, wW: 0, rW: 0, cW: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0, side: 0, stagger: 0, down: 0, free: null, anger: 0, bumpT: -9, brave: R(), fear: null, cower: 0, pause: 0, w: null, s: 0, gW: 0, gT: 0, gest: null, look: 0, st: null };
     lean(h.group); h.group.visible = false; scene.add(h.group); peds.push(pd); return pd;
   }
   // onto the street at (x, z): back to the nearest pavement and on with their day (running if scared)
@@ -427,6 +428,15 @@ export async function spawnPeds(scene, world, o = {}) {
   // the player got too close: a look, a step aside, a word; enough of it and they push back, square up, or go
   function bumped(pd, fromX, fromZ, speed) {
     if (pd.dead || pd.down > 0 || (pd.free && pd.free.mode === "fight")) return;
+    // still on the cardboard: a shove gets them up. a hard one puts them on their back or starts a fight
+    if (pd.homeless && !pd.out) {
+      const g = pd.h.group.position, ax = g.x - fromX, az = g.z - fromZ, al = Math.hypot(ax, az) || 1;
+      pd.anger += speed > 4 ? 1.6 : 0.7;
+      if (speed > 5) { knock(pd, { point: new THREE.Vector3(g.x, g.y + 0.6, g.z), dir: new THREE.Vector3(ax / al, 0.35, az / al), force: 3 + speed * 0.3 }); if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd)); return; }
+      if (pd.brave > 0.55 && pd.anger > 1.4) return squareUp(pd);
+      pd.fear = { x: fromX, z: fromZ, t: 12 }; say(pick(BACKOFF), pd, "scared");
+      return;
+    }
     if (clock - pd.bumpT < 0.7) return; pd.bumpT = clock;
     const g = pd.h.group.position, ax = g.x - fromX, az = g.z - fromZ, al = Math.hypot(ax, az) || 1;
     if (speed < 1.2) { pd.anger += 0.25; nudge(pd, ax, az, 0.3); return; }   // brushed past: a glance, a step aside
@@ -459,9 +469,20 @@ export async function spawnPeds(scene, world, o = {}) {
         if (pd.inCar) return;   // at the wheel (or getting in or out): vehicles.js has them
         if (pd.cop || pd.npc) { if (pd.dead && pd.rag && g.visible && pd.rag.step(dt)) pd.rag.pose(); return; }
         if (pd.driver && !pd.out) { g.visible = false; return; }
-        // someone living on the street (streetlife.js seats and poses them): theirs until something happens to them,
-        // then they're up and away like anyone else
-        if (pd.extra && !pd.out) { if (!(pd.rag || pd.dead || pd.down > 0 || pd.fear || pd.free)) return; pd.out = true; if (!pd.w) lane(pd); }
+        // camped (streetlife.js has them): stay down until something happens, then stand up before the clips take over.
+        // a ragdoll skips the stand — they're already on the ground.
+        if (pd.extra && !pd.out) {
+          if (pd.homeless && !(pd.rag || pd.dead || pd.down > 0 || pd.fear || pd.free) && refs.armed && player.aimYaw !== null && refs.armed()) {
+            const gp = g.position, dAim = Math.hypot(gp.x - px, gp.z - pz);
+            if (g.visible && dAim < 14) {
+              const want = Math.atan2(gp.x - px, gp.z - pz), off = Math.abs(Math.atan2(Math.sin(want - player.aimYaw), Math.cos(want - player.aimYaw)));
+              if (off < 0.18) { pd.fear = { x: px, z: pz, t: 14 }; say(pick(HANDS), pd, "scared"); }
+            }
+          }
+          if (!(pd.rag || pd.dead || pd.down > 0 || pd.fear || pd.free)) return;
+          if (pd.homeless && pd.rise !== 0 && !(pd.dead || pd.rag || pd.down > 0)) return;
+          pd.out = true; if (!pd.w) lane(pd);
+        }
         if (idx >= limit && !pd.driver && !pd.extra) { g.visible = false; return; }
         if (pd.dead) {   // a body: let it fall and settle; clear it away once nobody can see
           const dd = Math.hypot(g.position.x - px, g.position.z - pz);
@@ -593,6 +614,11 @@ export async function spawnPeds(scene, world, o = {}) {
       if (pd.cop) { pd.stagger = 0.35; if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd)); return "hurt"; }   // police.js decides what they do about it
       if (pd.down > 0 && pd.rag) { pd.rag.impulse(hit.point, hit.dir, hit.force || 2.5); pd.rag.sleep = 0; pd.down = Math.max(pd.down, 1.5); return "hurt"; }
       if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd));
+      // a car puts a sleeper on the ground; they get back up from the ragdoll and run, or fight if they're angry enough
+      if (pd.homeless && hit.car) {
+        pd.anger += 3; if (!(pd.brave > 0.55 && pd.hp > 40)) pd.fear = { x: hit.from.x, z: hit.from.z, t: 16 };
+        knock(pd, { point: hit.point, dir: hit.dir, force: hit.force || 4 }); if (pd.rag && hit.car) pd.rag.carry(hit.car); return "hurt";
+      }
       if (!hit.melee && Math.random() < 0.55) setTimeout(() => scream(pd, true), 180);
       if (pd.st) breakUp(pd.st.lead ? pd : pd.st.mate);
       pd.stagger = 0.7; pd.cower = 0; pd.pause = 0.4;
@@ -649,9 +675,10 @@ export async function spawnPeds(scene, world, o = {}) {
     get fighting() { return peds.filter((pd) => pd.free && pd.free.mode === "fight" && !pd.dead); },
     alarm(x, z, r = 40, shout = true, kind = "gun") {
       let nearest = null, nd = Infinity;
-      for (let i = 0; i < Math.min(limit, peds.length); i++) {
-        const pd = peds[i], g = pd.h.group.position, d = Math.hypot(g.x - x, g.z - z);
-        if (d > r || pd.dead || pd.down > 0 || pd.inCar) continue;
+      for (let i = 0; i < peds.length; i++) {
+        const pd = peds[i]; if (i >= limit && !pd.homeless) continue;
+        const g = pd.h.group.position, d = Math.hypot(g.x - x, g.z - z);
+        if (d > r || pd.dead || pd.down > 0 || pd.inCar || !pd.h.group.visible) continue;
         if (pd.free && pd.free.mode === "fight") { if (kind === "fight") continue; pd.free.mode = "back"; }
         if (pd.st) breakUp(pd.st.lead ? pd : pd.st.mate);
         const fresh = !pd.fear;
@@ -668,8 +695,9 @@ export async function spawnPeds(scene, world, o = {}) {
     },
     // keep the player from walking through people; a sprinting player knocks them off their stride
     push(p, r, speed) {
-      for (let i = 0; i < Math.min(limit, peds.length); i++) {
-        const pd = peds[i]; if (pd.dead || pd.down > 0 || pd.inCar) continue;
+      for (let i = 0; i < peds.length; i++) {
+        const pd = peds[i]; if (i >= limit && !pd.homeless) continue;
+        if (pd.dead || pd.down > 0 || pd.inCar || !pd.h.group.visible) continue;
         const g = pd.h.group.position, dx = p.x - g.x, dz = p.z - g.z, dd = Math.hypot(dx, dz), m = r + 0.3;
         if (dd < m && dd > 1e-4) {
           p.x = g.x + dx / dd * m; p.z = g.z + dz / dd * m;

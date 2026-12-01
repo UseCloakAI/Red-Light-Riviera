@@ -6,9 +6,9 @@
    - Litter: paper, newspaper, cups, wrappers, flyers, cigarette ends in the gutters and on the pavements (more of it
      in the port and downtown than in Bellwether), cans and bottles you can kick down the street, black bags piled
      by the walls, and loose sheets blown along by the wind.
-   - People sleeping rough: by shop fronts in the poorer districts, on cardboard with a blanket and a bag, some with
-     a cup out, some asleep, the odd shopping cart. They ask for change as you pass. Hurt or frightened, they get up
-     and go like anyone else.
+   - People sleeping rough: the same people as the rest of the crowd, camped by shop fronts in the poorer districts.
+     The camp is PS1 stuff painted onto flat shapes: cardboard, a striped blanket, a bag, a cup, a sign, sometimes a
+     cart. They ask for change as you pass. Hurt, taunted or frightened, they get up and run, or square up and fight.
    - Cats: (the "Simple Cat" model by Drummyfish, CC0) on the pavements, wandering, sitting, washing; they bolt from
      you if you come too close or run at them, from gunfire and from cars, and a car that hits one sends it flying.
    - Talking to people: hold G and the camera locks on whoever's in front of you; Q greets them, E taunts them.
@@ -16,6 +16,49 @@
 import * as THREE from "three";
 import { at, SIDEWALK } from "./city/roads.js?v=dev";
 import { Body } from "./body.js?v=dev";
+
+// a nearest-neighbour texture painted in pixels, for the camps (the people themselves are the crowd models)
+function pxTex(w, h, draw) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d"); g.imageSmoothingEnabled = false; draw(g);
+  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+const pxMat = (map, color = 0xffffff) => new THREE.MeshLambertMaterial({ map, color, flatShading: true });
+function cardboardTex() {
+  return pxTex(32, 32, (g) => {
+    g.fillStyle = "#c4a06a"; g.fillRect(0, 0, 32, 32);
+    g.fillStyle = "#a8844c"; for (let y = 0; y < 32; y += 4) g.fillRect(0, y, 32, 1);
+    g.fillStyle = "#8a6840"; g.fillRect(0, 0, 32, 2); g.fillRect(0, 30, 32, 2);
+    g.fillStyle = "#d8c8a0"; g.fillRect(6, 10, 14, 4); g.fillStyle = "#6a5030"; g.fillRect(8, 18, 10, 6); g.fillRect(20, 6, 7, 5);
+  });
+}
+function blanketTex(a, b) {
+  return pxTex(32, 16, (g) => { for (let y = 0; y < 16; y++) { g.fillStyle = (y % 4) < 2 ? a : b; g.fillRect(0, y, 32, 1); } g.fillStyle = "rgba(0,0,0,.35)"; for (let x = 0; x < 32; x += 8) g.fillRect(x, 0, 1, 16); });
+}
+function clothTex(base, stain) {
+  return pxTex(16, 16, (g) => {
+    g.fillStyle = base; g.fillRect(0, 0, 16, 16); g.fillStyle = stain;
+    g.fillRect(2, 3, 4, 3); g.fillRect(9, 8, 5, 4); g.fillRect(4, 12, 3, 2);
+    g.fillStyle = "rgba(0,0,0,.4)"; g.fillRect(0, 7, 16, 1); g.fillRect(8, 0, 1, 16);
+  });
+}
+function cupTex() {
+  return pxTex(16, 16, (g) => { g.fillStyle = "#f2efe6"; g.fillRect(0, 0, 16, 16); g.fillStyle = "#b8302a"; g.fillRect(0, 6, 16, 4); g.fillStyle = "#3a2a20"; g.fillRect(0, 0, 16, 2); g.fillStyle = "#c8c4ba"; g.fillRect(0, 14, 16, 2); });
+}
+function bottleTex() {
+  return pxTex(8, 16, (g) => { g.fillStyle = "#2a6a44"; g.fillRect(0, 0, 8, 16); g.fillStyle = "#e8e4da"; g.fillRect(0, 6, 8, 5); g.fillStyle = "#1a120c"; g.fillRect(1, 7, 2, 1); g.fillRect(1, 9, 4, 1); });
+}
+function signTex() {
+  return pxTex(32, 16, (g) => {
+    g.fillStyle = "#c4a06a"; g.fillRect(0, 0, 32, 16); g.fillStyle = "#8a6840"; g.fillRect(0, 0, 32, 1); g.fillRect(0, 15, 32, 1);
+    const glyph = { H: ["# #", "# #", "###", "# #", "# #"], E: ["###", "#  ", "## ", "#  ", "###"], L: ["#  ", "#  ", "#  ", "#  ", "###"], P: ["## ", "# #", "## ", "#  ", "#  "] };
+    g.fillStyle = "#1a120c"; let x = 2;
+    for (const ch of "HELP") { glyph[ch].forEach((row, y) => { [...row].forEach((bit, i) => { if (bit === "#") g.fillRect(x + i, 4 + y, 1, 1); }); }); x += 5; }
+  });
+}
+function wireTex() {
+  return pxTex(16, 16, (g) => { g.fillStyle = "#8a9098"; g.fillRect(0, 0, 16, 16); g.fillStyle = "#d0d4da"; for (let i = 0; i < 16; i += 4) { g.fillRect(i, 0, 1, 16); g.fillRect(0, i, 16, 1); } });
+}
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _v = new THREE.Vector3(), _e = new THREE.Euler(), UP = new THREE.Vector3(0, 1, 0), _ax = new THREE.Vector3();
 const seeded = (seed) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -298,21 +341,27 @@ export class StreetLife {
       const nx = -Math.sin(e.yaw), nz = -Math.cos(e.yaw), tx = nz, tz = -nx, side = R() < 0.5 ? 1 : -1;
       const x = e.x + nx * 0.62 + tx * side * 1.9, z = e.z + nz * 0.62 + tz * side * 1.9;
       const q = { x, z }; W.grid.resolve(q, 0.3, 0.2, 1.4); if (Math.hypot(q.x - x, q.z - z) > 0.25) continue;
-      out.push({ x, z, yaw: e.yaw + Math.PI, kind: ["cup", "sit", "sleep", "cup", "sit"][(R() * 5) | 0], cart: R() < 0.35, pd: null });
+      out.push({ x, z, yaw: e.yaw + Math.PI, kind: ["cup", "sit", "sleep", "sign", "cup", "sit"][(R() * 6) | 0], cart: R() < 0.35, pd: null });
     }
     return out;
   }
-  // props for a spot: cardboard, a blanket, a bag, the cup, maybe a cart
+  // the camp, in the PS1 look: pixel textures on flat shapes. The person is a normal pedestrian.
   spotProps(sp) {
-    const g = new THREE.Group(), L = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true }), box = (w, h, d, x, y, z, c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), L(c)); m.position.set(x, y, z); g.add(m); return m; };
-    box(0.8, 0.02, 1.25, 0, 0.01, 0.3, 0xa8865a);   // the cardboard
-    const bl = box(0.7, 0.08, 0.7, 0, 0.07, 0.55, [0x3a4a6a, 0x6a3a3a, 0x4a5a3a][(Math.random() * 3) | 0]); bl.rotation.y = 0.15;   // a blanket over the legs
-    box(0.32, 0.36, 0.26, 0.55, 0.18, -0.05, 0x2a2a30).rotation.y = 0.4;   // a holdall
-    if (sp.kind === "cup") { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.035, 0.11, 6), L(0xe8e4da)); c.position.set(-0.3, 0.06, 0.75); g.add(c); }
-    if (sp.cart) {   // a shopping cart, loaded with bags
-      const c = new THREE.Group(), wire = L(0x9a9aa0);
-      for (const [w, h, d, x, y, z] of [[0.55, 0.02, 0.8, 0, 0.5, 0], [0.02, 0.4, 0.8, 0.27, 0.7, 0], [0.02, 0.4, 0.8, -0.27, 0.7, 0], [0.55, 0.4, 0.02, 0, 0.7, 0.4], [0.55, 0.4, 0.02, 0, 0.7, -0.4], [0.5, 0.03, 0.03, 0, 1.0, -0.52], [0.02, 0.5, 0.02, 0.22, 0.25, 0.32], [0.02, 0.5, 0.02, -0.22, 0.25, 0.32], [0.02, 0.5, 0.02, 0.22, 0.25, -0.32], [0.02, 0.5, 0.02, -0.22, 0.25, -0.32]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wire); m.position.set(x, y, z); c.add(m); }
-      for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 0), L([0x141416, 0x2a3a6a, 0x6a5a40][k])); b.position.set((k - 1) * 0.15, 0.75 + k * 0.05, (k - 1) * 0.15); c.add(b); }
+    const g = new THREE.Group();
+    const board = pxMat(cardboardTex()), blanket = pxMat(blanketTex(...[["#3a4a6a", "#1a2438"], ["#6a3a3a", "#2a1818"], ["#4a5a3a", "#24301c"]][(Math.random() * 3) | 0]));
+    const bagM = pxMat(clothTex("#2a2a30", "#141418")), cupM = pxMat(cupTex()), bottleM = pxMat(bottleTex());
+    const add = (mesh, x, y, z) => { mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; g.add(mesh); return mesh; };
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.025, 1.35), board), 0, 0.012, 0.25);
+    const bl = add(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.06, 0.78), blanket), 0.02, 0.06, 0.5); bl.rotation.y = 0.12; g.userData.blanket = bl;
+    const bag = add(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.24), bagM), 0.58, 0.16, -0.08); bag.rotation.y = 0.4; bag.rotation.z = 0.08;
+    if (sp.kind === "cup") g.userData.cup = add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.12, 6), cupM), -0.32, 0.07, 0.78);
+    if (sp.kind !== "sign" && Math.random() < 0.55) g.userData.bottle = add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.2, 6), bottleM), 0.28, 0.11, 0.15);
+    if (sp.kind === "sign") g.userData.sign = add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.26, 0.02), pxMat(signTex())), 0.05, 0.72, 0.42);
+    if (sp.cart) {
+      const c = new THREE.Group(), wire = pxMat(wireTex());
+      const piece = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wire); m.position.set(x, y, z); c.add(m); };
+      for (const row of [[0.55, 0.02, 0.8, 0, 0.5, 0], [0.02, 0.4, 0.8, 0.27, 0.7, 0], [0.02, 0.4, 0.8, -0.27, 0.7, 0], [0.55, 0.4, 0.02, 0, 0.7, 0.4], [0.55, 0.4, 0.02, 0, 0.7, -0.4], [0.5, 0.03, 0.03, 0, 1.0, -0.52], [0.02, 0.5, 0.02, 0.22, 0.25, 0.32], [0.02, 0.5, 0.02, -0.22, 0.25, 0.32], [0.02, 0.5, 0.02, 0.22, 0.25, -0.32], [0.02, 0.5, 0.02, -0.22, 0.25, -0.32]]) piece(...row);
+      ["#141416", "#24345a", "#5a4030"].forEach((col, k) => { const b = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.22), pxMat(clothTex(col, "#0c0c0e"))); b.position.set((k - 1) * 0.16, 0.68 + k * 0.04, (k - 1) * 0.08); b.rotation.y = k; c.add(b); });
       c.position.set(-0.95, 0, 0.2); c.rotation.y = 0.5; g.add(c);
     }
     return g;
@@ -322,40 +371,52 @@ export class StreetLife {
     const P = this.player.pos;
     for (const h of this.homeless) {
       const pd = h.pd;
-      // up and gone (hurt, scared, fighting): the spot's free; they're the crowd's now until they're far away
-      if (pd.out) { if (h.spot) { h.spot.pd = null; this.scene.remove(h.props); h.spot = null; } continue; }
-      if (h.spot && Math.hypot(h.spot.x - P.x, h.spot.z - P.z) > 110) { h.spot.pd = null; this.scene.remove(h.props); h.spot = null; pd.h.group.visible = false; }
-      if (!h.spot) {   // a free spot at a distance, out of the way
+      const grounded = pd.dead || pd.down > 0 || pd.rag;
+      // up and gone, or on the ground: the camp stays until you're well away, and the spot can be used again
+      if (pd.out || grounded) {
+        if (h.spot) { h.spot.pd = null; h.left = h.props; h.props = null; h.spot = null; }
+        if (h.left && Math.hypot(h.left.position.x - P.x, h.left.position.z - P.z) > 110) { this.scene.remove(h.left); h.left = null; }
+        continue;
+      }
+      if (h.spot && Math.hypot(h.spot.x - P.x, h.spot.z - P.z) > 110) { h.spot.pd = null; this.scene.remove(h.props); h.props = null; h.spot = null; pd.h.group.visible = false; }
+      if (!h.spot) {
         const free = this.spots.filter((s) => !s.pd && Math.hypot(s.x - P.x, s.z - P.z) > 35 && Math.hypot(s.x - P.x, s.z - P.z) < 95);
         if (!free.length) continue; const s = free[(Math.random() * free.length) | 0];
-        h.spot = s; s.pd = pd; h.props = this.spotProps(s); h.props.position.set(s.x, this.world.heightAt(s.x, s.z), s.z); h.props.rotation.y = s.yaw; this.scene.add(h.props);
-        pd.dead = false; pd.hp = 100; pd.fear = null; pd.free = null; pd.anger = 0; pd.w = null; h.t = Math.random() * 20;
+        if (h.left) { this.scene.remove(h.left); h.left = null; }
+        h.spot = s; s.pd = pd; h.up = 0; h.props = this.spotProps(s); h.props.position.set(s.x, this.world.heightAt(s.x, s.z), s.z); h.props.rotation.y = s.yaw; this.scene.add(h.props);
+        pd.rise = null; pd.dead = false; pd.hp = 100; pd.fear = null; pd.free = null; pd.anger = 0; pd.down = 0; pd.rag = null; pd.w = null; h.t = Math.random() * 20;
       }
       const s = h.spot, g = pd.h.group, d = Math.hypot(s.x - P.x, s.z - P.z); g.visible = d < 80;
       if (!g.visible) continue;
-      h.t += dt; this.poseSitter(pd, s, h.t, dt, d);
-      // asking as you pass
-      if (d < 4.2 && !this.vehicles.driving && (this.begT -= dt) <= 0 && s.kind !== "sleep") { this.begT = 14 + Math.random() * 10; this.say(pick(L.beg), pd, "calm"); }
+      const waking = !!(pd.fear || pd.free);
+      if (waking) h.up = Math.min(1.15, (h.up || 0) + dt); else h.up = 0;
+      h.t += dt; this.poseSitter(pd, s, h, dt, d);
+      if (h.props && h.props.userData.blanket) h.props.userData.blanket.rotation.x = Math.sin(h.t * 1.4) * 0.04;
+      if (h.props && h.props.userData.cup) h.props.userData.cup.rotation.z = Math.sin(h.t * (d < 6 ? 9 : 1.5)) * (d < 6 ? 0.08 : 0.02);
+      if (d < 4.2 && !waking && !this.vehicles.driving && (this.begT -= dt) <= 0 && s.kind !== "sleep") { this.begT = 14 + Math.random() * 10; this.say(pick(L.beg), pd, "calm"); }
     }
   }
-  // sitting on the ground, back to the wall: knees up, a hand out with the cup, or head down asleep
-  poseSitter(pd, s, t, dt, dist) {
+  // on the cardboard, then — if something's happened — up onto their feet over about a second. After that the crowd clips run and fight.
+  poseSitter(pd, s, h, dt, dist) {
     const g = pd.h.group, B = Body.of(g); if (!B || !B.ok) return;
-    for (const k in pd.act) pd.act[k].setEffectiveWeight(k === "idle" ? 1 : 0); pd.mixer.update(dist < 30 ? dt : 0);
+    const k = Math.min(1, (h.up || 0) / 1.05);
+    if (k >= 1) { pd.rise = 0; return; }
+    for (const name in pd.act) pd.act[name].setEffectiveWeight(name === "idle" ? 1 : 0); pd.mixer.update(dist < 30 ? dt : 0);
     B.reset();
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw), rx = -fz, rz = fx, y0 = this.world.heightAt(s.x, s.z);
     g.position.set(s.x + fx * 0.55, y0, s.z + fz * 0.55); g.rotation.set(0, s.yaw, 0); g.updateMatrixWorld(true);
     const W = (f, r, y) => new THREE.Vector3(s.x + fx * f + rx * r, y0 + y, s.z + fz * f + rz * r);
-    const sleep = s.kind === "sleep", breathe = Math.sin(t * (sleep ? 0.9 : 1.6)) * 0.01;
-    const knees = sleep ? 0.75 : 0.5, P = this.player.pos;
-    const o = { hip: W(0.18, 0, 0.14 + breathe), lean: sleep ? 0.45 : -0.35 + breathe, keepHead: sleep ? -0.3 : 0.8, feet: { L: W(knees, 0.17, 0.05), R: W(knees + (sleep ? 0.05 : -0.05), -0.17, 0.05) }, knee: new THREE.Vector3(0, 1, 0).addScaledVector(new THREE.Vector3(fx, 0, fz), 0.6) };
-    // hands: on the knees; or one out with the cup, shaken a little when you're close
+    const sleep = s.kind === "sleep", breathe = Math.sin(h.t * (sleep ? 0.9 : 1.6)) * 0.01 * (1 - k);
+    const stand = B.root0 ? B.root0.y : 0.92, knees = (sleep ? 0.75 : 0.5) * (1 - k) + 0.08 * k, P = this.player.pos;
+    const o = { hip: W(0.18 * (1 - k), 0, (0.14 + breathe) * (1 - k) + stand * k), lean: (sleep ? 0.45 : -0.35) * (1 - k) + breathe, keepHead: sleep ? -0.3 : 0.8, feet: { L: W(knees, 0.16, 0.04), R: W(knees + (sleep ? 0.05 : 0) * (1 - k), -0.16, 0.04) }, knee: new THREE.Vector3(0, 1, 0).addScaledVector(new THREE.Vector3(fx, 0, fz), 0.6) };
     const kneeL = W(0.5, 0.18, 0.42), kneeR = W(0.5, -0.18, 0.42);
     o.hands = { L: sleep ? W(0.4, 0.1, 0.28) : kneeL.clone().add(new THREE.Vector3(0, 0.04, 0)), R: kneeR.clone().add(new THREE.Vector3(0, 0.04, 0)) };
-    if (s.kind === "cup") { const shake = dist < 6 ? Math.sin(t * 9) * 0.015 : 0; o.hands.R = W(0.72, -0.25, 0.32 + shake); }
-    if (!sleep && dist < 9) o.look = new THREE.Vector3(P.x, P.y + 1.5, P.z);
-    o.grip = 0.6; B.place(o);
-    if (sleep) B.turn("head", new THREE.Vector3(0, 0, 1), 0.3);
+    o.handW = { L: 1 - k, R: 1 - k };
+    if (s.kind === "cup") { const shake = dist < 6 ? Math.sin(h.t * 9) * 0.015 : 0; o.hands.R = W(0.72, -0.25, 0.32 + shake); }
+    if (s.kind === "sign" && h.props && h.props.userData.sign) { const p = h.props.userData.sign.getWorldPosition(new THREE.Vector3()); o.hands.L = p.clone().add(new THREE.Vector3(-0.16, -0.04, 0)); o.hands.R = p.clone().add(new THREE.Vector3(0.16, -0.04, 0)); }
+    if (!sleep && dist < 9 && k < 0.45) o.look = new THREE.Vector3(P.x, P.y + 1.5, P.z);
+    o.grip = 0.55 * (1 - k); B.place(o);
+    if (sleep && k < 0.4) B.turn("head", new THREE.Vector3(0, 0, 1), 0.3);
   }
 
   /* ---- cats ---- */
@@ -433,8 +494,15 @@ export class StreetLife {
     m.rotation.set(-0.5 * sk, c.a, dead ? Math.PI / 2 : c.spin || 0, "YXZ"); m.position.y += 0.035 * sk;
     if (run > 0.5) m.position.y += Math.abs(Math.sin(c.ph)) * 0.06;
   }
-  // gunfire or a bang: the cats bolt
-  scare(x, z, r = 30) { for (const c of this.cats) if (c.mode !== "none" && c.mode !== "dead" && Math.hypot(c.x - x, c.z - z) < r) { c.mode = "flee"; c.t = 3 + Math.random() * 2; c.a = Math.atan2(c.x - x, c.z - z) + (Math.random() - 0.5); } }
+  // gunfire or a bang: the cats bolt, and anyone camped nearby gets up
+  scare(x, z, r = 30) {
+    for (const c of this.cats) if (c.mode !== "none" && c.mode !== "dead" && Math.hypot(c.x - x, c.z - z) < r) { c.mode = "flee"; c.t = 3 + Math.random() * 2; c.a = Math.atan2(c.x - x, c.z - z) + (Math.random() - 0.5); }
+    for (const h of this.homeless) {
+      const pd = h.pd; if (!h.spot || pd.dead || pd.out || pd.down > 0 || pd.fear || pd.free) continue;
+      const d = Math.hypot(h.spot.x - x, h.spot.z - z); if (d > r) continue;
+      if (pd.brave > 0.78 && d < 7) this.peds.squareUp(pd); else pd.fear = { x, z, t: 12 };
+    }
+  }
 
   /* ---- talking to people: hold G to lock on, Q greets, E taunts ---- */
   // returns true while locked (Q and E are taken)
@@ -480,7 +548,11 @@ export class StreetLife {
     const homeless = !!pd.homeless;
     setTimeout(() => {
       if (!this.valid(pd)) return;
-      if (homeless) { this.say(pick(kind === "greet" ? L.homelessGreet : L.homelessTaunt), pd, kind === "greet" ? "calm" : "angry"); return; }
+      if (homeless) {
+        this.say(pick(kind === "greet" ? L.homelessGreet : L.homelessTaunt), pd, kind === "greet" ? "calm" : "angry");
+        if (kind === "taunt") { pd.anger = (pd.anger || 0) + 1.8; if (pd.brave > 0.5 || pd.anger > 3) this.peds.squareUp(pd); else pd.fear = { x: this.player.pos.x, z: this.player.pos.z, t: 10 }; }
+        return;
+      }
       if (kind === "greet") {
         const warm = Math.random() < 0.7; this.peds.react(pd, warm ? "agree" : "headShake", 2.5);
         this.say(pick(warm ? L.greetBack : L.greetCold), pd, "calm");
