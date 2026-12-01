@@ -18,4 +18,4 @@ letter pair weighs the same, with the two Fs joined into one bar.
 **Type.** Chivo only (Google Fonts, OFL). Black Italic for the name, titles and
 menus; Regular for interface text and subtitles. Replaces Archivo and Space Grotesk.
 
-**Line.** *Nobody saw anything.*
+**Line.** *Don't wait up.*
