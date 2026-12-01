@@ -73,18 +73,23 @@ export class Drones {
   constructor(o) {
     Object.assign(this, o);   // scene, world, player, police, vehicles, life, hud, sfx, say(text, dist), rig, root, low, describe()
     this.sfx = o.sfx || {}; this.on = false; this.pa = []; this.strikes = []; this.t = 0; this.annT = 4; this.spawnT = 6; this.k = 0;
-    const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
-    this.laser = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.85, depthWrite: false })); this.laser.frustumCulled = false; this.laser.visible = false; this.scene.add(this.laser);
-    this.dot = new THREE.Mesh(new THREE.CircleGeometry(0.18, 10).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.8, depthWrite: false })); this.dot.visible = false; this.scene.add(this.dot);
     this.warn = document.createElement("div"); this.warn.className = "drone-warn"; this.warn.textContent = "DRONE LOCKED ON"; if (o.root) o.root.appendChild(this.warn);
+  }
+  makeLaser() {
+    const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+    const laser = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.85, depthWrite: false })); laser.frustumCulled = false; laser.visible = false; this.scene.add(laser);
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.18, 10).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.8, depthWrite: false })); dot.visible = false; this.scene.add(dot);
+    return { laser, dot };
   }
   get target() { const c = this.vehicles.car; return c ? _w.set(c.x, (c.y || 0) + 0.9, c.z) : _w.set(this.player.pos.x, this.player.pos.y + 1.0, this.player.pos.z); }
   get targetVel() { const c = this.vehicles.car; return c ? new THREE.Vector3(c.vx || 0, 0, c.vz || 0) : this.player.vel.clone().setY(0); }
   start() {
     this.on = true; this.annT = 3; this.spawnT = 7;
     this.siren = this.sfx.citySiren ? this.sfx.citySiren() : null; if (this.siren) this.siren.set(1);
-    const P = this.player.pos;
-    for (let i = 0; i < (this.low ? 2 : 3); i++) {
+    const P = this.player.pos, wantPa = this.low ? 2 : 3;
+    // reuse any PA drones that were still climbing away instead of duplicating
+    for (const d of this.pa) { if (d.leave) { d.leave = false; d.m.userData.beam.visible = true; } }
+    for (let i = this.pa.length; i < wantPa; i++) {
       const m = paDrone(), a = Math.random() * 6.28, r = 60 + Math.random() * 50; m.position.set(P.x + Math.cos(a) * r, 34 + Math.random() * 10, P.z + Math.sin(a) * r);
       this.scene.add(m); this.scene.add(m.userData.beam); this.pa.push({ m, goal: m.position.clone(), t: 0 });
     }
@@ -92,9 +97,9 @@ export class Drones {
   }
   stop() {
     this.on = false; if (this.siren) { this.siren.stop(); this.siren = null; }
-    for (const d of this.pa) d.leave = true;
-    for (const s of this.strikes) s.leave = true;
-    this.laser.visible = this.dot.visible = false; this.warn.classList.remove("on");
+    for (const d of this.pa) { d.leave = true; if (d.m && d.m.userData.beam) d.m.userData.beam.visible = false; }
+    for (const s of this.strikes) { s.leave = true; s.v.y = Math.max(s.v.y, 4); if (s.laser) s.laser.visible = false; if (s.dot) s.dot.visible = false; }
+    this.warn.classList.remove("on");
   }
   // a wanted notice: who, what, where
   announce(d) {
@@ -110,6 +115,15 @@ export class Drones {
     const text = lines[this.k++ % lines.length], dist = d ? d.m.position.distanceTo(P) : 0;
     if (this.say) this.say(text, dist, false);
   }
+  disposeObj(o) {
+    if (!o) return;
+    this.scene.remove(o);
+    o.traverse((m) => {
+      if (m.geometry) m.geometry.dispose();
+      const ms = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
+      for (const mt of ms) if (mt) mt.dispose();
+    });
+  }
   update(dt, indoors) {
     this.t += dt;
     const want = this.police.level >= 5 && !this.life.dead && !this.life.busted;
@@ -119,21 +133,25 @@ export class Drones {
     // the loudspeakers: wandering the streets round you, the notice on a loop
     for (let i = this.pa.length - 1; i >= 0; i--) {
       const d = this.pa[i], m = d.m; d.t -= dt;
-      if (d.leave) { m.position.y += dt * 12; if (m.position.y > 120) { this.scene.remove(m); this.scene.remove(m.userData.beam); this.pa.splice(i, 1); } continue; }
+      if (d.leave) { m.position.y += dt * 12; m.userData.beam.visible = false; if (m.position.y > 120) { this.disposeObj(m); this.disposeObj(m.userData.beam); this.pa.splice(i, 1); } continue; }
       if (d.t <= 0 || m.position.distanceTo(d.goal) < 3) { const a = Math.random() * 6.28, r = 25 + Math.random() * 70; d.goal.set(P.x + Math.cos(a) * r, 28 + Math.random() * 12, P.z + Math.sin(a) * r); d.t = 14; }
       _v.copy(d.goal).sub(m.position); const dl = _v.length(); if (dl > 0.1) m.position.addScaledVector(_v, Math.min(1, 9 * dt / dl));
-      m.position.y += Math.sin(this.t * 1.3 + i) * 0.01; m.rotation.y += (Math.atan2(_v.x, _v.z) - m.rotation.y) * Math.min(1, dt);
+      const dyaw = Math.atan2(Math.sin(Math.atan2(_v.x, _v.z) - m.rotation.y), Math.cos(Math.atan2(_v.x, _v.z) - m.rotation.y));
+      m.position.y += Math.sin(this.t * 1.3 + i) * 0.01; m.rotation.y += dyaw * Math.min(1, dt);
       this.animate(m, dt);
       const f = (this.t * 3 + i * 0.4) % 1; m.userData.lights[0].visible = f < 0.5; m.userData.lights[1].visible = f >= 0.5;
-      const b = m.userData.beam; b.position.copy(m.position); const h = m.position.y - this.world.heightAt(m.position.x, m.position.z); b.scale.set(1, h, 1); b.rotation.set(Math.sin(this.t * 0.4 + i) * 0.25, 0, Math.cos(this.t * 0.3 + i) * 0.25);
+      const b = m.userData.beam; b.visible = true; b.position.copy(m.position); const h = m.position.y - this.world.heightAt(m.position.x, m.position.z); b.scale.set(1, h, 1); b.rotation.set(Math.sin(this.t * 0.4 + i) * 0.25, 0, Math.cos(this.t * 0.3 + i) * 0.25);
     }
-    if (this.on && (this.annT -= dt) <= 0) { this.annT = 26 + Math.random() * 8; let best = null, bd = Infinity; for (const d of this.pa) { const dd = d.m.position.distanceTo(P); if (dd < bd) { bd = dd; best = d; } } this.announce(best); }
+    if (this.on && (this.annT -= dt) <= 0) { this.annT = 26 + Math.random() * 8; let best = null, bd = Infinity; for (const d of this.pa) { if (d.leave) continue; const dd = d.m.position.distanceTo(P); if (dd < bd) { bd = dd; best = d; } } if (best) this.announce(best); }
     // strike drones
     if (this.on && !indoors && (this.spawnT -= dt) <= 0 && this.strikes.filter((s) => !s.leave).length < (this.low ? 2 : 3)) { this.spawnT = 8 + Math.random() * 6; this.spawn(); }
     let locked = false;
-    for (let i = this.strikes.length - 1; i >= 0; i--) { const s = this.strikes[i]; if (this.stepStrike(s, dt, indoors)) locked = locked || s.state === "lock" || s.state === "tip"; else { this.scene.remove(s.m); if (s.whine) s.whine.stop(); this.strikes.splice(i, 1); } }
+    for (let i = this.strikes.length - 1; i >= 0; i--) {
+      const s = this.strikes[i];
+      if (this.stepStrike(s, dt, indoors)) locked = locked || (!s.leave && (s.state === "lock" || s.state === "tip"));
+      else { this.disposeObj(s.m); this.disposeObj(s.laser); this.disposeObj(s.dot); if (s.whine) s.whine.stop(); this.strikes.splice(i, 1); }
+    }
     this.warn.classList.toggle("on", locked);
-    if (!locked) { this.laser.visible = false; this.dot.visible = false; }
   }
   animate(m, dt) { for (const b of m.userData.blades) b.rotation.y += dt * 40; }
   spawn() {
@@ -141,7 +159,8 @@ export class Drones {
     // from behind the camera's view, high up
     const a = Math.atan2(-f.x, -f.z) + (Math.random() - 0.5) * 1.6, r = 55 + Math.random() * 25, m = strikeDrone();
     m.position.set(P.x + Math.sin(a) * r, 45 + Math.random() * 10, P.z + Math.cos(a) * r); this.scene.add(m);
-    this.strikes.push({ m, v: new THREE.Vector3(), state: "approach", t: 0, lockT: 0, beepT: 0, whine: this.sfx.whine ? this.sfx.whine() : null, hold: new THREE.Vector3() });
+    const { laser, dot } = this.makeLaser();
+    this.strikes.push({ m, laser, dot, v: new THREE.Vector3(), state: "approach", t: 0, lockT: 0, beepT: 0, whine: this.sfx.whine ? this.sfx.whine() : null, hold: new THREE.Vector3() });
   }
   // false once it's gone
   stepStrike(s, dt, indoors) {
@@ -149,8 +168,9 @@ export class Drones {
     const dist = m.position.distanceTo(T), sp = s.v.length();
     if (s.whine) s.whine.set(sp, m.position.distanceTo(P));
     s.m.userData.eye.visible = s.state === "tip" || ((this.t * (s.state === "lock" ? 8 : 2)) % 1) < 0.5;
+    if (s.laser) s.laser.visible = false; if (s.dot) s.dot.visible = false;
     if (s.leave || (indoors && s.state !== "dive")) {   // off: up and away
-      if (s.leave) { s.v.y += dt * 6; m.position.addScaledVector(s.v, dt); return m.position.y < 140; }
+      if (s.leave) { s.v.y = Math.max(s.v.y, 4) + dt * 8; m.position.addScaledVector(s.v, dt); return m.position.y < 140; }
       s.state = "approach"; s.lockT = 0;
     }
     const sees = () => W.grid.hit(m.position, T).t >= 1;
@@ -165,13 +185,13 @@ export class Drones {
       if (!sees()) { s.lost = (s.lost || 0) + dt; if (s.lost > 0.6) { s.state = "approach"; s.lost = 0; s.lockT = Math.max(0, s.lockT - 1); } }
       else { s.lost = 0; s.lockT += dt; }
       const p = s.lockT / 2.4; s.beepT -= dt; if (s.beepT <= 0) { s.beepT = Math.max(0.07, 0.45 * (1 - p)); if (this.sfx.beep) this.sfx.beep(m.position.distanceTo(P), p > 0.75); }
-      this.laser.visible = this.dot.visible = true; const pa = this.laser.geometry.attributes.position; pa.setXYZ(0, m.position.x, m.position.y - 0.15, m.position.z); pa.setXYZ(1, T.x, T.y, T.z); pa.needsUpdate = true;
-      this.dot.position.set(T.x, W.heightAt(T.x, T.z) + 0.03, T.z);
+      s.laser.visible = s.dot.visible = true; const pa = s.laser.geometry.attributes.position; pa.setXYZ(0, m.position.x, m.position.y - 0.15, m.position.z); pa.setXYZ(1, T.x, T.y, T.z); pa.needsUpdate = true;
+      s.dot.position.set(T.x, W.heightAt(T.x, T.z) + 0.03, T.z);
       if (s.lockT >= 2.4) { s.state = "tip"; s.t = 0; if (this.sfx.beep) this.sfx.beep(0, true); }
     } else if (s.state === "tip") {
       // a beat as it noses over (the tell: get moving now)
-      m.rotation.x = -Math.min(1, s.t / 0.4) * 1.1; this.laser.visible = this.dot.visible = true;
-      const pa = this.laser.geometry.attributes.position; pa.setXYZ(0, m.position.x, m.position.y - 0.15, m.position.z); pa.setXYZ(1, T.x, T.y, T.z); pa.needsUpdate = true; this.dot.position.set(T.x, W.heightAt(T.x, T.z) + 0.03, T.z);
+      m.rotation.x = -Math.min(1, s.t / 0.4) * 1.1; s.laser.visible = s.dot.visible = true;
+      const pa = s.laser.geometry.attributes.position; pa.setXYZ(0, m.position.x, m.position.y - 0.15, m.position.z); pa.setXYZ(1, T.x, T.y, T.z); pa.needsUpdate = true; s.dot.position.set(T.x, W.heightAt(T.x, T.z) + 0.03, T.z);
       if (s.t > 0.4) { s.state = "dive"; s.t = 0; }
       return true;
     } else if (s.state === "dive") {
@@ -207,8 +227,8 @@ export class Drones {
   // things the guns can hit (weapons.js): every drone; a strike drone goes up at one round, a loudspeaker takes four
   targets() {
     const out = [];
-    for (const s of this.strikes) if (!s.leave) out.push({ c: s.m.position, r: 0.55, hit: () => { const i = this.strikes.indexOf(s); if (i < 0) return; this.boom(s.m.position.clone(), 0.25); this.scene.remove(s.m); if (s.whine) s.whine.stop(); this.strikes.splice(i, 1); } });
-    for (const d of this.pa) if (!d.leave) out.push({ c: d.m.position, r: 1.0, hit: () => { d.hp = (d.hp ?? 4) - 1; if (this.sfx.impact) this.sfx.impact("hard", d.m.position.distanceTo(this.player.pos), 0); if (d.hp <= 0) { const i = this.pa.indexOf(d); if (i < 0) return; this.boom(d.m.position.clone(), 0.3); this.scene.remove(d.m); this.scene.remove(d.m.userData.beam); this.pa.splice(i, 1); } } });
+    for (const s of this.strikes) if (!s.leave) out.push({ c: s.m.position, r: 0.55, hit: () => { const i = this.strikes.indexOf(s); if (i < 0) return; this.boom(s.m.position.clone(), 0.25); this.disposeObj(s.m); this.disposeObj(s.laser); this.disposeObj(s.dot); if (s.whine) s.whine.stop(); this.strikes.splice(i, 1); } });
+    for (const d of this.pa) if (!d.leave) out.push({ c: d.m.position, r: 1.0, hit: () => { d.hp = (d.hp ?? 4) - 1; if (this.sfx.impact) this.sfx.impact("hard", d.m.position.distanceTo(this.player.pos), 0); if (d.hp <= 0) { const i = this.pa.indexOf(d); if (i < 0) return; this.boom(d.m.position.clone(), 0.3); this.disposeObj(d.m); this.disposeObj(d.m.userData.beam); this.pa.splice(i, 1); } } });
     return out;
   }
 }

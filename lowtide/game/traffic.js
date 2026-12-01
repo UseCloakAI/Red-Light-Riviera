@@ -61,7 +61,7 @@
 import * as THREE from "three";
 import { at } from "./city/roads.js?v=dev";
 import { MODEL, pickModel, pickPaint } from "./carmodels.js?v=dev";
-import { kin, ride } from "./carphys.js?v=dev";
+import { kin, ride, boxBox } from "./carphys.js?v=dev";
 import { Nav } from "./nav.js?v=dev";
 
 const POOL = 44, NEAR_SPAWN = 80, FAR_SPAWN = 190, RECYCLE = 245, WB = 2.6, STEP = 2;
@@ -374,11 +374,12 @@ export class Traffic {
   // a pool car made over as a new one: a model, a paint, no dents, nobody's yet
   fresh(c, m) {
     this.uncommit(c);
+    if (c.park && c.park.slot && c.park.slot.car === c) c.park.slot.car = null;
     if (this.V) { this.V.fleet.drop(c); this.V.dyn.delete(c); this.V.init(c, m, pickPaint(m, this.R)); }
     Object.assign(c, { route: null, dest: null, croute: null, planT: 0, hidden: false, charred: false, camber: null, bent: null, flip: 0, flipV: 0, held: false, park: null, unpark: null, occ: null, door: 0, door2: 0, coast: false, wasAi: false, aimed: false, rage: false, swerve: 0 });
   }
   // out of the pool (parked for good, or gone)
-  release(c) { this.uncommit(c); if (this.V) { this.V.fleet.drop(c); this.V.dyn.delete(c); } Object.assign(c, { active: false, ai: false, taken: false, hidden: true, occ: null, park: null, unpark: null, held: false }); if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; } }
+  release(c) { this.uncommit(c); if (c.park && c.park.slot && c.park.slot.car === c) c.park.slot.car = null; if (c.cop) this.uncop(c); if (this.V) { this.V.fleet.drop(c); this.V.dyn.delete(c); } Object.assign(c, { active: false, ai: false, taken: false, hidden: true, occ: null, park: null, unpark: null, held: false }); if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; } }
   // a parked car pulled out by someone from the crowd: into the pool, off the kerb on a curve onto its lane
   adopt(src) {
     const c = this.cars.find((k) => !k.active && !k.taken && !k.wreck && !k.cop); if (!c) return null;
@@ -399,6 +400,7 @@ export class Traffic {
     for (const l of this.lanes) for (let i = 0; i < l.pts.length - 1; i++) { const p = l.pts[i], n = l.pts[i + 1], d = Math.hypot(p.x - c.x, p.z - c.z); if (d < bd && ((n.x - p.x) * fx + (n.z - p.z) * fz) > 0) { bd = d; best = { l, s: l.cum[i] }; } }
     if (!best || bd > 7) return false;
     this.uncommit(c);
+    if (c.park && c.park.slot && c.park.slot.car === c) c.park.slot.car = null;
     c.w = best.l; c.s = best.s; c.next = null; c.go = false; c.ai = true; c.speed = 0; c.ac = 0; c.arrT = null; c.stun = Math.max(c.stun || 0, 1.5); c.park = null; c.unpark = null; c.passing = null; c.offT = c.off = 0;
     if (c.cop) c.mode = "direct";
     return true;
@@ -449,7 +451,7 @@ export class Traffic {
     this.obs = obs; this.P = P;
     let n = 0; for (const c of this.cars) if (c.active && c.ai && !c.cop) n++;
     for (const c of this.cars) {
-      if (c.active && c.ai && !c.pursue && !c.unpark && !(c.occ && c.occ.own && c.occ.pd) && (Math.hypot(c.x - P.x, c.z - P.z) > RECYCLE || (c.still > 18 && Math.hypot(c.x - P.x, c.z - P.z) > 60))) { if (c.park && c.park.slot.car === c) c.park.slot.car = null; this.release(c); if (c.cop) this.uncop(c); n--; }
+      if (c.active && c.ai && !c.pursue && !c.unpark && !(c.occ && c.occ.own && c.occ.pd) && (Math.hypot(c.x - P.x, c.z - P.z) > RECYCLE || (c.still > 18 && Math.hypot(c.x - P.x, c.z - P.z) > 60))) { const wasCop = c.cop; if (c.park && c.park.slot.car === c) c.park.slot.car = null; this.release(c); if (!wasCop) n--; }
       if (!c.active && !c.taken && !c.wreck && !c.cop && n < this.limit && this.spawn(c, P)) n++;
     }
     if (this.threat > 0) this.threat -= dt;
@@ -490,12 +492,15 @@ export class Traffic {
     for (let i = 0; i < this.cars.length; i++) {
       const a = this.cars[i]; if (!a.active || !a.ai || a.held || (V && V.dyn.has(a))) continue;
       for (let j = i + 1; j < this.cars.length; j++) {
-        const b = this.cars[j]; if (!b.active || b.hidden || (V && V.dyn.has(b)) || Math.abs(a.x - b.x) > 6 || Math.abs(a.z - b.z) > 6) continue;
-        const dx = a.x - b.x, dz = a.z - b.z, d = Math.hypot(dx, dz), m = (a.S ? a.S.hw + b.S.hw : 2) + 0.5 - d;
-        if (m > 0 && d > 1e-4 && (!a.S || this.overlap(a, b))) {
+        const b = this.cars[j]; if (!b.active || b.hidden || (V && V.dyn.has(b)) || Math.abs(a.x - b.x) > 7 || Math.abs(a.z - b.z) > 7) continue;
+        const dx = a.x - b.x, dz = a.z - b.z, d = Math.hypot(dx, dz), maxR = (a.S && b.S ? a.S.hl + b.S.hl : 4.6) + 0.5;
+        if (d < maxR && d > 1e-4) {
+          const ct = a.S && b.S ? boxBox(a.x, a.z, a.a, a.S.hw, a.S.hl, b.x, b.z, b.a, b.S.hw, b.S.hl) : (d < 2.5 ? { n: [dx / d, dz / d], depth: 2.5 - d } : null);
+          if (!ct) continue;
           const rel = Math.abs(a.speed - b.speed * Math.cos(a.a - b.a));
-          if (rel > 5 && V) { V.wake(a); V.wake(b); continue; }
-          a.x += dx / d * m * 0.25; a.z += dz / d * m * 0.25; if (b.ai) { b.x -= dx / d * m * 0.25; b.z -= dz / d * m * 0.25; }
+          if (rel > 5 && V) { V.wake(a); V.wake(b); break; }
+          const push = Math.min(0.6, ct.depth * 0.45);
+          a.x += ct.n[0] * push; a.z += ct.n[1] * push; if (b.ai) { b.x -= ct.n[0] * push; b.z -= ct.n[1] * push; }
           const sp = Math.min(a.speed, b.speed); a.speed = sp * 0.6; b.speed = sp * 0.6;
         }
       }

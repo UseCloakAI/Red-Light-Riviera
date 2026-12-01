@@ -130,9 +130,9 @@ export class Ragdoll {
   step(dt) {
     this.t += dt; if (this.sleep > 1.5) return false;
     this.acc = Math.min(this.acc + dt, 0.1);
-    let moved = 0;
+    let moved = 0, steps = 0;
     while (this.acc >= H) {
-      this.acc -= H;
+      this.acc -= H; steps++;
       for (let i = 0; i < this.p.length; i++) {
         const p = this.p[i], o = this.o[i], vx = (p.x - o.x) * 0.998, vy = (p.y - o.y) * 0.998, vz = (p.z - o.z) * 0.998;
         o.copy(p); p.x += vx; p.y += vy - 9.8 * H * H; p.z += vz;
@@ -157,7 +157,7 @@ export class Ragdoll {
     // a blown-up solve (NaN, or a point flung off into the sky) would smear the body across the map: put it back
     if (!this.sane()) { for (let i = 0; i < this.p.length; i++) { if (this.good && this.good[i]) this.p[i].copy(this.good[i]); this.o[i].copy(this.p[i]); } this.sleep = 2; return false; }
     if (!this.good) this.good = this.p.map((p) => p.clone()); else for (let i = 0; i < this.p.length; i++) this.good[i].copy(this.p[i]);
-    this.sleep = moved < 2e-7 ? this.sleep + dt : 0;
+    if (steps > 0) this.sleep = moved < 2e-7 ? this.sleep + dt : 0;
     return true;
   }
   sane() {

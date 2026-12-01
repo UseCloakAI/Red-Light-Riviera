@@ -10,17 +10,17 @@ export class Input {
     this.el = el; this.keys = new Set(); this.dx = 0; this.dy = 0; this.locked = false; this.active = true;
     this.onLock = null; this.wheel = 0; this.pressed = new Set();
     addEventListener("keydown", (e) => { if (!this.active) return; this.keys.add(e.code); if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault(); });
-    addEventListener("keyup", (e) => this.keys.delete(e.code));
-    addEventListener("blur", () => this.keys.clear());
+    addEventListener("keyup", (e) => { this.keys.delete(e.code); this.pressed.delete(e.code); });
+    addEventListener("blur", () => { this.keys.clear(); this.pressed.clear(); });
     addEventListener("mousemove", (e) => { if (this.locked) { this.dx += e.movementX; this.dy += e.movementY; } });
     // mouse buttons read like keys: Mouse0 fires, Mouse2 aims; the wheel switches weapons
     el.addEventListener("mousedown", (e) => { if (this.locked && this.active) { this.keys.add("Mouse" + e.button); e.preventDefault(); } });
-    addEventListener("mouseup", (e) => this.keys.delete("Mouse" + e.button));
+    addEventListener("mouseup", (e) => { this.keys.delete("Mouse" + e.button); this.pressed.delete("Mouse" + e.button); });
     el.addEventListener("contextmenu", (e) => e.preventDefault());
     addEventListener("wheel", (e) => { if (this.locked) this.wheel += Math.sign(e.deltaY); }, { passive: true });
     document.addEventListener("pointerlockchange", () => {
       this.locked = document.pointerLockElement === el;
-      if (!this.locked) this.keys.clear();
+      if (!this.locked) { this.keys.clear(); this.pressed.clear(); }
       if (this.onLock) this.onLock(this.locked);
     });
   }

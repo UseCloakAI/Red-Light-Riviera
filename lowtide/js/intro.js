@@ -330,7 +330,7 @@
       show("title"); state = "menu"; setSel(sel, true);
     }).catch(function (e) {
       console.error(e); $(".cc-rows").innerHTML = '<p class="cc-wait">The creator did not load. Press Esc.</p>';
-      var back = function (ev) { if (ev.key === "Escape") { removeEventListener("keydown", back); show("title"); state = "menu"; } };
+      var back = function (ev) { if (ev.key === "Escape") { removeEventListener("keydown", back); LT.bed(1, 0.6); show("title"); state = "menu"; setSel(sel, true); } };
       addEventListener("keydown", back);
     });
   }
@@ -338,7 +338,7 @@
     if (GAME) { base = "game"; show("game"); state = "game"; GAME.resume(); clickToPlay(true); return; }
     character = character || savedChar();
     if (!character && !fromCreator) return openCreatorScene(true);   // first time: make Hollis yours
-    state = "loading-game"; LT.ui.select(); LT.bed(0, 0.5); LT.song.play(1.2);
+    state = "loading-game"; LT.ui.select(); LT.bed(0, 0.5); if (LT.music && LT.music.stop) LT.music.stop(); if (LT.amb && LT.amb.stop) LT.amb.stop(); LT.song.play(1.2);
     if (!ldImg.hollisbg) preloadSlides();
     slideStart();
     var tip = $(".ld-tip"), bar = $(".ld-bar i"), k = 0;
@@ -365,7 +365,7 @@
       var hit = LT.song.end(), wait = hit ? Math.min(2.5, Math.max(0, hit - LT.now() + lat())) : 0;
       return new Promise(function (r) { setTimeout(r, wait * 1000); });
     }).then(function () {
-      base = "game"; state = "game"; V.bg.pause();
+      base = "game"; state = "game"; V.bg.pause(); if (S && S.stop) S.stop();
       show("game"); play(el.game, [{ opacity: 0 }, { opacity: 1 }], 900, cueNow(), E.out);
       LT.amb.start(LT.now(), 0.3);
       clickToPlay(true);
@@ -428,10 +428,11 @@
   }
 
   /* ---- pause ---- */
-  var pauseT = 0;
+  var pauseT = 0, pauseAnim = null;
   function openPause(t) {
     if (state === "pause") { setTab(t); return; }
     if (base === "game" && GAME && GAME.traveling) return;
+    if (pauseAnim) { pauseAnim.cancel(); pauseAnim = null; }
     state = "pause"; show("pause"); LT.ui.select(); LT.pause(true);
     el.pause.classList.toggle("ingame", base === "game");
     if (base === "game") GAME.pause();
@@ -450,7 +451,12 @@
     clearInterval(pauseT);
     state = toGame ? "game" : "menu"; if (!after) LT.ui.back(); LT.pause(false);
     var a = play(el.pause, [{ opacity: 1 }, { opacity: 0 }], 200, cueNow(), E.in, "forwards");
-    a.finished.then(function () { show(base); if (toGame) { if (after) after(); else { GAME.resume(); clickToPlay(true); } } }).catch(function () {});
+    pauseAnim = a;
+    a.finished.then(function () {
+      if (pauseAnim !== a || state === "pause") return;
+      pauseAnim = null; show(base);
+      if (toGame) { if (after) after(); else { GAME.resume(); if (!document.pointerLockElement) clickToPlay(true); } }
+    }).catch(function () {});
   }
   function setTab(i, quiet, instant) {
     var dir = i === tab ? 0 : (i > tab ? 1 : -1);
@@ -517,8 +523,8 @@
   }, { passive: false });
   ft.go.addEventListener("click", function () { travelGo(); });
   function travelGo() {
-    if (!ingame() || ft.go.disabled) { LT.ui.back(); return; }
-    var spot = MV.pick; MV.pick = null; LT.ui.select();
+    if (!ingame() || ft.go.disabled || !MV.pick || !MV.pick.ok) { LT.ui.back(); return; }
+    var spot = MV.pick; MV.pick = null; ft.go.disabled = true; LT.ui.select();
     closePause(function () { if (!GAME.fastTravel(spot, function () { clickToPlay(true); })) { GAME.resume(); clickToPlay(true); } });
   }
 
@@ -629,12 +635,13 @@
     }
     if (state === "creator" || state === "loading-game") return;
     if (state === "pause") {
+      var nav = k === "ArrowUp" || k === "ArrowDown" || k === "ArrowLeft" || k === "ArrowRight" || k === "Enter" || k === " " || k === "w" || k === "W" || k === "s" || k === "S" || k === "a" || k === "A" || k === "d" || k === "D";
       if (k === "e" || k === "E") setTab(tab + 1);
       else if (k === "q" || k === "Q") setTab(tab - 1);
       else if (k === "Escape" || k === "Backspace") closePause();
-      else if (tab === 3) { e.preventDefault(); settingsKey(k); }
-      else if (tab === 4 && k !== "ArrowRight" && k !== "ArrowLeft") { e.preventDefault(); gameKey(k); }
-      else if (tab === 0 && k === "Enter") travelGo();
+      else if (tab === 3 && nav) { e.preventDefault(); settingsKey(k); }
+      else if (tab === 4 && nav && k !== "ArrowRight" && k !== "ArrowLeft") { e.preventDefault(); gameKey(k); }
+      else if (tab === 0 && k === "Enter") { e.preventDefault(); travelGo(); }
       else if (tab === 0 && (k === "m" || k === "M") && !e.repeat) closePause();
       else if (k === "ArrowRight") setTab(tab + 1);
       else if (k === "ArrowLeft") setTab(tab - 1);
@@ -650,6 +657,7 @@
   function relayout() {
     placeLogo();
     if (state === "menu" || state === "pause") { menuLogo(1); setSel(sel, true); }
+    if (state === "pause") setTab(tab, true, true);
   }
   addEventListener("resize", relayout);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(relayout);
@@ -680,7 +688,7 @@
     return;
   }
 
-  // QA deep links: ?scene=title | menu | pause (no audio until a key is pressed)
+  // QA deep links & Quit-to-title: ?scene=title | menu | pause (arm audio on first gesture)
   var q = new URLSearchParams(location.search).get("scene");
   if (q) {
     filmed = true; el.title.classList.add("filmed");
@@ -688,6 +696,17 @@
     show("title"); placeLogo(); state = "title";
     if (q !== "title") openMenu(true);
     if (q === "pause") openPause(0);
+    var wakeAudio = function () {
+      removeEventListener("pointerdown", wakeAudio, true);
+      removeEventListener("keydown", wakeAudio, true);
+      if (!LT.ctx) LT.init();
+      if (LT.ctx && LT.ctx.state === "suspended") LT.ctx.resume().catch(function () {});
+      LT.loadBaked({ theme: MEDIA + "theme.mp3", load: MEDIA + "loading.mp3" }).then(function () {
+        if (state === "title" || state === "menu" || (state === "pause" && base !== "game")) LT.startTitle();
+      }).catch(function () {});
+    };
+    addEventListener("pointerdown", wakeAudio, true);
+    addEventListener("keydown", wakeAudio, true);
   } else if (!desktop()) {
     state = "blocked"; el.gate.classList.add("mobile");
     el.gateBtn.textContent = "Desktop only";

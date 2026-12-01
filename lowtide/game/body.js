@@ -64,6 +64,7 @@ export class Body {
   }
   // point a bone so the line from it to its child runs along dir (world)
   aim(bone, child, dir) {
+    if (dir.lengthSq() < 1e-8) return;
     bone.updateWorldMatrix(true, true); const a = bone.getWorldPosition(_a), c = child.getWorldPosition(_b);
     const cur = c.sub(a); if (cur.lengthSq() < 1e-8) return; cur.normalize();
     _q.setFromUnitVectors(cur, _c.copy(dir).normalize());

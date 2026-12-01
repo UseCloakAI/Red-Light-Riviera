@@ -167,7 +167,7 @@ export class StreetLife {
     this.linerMesh = new THREE.InstancedMesh(liner, L(0x141414), Math.max(1, B.length));
     this.lidMesh = new THREE.InstancedMesh(join([new THREE.CylinderGeometry(0.29, 0.29, 0.05, 8).translate(0, 0.025, 0), new THREE.SphereGeometry(0.27, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.35, 1).translate(0, 0.05, 0), new THREE.BoxGeometry(0.16, 0.03, 0.04).translate(0, 0.16, 0)]), L(0x26503e), Math.max(1, B.length));
     for (const im of [this.binMesh, this.linerMesh, this.lidMesh]) { im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.scene.add(im); this.meshes.push(im); }
-    this.bins = B.map((b, i) => ({ ...b, i, tip: 0, w: 0, dx: 0, dz: 1, vx: 0, vz: 0, down: false, lid: null, dirty: true, a: b.a || 0, roll: 0 }));
+    this.bins = B.map((b, i) => ({ ...b, x0: b.x, z0: b.z, a0: b.a || 0, i, tip: 0, w: 0, dx: 0, dz: 1, vx: 0, vz: 0, down: false, lid: null, dirty: true, a: b.a || 0, roll: 0 }));
     for (const b of this.bins) this.placeBin(b);
   }
   placeBin(b) {
@@ -201,7 +201,7 @@ export class StreetLife {
     for (const b of this.bins) {
       const dx = b.x - P.x, dz = b.z - P.z, d = Math.hypot(dx, dz);
       // put back up once nobody's near (the city's cleaners)
-      if (b.down && d > 140 && !this.busy.has(b)) { Object.assign(b, { down: false, tip: 0, w: 0, lid: null, roll: 0 }); if (!b.obj) b.obj = this.world.grid.circle(b.x, b.z, 0.3, 1); this.placeBin(b); continue; }
+      if (b.down && d > 140 && !this.busy.has(b)) { Object.assign(b, { x: b.x0, z: b.z0, a: b.a0, down: false, tip: 0, w: 0, lid: null, roll: 0 }); if (!b.obj) b.obj = this.world.grid.circle(b.x, b.z, 0.3, 1); this.placeBin(b); continue; }
       if (b.down || d > 40) continue;
       // you, running into it
       if (!V || !V.driving) { const sp = this.player.speed || 0; if (d < 0.62 && sp > 3.8) { this.tipBin(b, this.player.vel.x, this.player.vel.z, sp); continue; } }
@@ -367,6 +367,15 @@ export class StreetLife {
     return g;
   }
   async makePeople() { if (!this.peds || !this.peds.makeHomeless) return; for (let i = 0; i < (this.low ? 2 : 4); i++) { try { this.homeless.push({ pd: await this.peds.makeHomeless(), spot: null, props: null }); } catch (e) { break; } await new Promise((r) => setTimeout(r)); } }
+  disposeGroup(grp) {
+    if (!grp) return;
+    this.scene.remove(grp);
+    grp.traverse((m) => {
+      if (m.geometry) m.geometry.dispose();
+      const ms = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
+      for (const mt of ms) if (mt) { if (mt.map) mt.map.dispose(); mt.dispose(); }
+    });
+  }
   stepHomeless(dt) {
     const P = this.player.pos;
     for (const h of this.homeless) {
@@ -375,14 +384,14 @@ export class StreetLife {
       // up and gone, or on the ground: the camp stays until you're well away, and the spot can be used again
       if (pd.out || grounded) {
         if (h.spot) { h.spot.pd = null; h.left = h.props; h.props = null; h.spot = null; }
-        if (h.left && Math.hypot(h.left.position.x - P.x, h.left.position.z - P.z) > 110) { this.scene.remove(h.left); h.left = null; }
+        if (h.left && Math.hypot(h.left.position.x - P.x, h.left.position.z - P.z) > 110) { this.disposeGroup(h.left); h.left = null; }
         continue;
       }
-      if (h.spot && Math.hypot(h.spot.x - P.x, h.spot.z - P.z) > 110) { h.spot.pd = null; this.scene.remove(h.props); h.props = null; h.spot = null; pd.h.group.visible = false; }
+      if (h.spot && Math.hypot(h.spot.x - P.x, h.spot.z - P.z) > 110) { h.spot.pd = null; this.disposeGroup(h.props); h.props = null; h.spot = null; pd.h.group.visible = false; }
       if (!h.spot) {
         const free = this.spots.filter((s) => !s.pd && Math.hypot(s.x - P.x, s.z - P.z) > 35 && Math.hypot(s.x - P.x, s.z - P.z) < 95);
         if (!free.length) continue; const s = free[(Math.random() * free.length) | 0];
-        if (h.left) { this.scene.remove(h.left); h.left = null; }
+        if (h.left) { this.disposeGroup(h.left); h.left = null; }
         h.spot = s; s.pd = pd; h.up = 0; h.props = this.spotProps(s); h.props.position.set(s.x, this.world.heightAt(s.x, s.z), s.z); h.props.rotation.y = s.yaw; this.scene.add(h.props);
         pd.rise = null; pd.dead = false; pd.hp = 100; pd.fear = null; pd.free = null; pd.anger = 0; pd.down = 0; pd.rag = null; pd.w = null; h.t = Math.random() * 20;
       }
@@ -408,12 +417,12 @@ export class StreetLife {
     const W = (f, r, y) => new THREE.Vector3(s.x + fx * f + rx * r, y0 + y, s.z + fz * f + rz * r);
     const sleep = s.kind === "sleep", breathe = Math.sin(h.t * (sleep ? 0.9 : 1.6)) * 0.01 * (1 - k);
     const stand = B.root0 ? B.root0.y : 0.92, knees = (sleep ? 0.75 : 0.5) * (1 - k) + 0.08 * k, P = this.player.pos;
-    const o = { hip: W(0.18 * (1 - k), 0, (0.14 + breathe) * (1 - k) + stand * k), lean: (sleep ? 0.45 : -0.35) * (1 - k) + breathe, keepHead: sleep ? -0.3 : 0.8, feet: { L: W(knees, 0.16, 0.04), R: W(knees + (sleep ? 0.05 : 0) * (1 - k), -0.16, 0.04) }, knee: new THREE.Vector3(0, 1, 0).addScaledVector(new THREE.Vector3(fx, 0, fz), 0.6) };
-    const kneeL = W(0.5, 0.18, 0.42), kneeR = W(0.5, -0.18, 0.42);
-    o.hands = { L: sleep ? W(0.4, 0.1, 0.28) : kneeL.clone().add(new THREE.Vector3(0, 0.04, 0)), R: kneeR.clone().add(new THREE.Vector3(0, 0.04, 0)) };
+    const o = { hip: W(0.18 * (1 - k), 0, (0.14 + breathe) * (1 - k) + stand * k), lean: (sleep ? 0.45 : -0.35) * (1 - k) + breathe, keepHead: sleep ? -0.3 : 0.8, feet: { L: W(knees, -0.16, 0.04), R: W(knees + (sleep ? 0.05 : 0) * (1 - k), 0.16, 0.04) }, knee: new THREE.Vector3(0, 1, 0).addScaledVector(new THREE.Vector3(fx, 0, fz), 0.6) };
+    const kneeL = W(0.5, -0.18, 0.42), kneeR = W(0.5, 0.18, 0.42);
+    o.hands = { L: sleep ? W(0.4, -0.1, 0.28) : kneeL.clone().add(new THREE.Vector3(0, 0.04, 0)), R: kneeR.clone().add(new THREE.Vector3(0, 0.04, 0)) };
     o.handW = { L: 1 - k, R: 1 - k };
-    if (s.kind === "cup") { const shake = dist < 6 ? Math.sin(h.t * 9) * 0.015 : 0; o.hands.R = W(0.72, -0.25, 0.32 + shake); }
-    if (s.kind === "sign" && h.props && h.props.userData.sign) { const p = h.props.userData.sign.getWorldPosition(new THREE.Vector3()); o.hands.L = p.clone().add(new THREE.Vector3(-0.16, -0.04, 0)); o.hands.R = p.clone().add(new THREE.Vector3(0.16, -0.04, 0)); }
+    if (s.kind === "cup") { const shake = dist < 6 ? Math.sin(h.t * 9) * 0.015 : 0; o.hands.R = W(0.72, 0.25, 0.32 + shake); }
+    if (s.kind === "sign" && h.props && h.props.userData.sign) { const p = h.props.userData.sign.getWorldPosition(new THREE.Vector3()); o.hands.L = p.clone().add(new THREE.Vector3(-rx * 0.16, -0.04, -rz * 0.16)); o.hands.R = p.clone().add(new THREE.Vector3(rx * 0.16, -0.04, rz * 0.16)); }
     if (!sleep && dist < 9 && k < 0.45) o.look = new THREE.Vector3(P.x, P.y + 1.5, P.z);
     o.grip = 0.55 * (1 - k); B.place(o);
     if (sleep && k < 0.4) B.turn("head", new THREE.Vector3(0, 0, 1), 0.3);
@@ -430,7 +439,7 @@ export class StreetLife {
         if (!near.length) { c.mesh.visible = false; c.mode = "none"; continue; }
         const b = near[(Math.random() * near.length) | 0], a = Math.random() * 6.28, x = b.x + Math.cos(a) * 1.2, z = b.z + Math.sin(a) * 1.2;
         if (this.cats.some((o) => o !== c && o.mode !== "none" && Math.hypot(o.x - x, o.z - z) < 4)) { c.mesh.visible = false; c.mode = "none"; continue; }   // one cat to a spot
-        c.x = x; c.z = z; c.a = Math.random() * 6.28; c.mode = "sit"; c.t = 3 + Math.random() * 10; c.v = 0; c.flyV = null; c.mesh.visible = true; c.mesh.material.opacity = 1;
+        c.x = x; c.z = z; c.a = Math.random() * 6.28; c.mode = "sit"; c.t = 3 + Math.random() * 10; c.v = 0; c.flyV = null; c.spin = 0; c.mesh.visible = true; c.mesh.material.opacity = 1;
         c.mesh.scale.setScalar(c.size);
       }
       if (c.mode === "dead") { this.drawCat(c, dt); continue; }
@@ -517,6 +526,7 @@ export class StreetLife {
     const pd = this.lock, g = pd.h.group.position, yaw = Math.atan2(g.x - P.x, g.z - P.z);
     // the camera swings round behind you onto them; you turn to face them
     this.rig.yaw += ang(yaw + Math.PI - this.rig.yaw) * Math.min(1, dt * 6); this.rig.pitch += (0.12 - this.rig.pitch) * Math.min(1, dt * 4);
+    this.player.talking = true;
     this.player.aimYaw = yaw;
     this.prompt(pd);
     if (this.cool <= 0) { if (input.hit("KeyQ")) this.speak(pd, "greet"); else if (input.hit("KeyE")) this.speak(pd, "taunt"); }
@@ -533,7 +543,7 @@ export class StreetLife {
     }
     return best;
   }
-  unlock() { this.lock = null; this.player.aimYaw = null; this.prompt(null); }
+  unlock() { this.lock = null; this.player.talking = false; this.player.aimYaw = null; this.prompt(null); }
   prompt(pd) {
     const el = this.el; if (!el) return;
     if (!pd) { if (this.pOn) { el.classList.remove("on"); this.pOn = false; } return; }
@@ -549,8 +559,8 @@ export class StreetLife {
     setTimeout(() => {
       if (!this.valid(pd)) return;
       if (homeless) {
-        this.say(pick(kind === "greet" ? L.homelessGreet : L.homelessTaunt), pd, kind === "greet" ? "calm" : "angry");
-        if (kind === "taunt") { pd.anger = (pd.anger || 0) + 1.8; if (pd.brave > 0.5 || pd.anger > 3) this.peds.squareUp(pd); else pd.fear = { x: this.player.pos.x, z: this.player.pos.z, t: 10 }; }
+        if (kind === "taunt") { pd.anger = (pd.anger || 0) + 1.8; if (pd.brave > 0.5 || pd.anger > 3) this.peds.squareUp(pd); else { this.say(pick(L.homelessTaunt), pd, "angry"); pd.fear = { x: this.player.pos.x, z: this.player.pos.z, t: 10 }; } }
+        else this.say(pick(L.homelessGreet), pd, "calm");
         return;
       }
       if (kind === "greet") {
@@ -558,7 +568,7 @@ export class StreetLife {
         this.say(pick(warm ? L.greetBack : L.greetCold), pd, "calm");
       } else {
         pd.anger = (pd.anger || 0) + 1.6; this.peds.react(pd, "headShake", 2);
-        if (pd.brave > 0.62 || pd.anger > 3.5) { this.say(pick(L.tauntBack), pd, "angry"); this.peds.squareUp(pd); }
+        if (pd.brave > 0.62 || pd.anger > 3.5) { this.peds.squareUp(pd); }
         else if (pd.brave < 0.28) { this.say(pick(L.tauntScared), pd, "scared"); pd.fear = { x: this.player.pos.x, z: this.player.pos.z, t: 8 }; }
         else this.say(pick(L.tauntBack), pd, "angry");
       }

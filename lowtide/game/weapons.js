@@ -151,14 +151,18 @@ class Fx {
   }
   snapshotNear(x, z, r) {
     const p = new THREE.Vector3(), out = [];
-    for (let i = 0; i < this.holes.count; i++) { this.holes.getMatrixAt(i, this.m); p.setFromMatrixPosition(this.m); if (this.m.elements[0] !== 0 && Math.hypot(p.x - x, p.z - z) < r) out.push(this.m.clone()); }
+    for (let i = 0; i < this.holes.count; i++) {
+      this.holes.getMatrixAt(i, this.m); p.setFromMatrixPosition(this.m);
+      const e = this.m.elements, sc = Math.hypot(e[0], e[1], e[2]);
+      if (sc > 1e-4 && Math.hypot(p.x - x, p.z - z) < r) out.push(this.m.clone());
+    }
     return out;
   }
   restore(list) { for (const m of list) { this.holes.setMatrixAt(this.hi % 48, m); this.hi++; } this.holes.count = Math.min(48, this.hi); this.holes.instanceMatrix.needsUpdate = true; }
   clearNear(x, z, r) {
     const p = new THREE.Vector3(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (const im of [this.holes, this.brass, this.hulls]) { for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, this.m); p.setFromMatrixPosition(this.m); if (Math.hypot(p.x - x, p.z - z) < r) im.setMatrixAt(i, zero); } im.instanceMatrix.needsUpdate = true; }
-    this.shells = this.shells.filter((s) => !s.p || Math.hypot(s.p.x - x, s.p.z - z) >= r); this.hullS = this.hullS.filter((s) => !s.p || Math.hypot(s.p.x - x, s.p.z - z) >= r);
+    for (const list of [this.shells, this.hullS]) for (const s of list) if (s && s.p && Math.hypot(s.p.x - x, s.p.z - z) < r) { s.rest = true; s.p.set(0, -999, 0); }
   }
   puff(pos, vel, size, life, color, alpha) {
     const P = this.puffs[this.pi++ % this.puffs.length];
@@ -289,7 +293,21 @@ export class Arsenal {
     p.was = d; return d;
   }
 
+  // called whenever weapons are suspended (driving, down, cutscenes, talking, unlocked)
+  suspend(hideMesh = false) {
+    if (this.wheelOpen) { this.wheelOpen = false; if (this.hud.wheel) this.hud.wheel(false, this.wheelSel, this.slots.filter(Boolean)); }
+    this.timeScale = 1; this.hitStop = 0; this.pending = false; this.latch = false; this.quick = 0; this.aim = 0; this.atk = null;
+    if (this.rig) { this.rig.aim = 0; this.rig.slow = 1; }
+    if (this.hud.reticle) this.hud.reticle(0, 0, false);
+    this.hideMeshes = !!hideMesh;
+    if (hideMesh) {
+      for (const m of Object.values(this.models)) { m.visible = false; if (m.userData && m.userData.flash) m.userData.flash.visible = false; }
+      if (this.bat) this.bat.visible = false;
+    }
+  }
+
   update(dt, input) {
+    this.hideMeshes = false;
     this.wheel(dt, input);
     if (input.hit("Digit1")) this.equip(0);
     if (input.hit("Digit2")) this.equip(1);
@@ -369,7 +387,7 @@ export class Arsenal {
     if (a.target && !a.target.dead && !(a.target.down > 0)) {
       const g = a.target.h.group.position, dx = g.x - P.pos.x, dz = g.z - P.pos.z, d = Math.hypot(dx, dz) || 1;
       P.aimYaw = Math.atan2(dx, dz);
-      if (a.t < a.dur * a.at && d > a.reach * 0.7) { const st = Math.min(d - a.reach * 0.65, 3.4 * dt); P.pos.x += dx / d * st; P.pos.z += dz / d * st; }
+      if (a.t < a.dur * a.at && d > a.reach * 0.7) { const st = Math.min(d - a.reach * 0.65, 3.4 * dt); P.pos.x += dx / d * st; P.pos.z += dz / d * st; this.world.grid.resolve(P.pos, 0.32, P.pos.y + 0.35, 1.8); P.pos.y = this.world.heightAt(P.pos.x, P.pos.z); }
     } else P.aimYaw = a.yaw;
     if (!a.done && a.t >= a.dur * a.at) { a.done = true; this.strike(a); }
     if (a.t >= a.dur) {
@@ -382,19 +400,21 @@ export class Arsenal {
     const k = this.combo, target = this.meleeTarget(3.2);
     this.atk = { t: 0, bat, k, target, yaw: this.rig.yaw + Math.PI, done: false,
       dur: bat ? 0.62 : k === 3 ? 0.5 : 0.34, at: bat ? 0.5 : k === 3 ? 0.48 : 0.42, reach: bat ? 1.95 : 1.4, hand: bat ? "bat" : k === 2 ? "L" : "R" };
-    this.guardT = 3; if (this.sfx.swing) setTimeout(() => this.sfx.swing(bat ? "bat" : "fist", 0), bat ? 260 : 90);
+    this.guardT = 3; if (this.sfx.swing) setTimeout(() => { if (this.atk) this.sfx.swing(bat ? "bat" : "fist", 0); }, bat ? 260 : 90);
     if (k === 1) this.emit(bat ? "swing:bat" : "swing:fist");
   }
   // who you'd swing at: the nearest person roughly where you're looking
   meleeTarget(range) {
     if (!this.peds) return null;
     const P = this.player.pos, yaw = this.rig.yaw + Math.PI, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const eye = new THREE.Vector3(P.x, P.y + 1.2, P.z), to = new THREE.Vector3();
     let best = null, bs = Infinity;
     for (const pd of this.peds.peds) {
       if (pd.dead || pd.down > 0 || !pd.h.group.visible) continue;
       const g = pd.h.group.position, dx = g.x - P.x, dz = g.z - P.z, d = Math.hypot(dx, dz);
       if (d > range || d < 1e-3) continue;
       const c = (dx * fx + dz * fz) / d; if (c < 0.35) continue;
+      if (this.world.grid.hit(eye, to.set(g.x, g.y + 1.2, g.z)).t < 1) continue;
       const sc = d + (1 - c) * 3; if (sc < bs) { bs = sc; best = pd; }
     }
     return best;
@@ -503,7 +523,7 @@ export class Arsenal {
   /* ---- the weapon wheel: hold Tab, point, let go ---- */
   wheel(dt, input) {
     const open = input.down("Tab") && !!this.B;
-    if (open && !this.wheelOpen) { this.wheelOpen = true; this.wv.set(0, 0); this.wsel = WHEEL.indexOf(this.weapon ? this.weapon.id : null); if (this.sfx.wheel) this.sfx.wheel(true); this.emit("wheel"); }
+    if (open && !this.wheelOpen) { this.wheelOpen = true; this.pending = false; this.wv.set(0, 0); this.wsel = WHEEL.indexOf(this.weapon ? this.weapon.id : null); if (this.sfx.wheel) this.sfx.wheel(true); this.emit("wheel"); }
     if (this.wheelOpen) {
       const [dx, dy] = input.take(); this.wv.x += dx; this.wv.y += dy;
       if (this.wv.length() > 120) this.wv.setLength(120);
@@ -597,8 +617,8 @@ export class Arsenal {
     let best = max, normal = new THREE.Vector3(0, 1, 0), kind = "air", ped = null, head = false;
     const end = _e.copy(o).addScaledVector(d, max), h = this.world.grid.hit(o, end);
     if (h.t < 1) { best = h.t * max; normal.set(h.nx, h.ny, h.nz); kind = "hard"; }
-    // the ground: march, then bisect
-    if (d.y < 0) {
+    // the ground: march, then bisect (handles slopes and embankments for any ray pitch)
+    {
       let prev = 0;
       for (let t = 0.5; t <= best; t += 0.5) {
         const y = o.y + d.y * t, x = o.x + d.x * t, z = o.z + d.z * t;
@@ -633,10 +653,10 @@ export class Arsenal {
 
   // after the clips: raise the arms onto the aim, seat the gun
   pose(dt = 0.016) {
-    const B = this.B, w = this.weapon;
-    for (const [id, m] of Object.entries(this.models)) m.visible = !!B && !!w && w.id === id;
-    this.bat.visible = !!B && !!w && !!w.melee;
-    if (!B) return;
+    const B = this.B, w = this.weapon, show = !this.hideMeshes && (!this.player.model || this.player.model.visible);
+    for (const [id, m] of Object.entries(this.models)) m.visible = show && !!B && !!w && w.id === id;
+    this.bat.visible = show && !!B && !!w && !!w.melee;
+    if (!B || !show) return;
     if (!w || w.melee) return this.poseMelee(B, w, dt);
     const a = this.aim, up = _up.set(0, 1, 0), yaw = this.player.yaw, fwd = _f.set(Math.sin(yaw), 0, Math.cos(yaw));
     const chest = wpos(B.chest, _c);

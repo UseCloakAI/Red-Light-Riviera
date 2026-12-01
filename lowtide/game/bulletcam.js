@@ -11,8 +11,8 @@ const V = THREE.Vector3;
 const smooth = (t) => t * t * (3 - 2 * t);
 
 export class BulletCam {
-  constructor({ scene, camera, rig, blit, sfx, hud }) {
-    Object.assign(this, { scene, camera, rig, blit, sfx: sfx || {}, hud });
+  constructor({ scene, camera, rig, blit, sfx, hud, world }) {
+    Object.assign(this, { scene, camera, rig, blit, sfx: sfx || {}, hud, world });
     this.active = false;
     // the round: a brass slug with a hot streak behind it
     const g = new THREE.Group();
@@ -66,6 +66,11 @@ export class BulletCam {
       const k = Math.min(1, this.t / 1.6), b = this.body ? this.body() : this.to; worldRate = 0.28;
       const a = this.side * (0.9 + 1.4 * smooth(k)), r = 2.4, c = new V(b.x, b.y, b.z);
       const want = c.clone().add(new V(Math.sin(a) * r, 1.1 - 0.4 * k, Math.cos(a) * r));
+      if (this.world && this.world.grid) {
+        const hitT = this.world.grid.ray(c, want);
+        if (hitT < 1) want.lerpVectors(c, want, Math.max(0.25, hitT - 0.1));
+        want.y = Math.max(want.y, this.world.heightAt(want.x, want.z) + 0.35);
+      }
       cam.position.lerpVectors(this.orbitFrom, want, smooth(Math.min(1, k * 2.5)));
       cam.up.set(0, 1, 0); cam.lookAt(c.x, c.y + 0.3, c.z); cam.fov = THREE.MathUtils.lerp(48, this.fov0, k);
       if (k >= 1) return this.finish();
@@ -80,10 +85,17 @@ export class BulletCam {
     const u = this.blit && this.blit.mat.uniforms; if (u) { u.uDesat.value = 0.45; u.uVig.value = 0.75; u.uAb.value = this.phase === "through" && this.t < 0.15 ? 1 : 0; }
     return worldRate;
   }
-  finish() {
+  cancel() { if (this.active) this.finish(true); }
+  finish(quiet) {
     this.active = false; this.bullet.visible = false; this.ring.visible = false;
-    const cam = this.camera; cam.up.set(0, 1, 0); cam.fov = this.fov0; cam.updateProjectionMatrix();
-    const u = this.blit && this.blit.mat.uniforms; if (u) { u.uDesat.value = 0; u.uVig.value = 0; u.uAb.value = 0; u.uFlash.value = 0.35; setTimeout(() => { u.uFlash.value = 0; }, 90); }
+    const cam = this.camera; cam.up.set(0, 1, 0); cam.fov = this.fov0 || 70; cam.updateProjectionMatrix();
+    const u = this.blit && this.blit.mat.uniforms;
+    if (u) {
+      u.uDesat.value = 0; u.uVig.value = 0; u.uAb.value = 0;
+      clearTimeout(this.flashT);
+      if (quiet) u.uFlash.value = 0;
+      else { u.uFlash.value = 0.35; this.flashT = setTimeout(() => { u.uFlash.value = 0; }, 90); }
+    }
     if (this.hud && this.hud.root) this.hud.root.classList.remove("cine");
     if (this.sfx.slowmo) this.sfx.slowmo(false);
     if (this.rig) { this.rig.cur = null; }

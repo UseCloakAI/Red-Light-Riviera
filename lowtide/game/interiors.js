@@ -132,16 +132,16 @@ export class Interiors {
     if (this.inside) this.tickInside(dt);
     if (this.watch) { this.showPrompt(null, camera); return this.watchKeys(input); }
     if (this.life && this.life.active) { this.showPrompt(null, camera); return this.life.update(dt, input); }
-    if (this.life && !(this.fadeT > 0)) { const u = this.life.near(); if (u) { const I = this.inside; this.showPrompt({ x: I.ox + u.x, z: I.oz + u.z, seat: true, name: u.label }, camera); if (input.hit("KeyE")) this.life.start(u.does); return !!u; } }
+    if (this.life && !(this.fadeT > 0)) { const u = this.life.near(); if (u) { const I = this.inside; this.showPrompt({ x: I.ox + u.x, z: I.oz + u.z, seat: true, name: u.label }, camera); if (input.hit("KeyE")) { this.life.start(u.does); return true; } return false; } }
     const busy = this.fadeT > 0 || (this.vehicles && this.vehicles.driving);
     const seat = busy ? null : this.seatNear();
     if (seat) { const I = this.inside; this.showPrompt({ x: I.ox + seat.x, z: I.oz + seat.z, seat: true, name: seat.does === "watch" && this.tvs.some((t) => t.cinema) ? "Watch the picture" : "Watch TV" }, camera); if (input.hit("KeyE")) { this.startWatch(seat); return true; } return false; }
     const n = busy ? null : this.near();
     this.showPrompt(n, camera);
     if (!n || !input.hit("KeyE")) return false;
-    if (n.exit) this.cut(() => this.leave());
+    if (n.exit) this.cut(() => { if (this.inside) this.leave(); });
     else if (this.police && this.police.wanted) { if (this.hud.subtitle) this.hud.subtitle("Not with the cops on you."); }
-    else this.cut(() => this.enter(n));
+    else this.cut(() => { if ((this.vehicles && this.vehicles.driving) || (this.police && this.police.wanted) || (this.player && this.player.down)) return; this.enter(n); });
     return true;
   }
   showPrompt(n, camera) {
@@ -177,6 +177,9 @@ export class Interiors {
     if (this.life) this.life.entered(e);
   }
   leave() {
+    if (!this.inside) return;
+    if (this.watch) this.stopWatch();
+    if (this.life && this.life.end) this.life.end();
     const e = this.inside.e;
     this.save(e);
     this.clear();
@@ -188,13 +191,37 @@ export class Interiors {
     this.inside = null;
     if (this.onLeave) this.onLeave(e);
   }
+  // clean exit on respawn (player is already being placed outside at hospital/station)
+  forceLeave() {
+    this.fadeT = 0; this.then = null; if (this.fadeEl) this.fadeEl.classList.remove("on");
+    if (!this.inside) return;
+    if (this.watch) this.stopWatch();
+    if (this.life && this.life.end) this.life.end();
+    const e = this.inside.e;
+    this.save(e);
+    this.clear();
+    this.rig.bounds = null; if (this.dist0) this.rig.dist = this.dist0; if (this.camera && this.near0) { this.camera.near = this.near0; this.camera.updateProjectionMatrix(); }
+    this.world.heightAt = this.heightAt0;
+    if (this.hud.root) this.hud.root.classList.remove("inside");
+    this.inside = null;
+    if (this.onLeave) this.onLeave(e);
+  }
   // everything that happened in here goes with the room: blood, bullet holes, the people (back on their feet for the next place)
   clear() {
-    if (this.group) { this.scene.remove(this.group); this.group.traverse((m) => m.geometry && m.geometry.dispose()); this.group = null; }
+    if (this.group) {
+      this.scene.remove(this.group);
+      const shared = new Set(Object.values(this.mats || {}));
+      this.group.traverse((m) => {
+        if (m.geometry) m.geometry.dispose();
+        const ms = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
+        for (const mt of ms) if (mt && !shared.has(mt)) { if (mt.map && !mt.map.isVideoTexture) mt.map.dispose(); mt.dispose(); }
+      });
+      this.group = null;
+    }
     for (const o of this.solid) this.world.grid.remove(o); this.solid = []; this.fans = []; this.clearTV();
     if (this.gore && this.gore.clearNear) this.gore.clearNear(ORIGIN.x, ORIGIN.z, 60);
     if (this.fx && this.fx.clearNear) this.fx.clearNear(ORIGIN.x, ORIGIN.z, 60);
-    for (const pd of this.people) { pd.h.group.visible = false; pd.inUse = false; if (pd.dead) { pd.dead = false; pd.rag = null; } pd.hp = 100; pd.stagger = 0; pd.down = 0; pd.free = null; }
+    for (const pd of this.people) { pd.h.group.visible = false; pd.inUse = false; if (pd.dead) { pd.dead = false; pd.rag = null; } pd.hp = 100; pd.stagger = 0; pd.down = 0; pd.free = null; pd.paying = false; pd.paid = false; }
     this.people = [];
     if (this.tone) { this.tone.stop(); this.tone = null; }
   }
@@ -299,7 +326,7 @@ export class Interiors {
   }
   tvChannel(T, to) {
     if (T.cinema) return;
-    const n = CHANNELS.length; T.ch = to != null ? to : (T.ch + n) % n; T.snow = 0.35; T.v.pause(); this.tvTune(T); this.osd(T);
+    const n = CHANNELS.length; T.ch = ((to != null ? to : T.ch) % n + n) % n; T.snow = 0.35; T.v.pause(); this.tvTune(T); this.osd(T);
     if (this.sfx.sample) this.sfx.sample("remote", { vol: 0.6 }); else if (this.sfx.click) this.sfx.click();
   }
   osd(T) {
@@ -436,6 +463,7 @@ export class Interiors {
     const s = W.a, I = this.inside, sx = I.ox + s.x, sz = I.oz + s.z;
     const away = new THREE.Vector3(sx - T.pos.x, 0, sz - T.pos.z); if (away.lengthSq() < 0.01) away.copy(T.n); away.normalize();
     const eye = T.pos.clone().addScaledVector(away, Math.min(dist, Math.hypot(sx - T.pos.x, sz - T.pos.z) + 0.3)); eye.y = T.pos.y + 0.08;
+    if (this.rig && this.rig.bounds) { const b = this.rig.bounds; eye.x = Math.max(b.x0, Math.min(b.x1, eye.x)); eye.z = Math.max(b.z0, Math.min(b.z1, eye.z)); eye.y = Math.min(eye.y, b.y1); }
     const e = W.k * W.k * (3 - 2 * W.k);
     camera.position.lerp(eye, e); W.look.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3())).lerp(T.pos, e); camera.lookAt(W.look);
   }
@@ -538,7 +566,7 @@ export class Interiors {
     }
     I.acts = acts; I.nav = new Nav(w, d, walls);
     for (const a of screens) this.addTV(a, ox, oz, g, R);
-    if (this.life) this.life.dress(I, g);
+    if (this.life && I.kind === "home" && I.w >= 11 && I.d >= 9) this.life.dress(I, g);
     // geometry, one mesh per texture
     for (const L of layers.values()) {
       const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(L.p, 3)); geo.setAttribute("color", new THREE.Float32BufferAttribute(L.c, 3)); geo.setAttribute("uv", new THREE.Float32BufferAttribute(L.u, 2));

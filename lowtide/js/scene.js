@@ -152,16 +152,20 @@
   function frame(now) {
     if (!running) return;
     draw(now);
-    if (last) { frames++; if (frames > 20) acc += now - last; if (frames === 60) { if (acc / 40 > 24 && q > 0.4) q *= 0.72; frames = 0; acc = 0; } }
+    if (last) {
+      var dt = now - last;
+      if (dt < 250) { frames++; if (frames > 20) acc += dt; if (frames === 60) { if (acc / 40 > 24 && q > 0.4) q *= 0.72; frames = 0; acc = 0; } }
+    }
     last = now;
     requestAnimationFrame(frame);
   }
   api.start = function () {
     if (running) return;
     if (!gl && !setup()) return;
-    running = true; t0 = api.clock();
+    running = true; last = 0; t0 = api.clock();
     if (!manual) requestAnimationFrame(frame);
   };
+  api.stop = function () { running = false; last = 0; };
   api.exposure = function (v, ms) { to(EX, v, ms); };
   api.flash = function () { FL.v = 1; FL.a = 1; FL.d = 0; to(FL, 0, 900); };
   // render mode: caller owns the clock and asks for frames

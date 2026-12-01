@@ -30,8 +30,7 @@ function join(list) {
 // a copy with its own position, colour, paint and glow (the things a dent, a scrape or a broken lamp change)
 function own(g) {
   const out = new THREE.BufferGeometry();
-  for (const n of ["position", "color", "aPaint", "aGlow"]) out.setAttribute(n, g.attributes[n].clone());
-  out.setAttribute("normal", g.attributes.normal);
+  for (const n of ["position", "color", "aPaint", "aGlow", "normal"]) if (g.attributes[n]) out.setAttribute(n, g.attributes[n].clone());
   out.userData = { shell: g.userData.shell, ranges: g.userData.ranges, orig: g.attributes.position.array.slice() };
   out.boundingSphere = g.boundingSphere.clone(); return out;
 }
@@ -167,7 +166,12 @@ export class Fleet {
   // grow a batch that's run out of room (rare: lots of one model in view)
   grow(b, key, cap2) {
     const old = b[key], im = this.inst(old.geometry, old.material, cap2, old.renderOrder);
-    if (old.instanceColor) { im.setColorAt(0, _c.set(0xffffff)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); }
+    const prev = b.n || 0;
+    if (prev > 0) im.instanceMatrix.array.set(old.instanceMatrix.array.subarray(0, prev * 16));
+    if (old.instanceColor) {
+      im.setColorAt(0, _c.set(0xffffff)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      if (prev > 0) im.instanceColor.array.set(old.instanceColor.array.subarray(0, prev * 3));
+    }
     this.scene.remove(old); old.dispose(); b[key] = im; this.meshes = [...this.batches.flatMap((x) => [x.body, x.glass]), this.wheels, this.brakes, this.inds, this.barR, this.barB, ...this.dummies.map((d) => d.im)];
     return im;
   }
