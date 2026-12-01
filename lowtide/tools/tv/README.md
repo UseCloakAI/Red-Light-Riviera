@@ -1,4 +1,4 @@
-# Lowtide TV
+# Offshore TV
 
 The shows on every TV in the game: real 3D scenes with the game's own people (`game/human.js`), rendered here, not in the game, and played back as video. Only the on-screen graphics (tickers, lower thirds, logos, the maps and screens inside the sets) are flat.
 

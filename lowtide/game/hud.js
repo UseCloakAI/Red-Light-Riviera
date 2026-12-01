@@ -178,7 +178,7 @@ export class Hud {
     // north on the rim
     const nx = r + Math.sin(-camYaw) * -(r - 14), ny = r - Math.cos(-camYaw) * (r - 14);
     g.fillStyle = "rgba(10,10,10,.75)"; g.beginPath(); g.arc(nx, ny, 11, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "#F7F2EA"; g.font = "800 13px Archivo, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("N", nx, ny + 1);
+    g.fillStyle = "#F7F2EA"; g.font = "italic 800 13px Chivo, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("N", nx, ny + 1);
   }
   /* full map for the pause screen. opt: { zoom (1 = whole island), cx, cz (centre, world m; null = middle),
      hover {x,z}, pick (a fast-travel check: ok, x, z), hospital {x,z} }. Returns how to read it back. */
@@ -193,18 +193,18 @@ export class Hud {
     ctx.imageSmoothingEnabled = z < 2.5;
     ctx.drawImage(m, X(this.map.x0), Y(this.map.z0), m.width / S * sc, m.height / S * sc);
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillStyle = "rgba(247,242,234,.62)"; ctx.font = `800 ${Math.round(16 + z * 3)}px Archivo, sans-serif`;
+    ctx.fillStyle = "rgba(247,242,234,.62)"; ctx.font = `italic 800 ${Math.round(13 + z * 2.5)}px Chivo, sans-serif`;
     for (const [t, x, zz] of this.world.map.labels) ctx.fillText(t.toUpperCase(), X(x), Y(zz));
     if (opt.station) {   // the police station
       const sx = X(opt.station.x), sy = Y(opt.station.z);
       ctx.fillStyle = "#3C6EFF"; ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 3; ctx.fillRect(sx - 10, sy - 10, 20, 20); ctx.strokeRect(sx - 10, sy - 10, 20, 20);
-      ctx.fillStyle = "#fff"; ctx.font = "900 15px Archivo, sans-serif"; ctx.fillText("P", sx, sy + 1);
+      ctx.fillStyle = "#fff"; ctx.font = "italic 900 15px Chivo, sans-serif"; ctx.fillText("P", sx, sy + 1);
     }
-    if (opt.home) { ctx.save(); ctx.translate(X(opt.home.x), Y(opt.home.z)); house(ctx, 13); ctx.restore(); ctx.fillStyle = "#F7F2EA"; ctx.font = "800 13px Archivo, sans-serif"; ctx.fillText("HOME", X(opt.home.x), Y(opt.home.z) + 24); }
+    if (opt.home) { ctx.save(); ctx.translate(X(opt.home.x), Y(opt.home.z)); house(ctx, 13); ctx.restore(); ctx.fillStyle = "#F7F2EA"; ctx.font = "italic 800 13px Chivo, sans-serif"; ctx.fillText("HOME", X(opt.home.x), Y(opt.home.z) + 24); }
     if (opt.hospital) {   // Marlowe General
       const hx = X(opt.hospital.x), hy = Y(opt.hospital.z);
       ctx.fillStyle = "#E5484D"; ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 3; ctx.fillRect(hx - 10, hy - 10, 20, 20); ctx.strokeRect(hx - 10, hy - 10, 20, 20);
-      ctx.fillStyle = "#fff"; ctx.font = "900 15px Archivo, sans-serif"; ctx.fillText("H", hx, hy + 1);
+      ctx.fillStyle = "#fff"; ctx.font = "italic 900 15px Chivo, sans-serif"; ctx.fillText("H", hx, hy + 1);
     }
     const px = X(player.pos.x), py = Y(player.pos.z), p = opt.pick;
     if (p) {

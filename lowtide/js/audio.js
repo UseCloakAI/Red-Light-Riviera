@@ -1,4 +1,4 @@
-/* Lowtide audio. Everything is synthesized live with WebAudio, so there are
+/* Offshore audio. Everything is synthesized live with WebAudio, so there are
    no samples and no files to license. One clock (the AudioContext) runs the
    music, the ocean and the intro cue sheet, which keeps sound locked to
    picture. Works the same on an OfflineAudioContext for rendering previews. */
@@ -347,7 +347,7 @@
        sucks everything in and cuts to silence a beat before the hit, then a
        hit made of eight layers (sub drop, punch, click, body, crack, a low
        D-minor braam, a struck-metal shimmer and falling air) into a big dark
-       stage. All of it is in D minor, the key of the Lowtide theme. */
+       stage. All of it is in D minor, the key of the Offshore theme. */
     // the black: room tone and a little projector air, felt more than heard
     air: function (t, dur, dest) {
       t = t === undefined ? now() : t; dur = dur || 5; var d = dest || dst();
@@ -1009,7 +1009,7 @@
 
   /* ---------------- pre-rendered audio ----------------
      The intro (up to the drop) is rendered offline from this same engine
-     (tools/render-intro.js); the title plays the Lowtide theme on a loop. Both
+     (tools/render-intro.js); the title plays the Offshore theme on a loop. Both
      are decoded once and played as buffers, which costs almost nothing. The
      first theme (an 8-bar loop from this engine) is in archive/theme-v1. */
   var BAKE = {}, playing = [];
@@ -1044,7 +1044,7 @@
   function startTitle(t, quiet) {
     if (!ctx) return; t = t || now() + 0.03;
     if (BAKE.loop) {
-      // the Lowtide theme (media/theme.mp3), with the sea under it, live
+      // the Offshore theme (media/theme.mp3), with the sea under it, live
       if (!startTitle.on) { startTitle.on = true; playBaked("loop", t, 0, true, B.bed); ambStart(t, 0.4); }
     } else {
       if (!(M.on && sectionAt(t) !== "intro")) musicStart(t, "drop");

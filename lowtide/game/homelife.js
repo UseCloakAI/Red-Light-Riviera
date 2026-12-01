@@ -343,7 +343,7 @@ export class HomeLife {
     try {
       const p = JSON.parse(JSON.stringify(h.p)); p.outfit = id; h.update(p, true);
       h.group.traverse((m) => { if (m.isMesh) { m.frustumCulled = false; m.castShadow = true; } });
-    } catch (e) { console.warn("Lowtide: the wardrobe couldn't change her", e); }   // (for this session: saving clothes belongs to the character editor)
+    } catch (e) { console.warn("Offshore: the wardrobe couldn't change her", e); }   // (for this session: saving clothes belongs to the character editor)
   }
 
   /* the first time in: the building from across the street, then every room, what you can do there */

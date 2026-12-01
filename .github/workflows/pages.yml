@@ -1,4 +1,4 @@
-name: Deploy Lowtide to GitHub Pages
+name: Deploy Offshore to GitHub Pages
 
 on:
   push:

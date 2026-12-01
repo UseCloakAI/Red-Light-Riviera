@@ -1,4 +1,4 @@
-/* Lowtide TV, step 2: the pictures. Each show is a small 3D set with the game's own people in it
+/* Offshore TV, step 2: the pictures. Each show is a small 3D set with the game's own people in it
    (game/human.js), lit like television, cut between cameras on the script's cues; whoever is talking
    moves with their own voice (build/<show>.json carries the loudness per frame). Only the on-screen
    graphics are flat: tickers, lower thirds, logos, the maps and screens inside the sets.

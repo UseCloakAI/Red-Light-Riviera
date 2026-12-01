@@ -1,4 +1,4 @@
-/* Lowtide title scene: a dusk ocean drawn by one fragment shader.
+/* Offshore title scene: a dusk ocean drawn by one fragment shader.
    Sky gradient with long lit stratus, a hazed far city with window lights,
    a low sun reddened by the haze, wave normals that reflect the sky with
    Fresnel, a glitter path under the sun, aerial perspective, filmic tone
@@ -130,7 +130,7 @@
     addEventListener("resize", resize);
     return true;
   }
-  function fail(why) { console.warn("Lowtide scene fell back to CSS:", why); document.documentElement.classList.add("no-gl"); api.ok = false; return false; }
+  function fail(why) { console.warn("Offshore scene fell back to CSS:", why); document.documentElement.classList.add("no-gl"); api.ok = false; return false; }
   function resize() {
     var w = Math.max(2, Math.round(innerWidth * q)), h = Math.max(2, Math.round(innerHeight * q));
     if (cvs.width !== w || cvs.height !== h) { cvs.width = w; cvs.height = h; gl.viewport(0, 0, w, h); }

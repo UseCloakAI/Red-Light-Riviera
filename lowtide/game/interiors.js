@@ -303,8 +303,8 @@ export class Interiors {
     if (this.sfx.sample) this.sfx.sample("remote", { vol: 0.6 }); else if (this.sfx.click) this.sfx.click();
   }
   osd(T) {
-    const C = CHANNELS[T.ch]; if (!this.osdEl) { this.osdEl = document.createElement("div"); this.osdEl.className = "tv-osd"; this.osdEl.style.cssText = "position:absolute;right:6%;top:9%;font:900 46px/1 Archivo,monospace;color:#7CFF8A;text-shadow:0 0 8px #2f8,3px 3px 0 #000;opacity:0;transition:opacity .25s;pointer-events:none;z-index:30"; this.root.appendChild(this.osdEl); }
-    this.osdEl.innerHTML = `${C.n}<div style="font:800 15px Archivo,sans-serif;letter-spacing:.08em;margin-top:4px">${C.name}</div>`; this.osdEl.style.opacity = 1;
+    const C = CHANNELS[T.ch]; if (!this.osdEl) { this.osdEl = document.createElement("div"); this.osdEl.className = "tv-osd"; this.osdEl.style.cssText = "position:absolute;right:6%;top:9%;font:italic 900 36px/1 Chivo,monospace;color:#7CFF8A;text-shadow:0 0 8px #2f8,3px 3px 0 #000;opacity:0;transition:opacity .25s;pointer-events:none;z-index:30"; this.root.appendChild(this.osdEl); }
+    this.osdEl.innerHTML = `${C.n}<div style="font:italic 800 15px Chivo,sans-serif;letter-spacing:.08em;margin-top:4px">${C.name}</div>`; this.osdEl.style.opacity = 1;
     clearTimeout(this.osdT); this.osdT = setTimeout(() => { this.osdEl.style.opacity = 0; }, 2200);
   }
   tickTV(dt, cam) {
@@ -371,7 +371,7 @@ export class Interiors {
     const P = this.player; P.vel.set(0, 0, 0);
     this.watch = { a, T, k: 0, out: false, look: new THREE.Vector3(), phase: P.pos.distanceTo(stand) > 0.12 ? "walk" : "turn", st: 0, stand, off, face: a.face || 0, tSeat: 0 };
     this.tvWake(T);   // sitting is a click: if the set had gone quiet or stuck on a black frame, start it again
-    if (!this.bar) { this.bar = document.createElement("div"); this.bar.style.cssText = "position:absolute;left:50%;bottom:7%;transform:translateX(-50%);font:700 14px Archivo,sans-serif;color:#F7F2EA;background:rgba(10,10,10,.6);padding:8px 14px;border-radius:6px;white-space:nowrap;pointer-events:none;z-index:30;opacity:0;transition:opacity .3s"; this.root.appendChild(this.bar); }
+    if (!this.bar) { this.bar = document.createElement("div"); this.bar.style.cssText = "position:absolute;left:50%;bottom:7%;transform:translateX(-50%);font:italic 700 14px Chivo,sans-serif;color:#F7F2EA;background:rgba(10,10,10,.6);padding:8px 14px;border-radius:6px;white-space:nowrap;pointer-events:none;z-index:30;opacity:0;transition:opacity .3s"; this.root.appendChild(this.bar); }
     this.bar.innerHTML = T.cinema ? "<kbd>E</kbd> Get up" : "<kbd>A</kbd> <kbd>D</kbd> Channel &nbsp;\u00b7&nbsp; <kbd>1</kbd>-<kbd>5</kbd> Pick one &nbsp;\u00b7&nbsp; <kbd>E</kbd> Get up";
   }
   endWatch(now) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pack MakeHuman's CC0 data into compact web assets for Lowtide's character creator.
+"""Pack MakeHuman's CC0 data into compact web assets for Offshore's character creator.
 
     python3 tools/human/build.py <makehuman/makehuman/data> <system_assets dir> <out dir>
 
