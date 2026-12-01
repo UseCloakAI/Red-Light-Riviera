@@ -1,4 +1,4 @@
-/* Lowtide intro: Cloak Studios cold open, title, menus.
+/* Offshore intro: Cloak Studios cold open, title, menus.
    Live, the slate and the opening ocean play as a pre-rendered film with a
    baked soundtrack (cheap on any device); the logo, menus and UI stay live.
    The same choreography below renders that film: ?render=intro|ocean puts
@@ -22,7 +22,7 @@
     gate: $("#gate"), film: $("#film"), studio: $("#studio"), creator: $("#creator"), loading: $("#loading"), game: $("#game"), title: $("#title"), pause: $("#pause"), iris: $("#iris"),
     stage: $("#studio .st-stage"), glow: $("#studio .st-glow"), streak: $("#studio .st-streak"), cam: $("#studio .st-cam"), kick: $("#studio .st-kick"),
     lockup: $("#studio .lockup"), wm: $("#studio .wm"), lids: $("#studio .lids"), sub: $("#studio .studio-sub"),
-    sea: $("#sea"), wrap: $(".logo-wrap"), lt: $(".lt"), below: $(".lt-below"), refl: $(".lt-refl"), line: $(".lt-line"), tag: $(".lt-tag"),
+    sea: $("#sea"), wrap: $(".logo-wrap"), ow: $(".ow"), oO: $(".ow-o"), mark: $(".ow-mark"), tag: $(".ow-tag"),
     credit: $(".credit"), press: $(".press"), barT: $(".bar.t"), barB: $(".bar.b"), scrim: $(".scrim"),
     gateBtn: $("#start"), flash: $("#flash"), selBar: $(".sel-bar"), foot: $("#title .hud-foot"), ptop: $(".p-top"), pbody: $(".p-body"), ink: $(".p-ink")
   };
@@ -32,7 +32,7 @@
     el.kick.appendChild(g); return g;
   });
   var items = $$(".main-menu li"), tabs = $$(".p-tabs button"), panels = $$(".p-panel");
-  var layers = [$$(".lt-above span"), $$(".lt-below span"), $$(".lt-refl span")];
+  var letters = $$(".ow-l");   // F F S H O R E: the first O stays put, the rest fold in and out of it
 
   var RENDER = new URLSearchParams(location.search).get("render"), VCLOCK = null, pending = [];
   function clock() { return VCLOCK === null ? performance.now() : VCLOCK; }
@@ -70,9 +70,9 @@
     var W = innerWidth, H = innerHeight, dispH = Math.max(H, W * 9 / 16);
     el.title.style.setProperty("--bar", Math.max(0, 0.11 * dispH - (dispH - H) / 2) + "px");
   }
-  function placeLogo() {   // the logo's waterline sits exactly on the horizon
+  function placeLogo() {   // the wordmark sits in the sky, its baseline a little above the horizon
     fitBars();
-    el.wrap.style.top = (horizonY() - (el.lt.offsetTop + el.line.offsetTop + 1)) + "px";
+    el.wrap.style.top = (horizonY() - el.ow.offsetHeight - innerHeight * 0.085) + "px";
   }
 
   /* ---- 1 · Cloak Studios: a cold open ----
@@ -133,26 +133,45 @@
     play(el.title, [{ opacity: 0 }, { opacity: 1 }], 2200, C.cover, "cubic-bezier(.45,0,.55,1)");
   }
 
-  /* ---- 2 · Lowtide ---- */
+  /* ---- 2 · Offshore ---- */
   function titleSeq() {
     play(el.barT, [{ transform: "translateY(-100%)" }, { transform: "translateY(0)" }], 900, C.bars, E.out);
     play(el.barB, [{ transform: "translateY(100%)" }, { transform: "translateY(0)" }], 900, C.bars, E.out);
     play(el.credit, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 0.86, transform: "none" }], 1000, C.credit, E.out);
     play(el.credit, [{ opacity: 0.86 }, { opacity: 0 }], 700, C.creditOut, E.in, "forwards");
-    logoRise(C.hit, 1300);
+    logoReveal(C.hit);
     play(el.sea, [{ transform: "scale(1.045)" }, { transform: "scale(1)" }], 1500, C.hit, E.out, "forwards");
     cue(C.hit, function () { S.flash(); state = "title"; });
     tagIn(C.tagline, 1600);
     pressIn(C.press);
   }
-  // letters rise out of the water with a little buoyant overshoot; the
-  // submerged and reflected copies move with them
-  function logoRise(s, ms) {
-    for (var i = 0; i < layers[0].length; i++) layers.forEach(function (g) {
-      play(g[i], [{ transform: "translateY(96%)" }, { transform: "translateY(-3.5%)", offset: 0.7 }, { transform: "translateY(0)" }], ms, s + i * 0.05, E.out);
+  // how far a letter travels to pass the O's right edge, where the clip (index.html) hides it
+  function tuck(li) {
+    var o = el.oO.getBBox(), b = li.getBBox();
+    return (o.x + o.width - 14) - (b.x + b.width) - 12;
+  }
+  // the reveal: the coastline mark lands on the hit, the letters slide out of it
+  // to spell the name, leaning into the move, and the mark closes into the O
+  function logoReveal(s) {
+    play(el.mark, [{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "scale(1.04)", offset: 0.6 }, { opacity: 1, transform: "scale(1)" }], 560, s, E.out);
+    var lean = Math.tan(14 * Math.PI / 180);   // the lean pushes a letter's top forward: start it that much further in
+    letters.forEach(function (li, i) {
+      play(li, [{ transform: "translateX(" + (tuck(li) - lean * li.getBBox().height) + "px) skewX(-14deg)" }, { transform: "translateX(0px) skewX(0deg)" }], 1000, s + 0.16 + i * 0.055, E.out);
     });
-    play(el.line, [{ transform: "scaleX(0)", opacity: 0 }, { transform: "scaleX(1)", opacity: 1 }], ms * 0.9, s - 0.04, E.out);
-    play(el.below, [{ opacity: 0 }, { opacity: 1 }], ms * 0.5, s, E.out);   // nothing shows under the water before the rise
+    play(el.oO, [{ opacity: 0 }, { opacity: 1 }], 420, s + 0.42, "ease-in-out");
+    play(el.mark, [{ opacity: 1 }, { opacity: 0 }], 420, s + 0.42, "ease-in-out", "forwards");
+  }
+  // Enter: the same move in reverse. The letters slide back into the O, which
+  // opens into the coastline mark on its way to the corner
+  var foldAnims = [];
+  function foldLogo(ms) {
+    foldAnims.forEach(function (a) { a.cancel(); }); foldAnims = [];
+    function f(node, frames, dur, delay, easing) { foldAnims.push(node.animate(frames, { duration: RM ? 1 : dur, delay: RM ? 0 : delay, easing: easing, fill: "both" })); }
+    letters.forEach(function (li, i) {   // nearest first: each one is gone into the O before the next arrives
+      f(li, [{ transform: "translateX(0px) skewX(0deg)" }, { transform: "translateX(" + tuck(li) + "px) skewX(10deg)" }], ms * 0.46, ms * 0.045 * i, "cubic-bezier(.55,0,.8,.15)");
+    });
+    f(el.oO, [{ opacity: 1 }, { opacity: 0 }], ms * 0.26, ms * 0.6, "ease-in-out");
+    f(el.mark, [{ opacity: 0, transform: "scale(1)" }, { opacity: 1, transform: "scale(1.08)", offset: 0.55 }, { opacity: 1, transform: "scale(1)" }], ms * 0.42, ms * 0.6, E.out);
   }
   function tagIn(s, ms) {
     var ls = getComputedStyle(el.tag).letterSpacing;
@@ -194,20 +213,20 @@
     var aud = LT.loadBaked({ intro: MEDIA + "intro.flac", loop: MEDIA + "theme.mp3?v=dev" });
     // the loading screen's song and art: fetched behind the intro, never holding it up
     aud.then(function () { preloadSlides(); return LT.loadBaked({ song: MEDIA + "loading.mp3?v=dev" }); })
-      .then(function () { if (LT.song.wanted) LT.song.play(1); }).catch(function (e) { console.warn("Lowtide: loading song", e); })
+      .then(function () { if (LT.song.wanted) LT.song.play(1); }).catch(function (e) { console.warn("Offshore: loading song", e); })
       .then(function () { return LT.loadBaked({ songEnd: MEDIA + "loading-end.mp3?v=dev" }); })   // without it the song just fades
-      .catch(function (e) { console.warn("Lowtide: loading song ending", e); });
+      .catch(function (e) { console.warn("Offshore: loading song ending", e); });
     var vid = new Promise(function (res, rej) {
       if (V.intro.readyState >= 3) return res();
       V.intro.addEventListener("canplaythrough", res, { once: true });
       V.intro.addEventListener("error", rej, { once: true });
     });
     var timeout = new Promise(function (res, rej) { setTimeout(function () { rej(new Error("media timeout")); }, 15000); });
-    ready = Promise.race([Promise.all([aud, vid]), timeout]).then(function () { return true; }, function (e) { console.warn("Lowtide film unavailable, running live:", e); return false; });
+    ready = Promise.race([Promise.all([aud, vid]), timeout]).then(function () { return true; }, function (e) { console.warn("Offshore film unavailable, running live:", e); return false; });
     el.gateBtn.textContent = "Loading";
     ready.then(function () { el.gateBtn.textContent = "Press any key"; });
   }
-  // Lowtide is a desktop experience: keyboard, a wide screen, a real pointer
+  // Offshore is a desktop experience: keyboard, a wide screen, a real pointer
   function desktop() { return innerWidth >= 900 && !(matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches); }
   /* full screen on the first key (it needs a key or click to be allowed). In Chrome the keyboard is
      locked too, so Esc reaches the game (the pause menu) instead of leaving full screen: holding Esc still leaves */
@@ -263,7 +282,7 @@
     V.intro.pause();
     play(el.flash, [{ opacity: 0.55 }, { opacity: 0 }], 900, 0, E.out, "forwards");
     play(V.bg, [{ transform: "scale(1.045)" }, { transform: "scale(1)" }], 1500, 0, E.out, "forwards");
-    logoRise(0, 1300); tagIn(1.3, 1600); pressIn(2.6);
+    logoReveal(0); tagIn(1.3, 1600); pressIn(2.6);
     cue(0.05, function () { state = "title"; });
   }
 
@@ -383,11 +402,12 @@
   $("#gl").addEventListener("click", function () { if (GAME && state === "game") GAME.lock(); });
 
   /* ---- main menu ---- */
-  function menuLogo(ms) {
+  function menuLogo(ms) {   // the mark flies to the top-left corner
     if (logoAnim) logoAnim.cancel();
-    var r = el.lt.getBoundingClientRect(), g = Math.min(56, Math.max(16, innerWidth * 0.04));
-    var sc = Math.min(300, innerWidth * 0.42) / r.width;
-    logoAnim = el.lt.animate([{ transform: "none" }, { transform: "translate(" + (g - r.left) + "px," + (38 - r.top) + "px) scale(" + sc + ")" }],
+    var wr = el.ow.getBoundingClientRect(), mr = el.mark.getBoundingClientRect();
+    var g = Math.min(56, Math.max(16, innerWidth * 0.04)), h = Math.min(76, Math.max(44, innerHeight * 0.07));
+    var sc = h / mr.height, dx = g - wr.left - (mr.left - wr.left) * sc, dy = 34 - wr.top - (mr.top - wr.top) * sc;
+    logoAnim = el.ow.animate([{ transform: "none" }, { transform: "translate(" + dx + "px," + dy + "px) scale(" + sc + ")" }],
       { duration: RM ? 1 : ms, easing: E.io, fill: "forwards" });
   }
   function openMenu(instant) {
@@ -401,9 +421,7 @@
     play(el.barT, [{ transform: "translateY(0)" }, { transform: "translateY(-100%)" }], 650 * k, s0, E.io, "forwards");
     play(el.barB, [{ transform: "translateY(0)" }, { transform: "translateY(100%)" }], 650 * k, s0, E.io, "forwards");
     play(el.tag, [{ opacity: 0.82 }, { opacity: 0 }], 240 * k, s0, E.in, "forwards");
-    play(el.below, [{ opacity: 1 }, { opacity: 0 }], 360 * k, s0, E.in, "forwards");
-    play(el.refl, [{ opacity: 0.36 }, { opacity: 0 }], 360 * k, s0, E.in, "forwards");
-    menuLogo(820 * k);
+    foldLogo(1000 * k); menuLogo(1000 * k);
     play(el.scrim, [{ opacity: 0 }, { opacity: 1 }], 700 * k, s0 + 0.1 * k, E.out, "forwards");
     items.forEach(function (li, i) {
       play(li, [{ opacity: 0, transform: "translateX(-32px)" }, { opacity: 1, transform: "none" }], 640 * k, s0 + (0.3 + i * 0.06) * k, E.out);
@@ -688,13 +706,14 @@
     return;
   }
 
-  // QA deep links & Quit-to-title: ?scene=title | menu | pause (arm audio on first gesture)
+  // QA deep links & Quit-to-title: ?scene=title | reveal | menu | pause (arm audio on first gesture)
   var q = new URLSearchParams(location.search).get("scene");
   if (q) {
     filmed = true; el.title.classList.add("filmed");
     V.bg.src = MEDIA + "ocean.mp4"; V.bg.play().catch(function () {});
     show("title"); placeLogo(); state = "title";
-    if (q !== "title") openMenu(true);
+    if (q === "reveal") { T0 = clock(); logoReveal(0.3); tagIn(1.6, 1600); pressIn(2.9); }
+    else if (q !== "title") openMenu(true);
     if (q === "pause") openPause(0);
     var wakeAudio = function () {
       removeEventListener("pointerdown", wakeAudio, true);

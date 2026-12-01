@@ -1,6 +1,6 @@
-# Lowtide
+# Offshore
 
-Lowtide is an open-world crime game by Cloak Studios. It's built in HTML, has no build step, and is desktop only (phones and narrow screens get a notice).
+Offshore is an open-world crime game by Cloak Studios. It's built in HTML, has no build step, and is desktop only (phones and narrow screens get a notice).
 
 | Path | What |
 |---|---|
@@ -10,16 +10,16 @@ Lowtide is an open-world crime game by Cloak Studios. It's built in HTML, has no
 | `js/audio.js` | All music, ambience and sound effects, made live with WebAudio (no audio files) |
 | `js/scene.js` | The dusk ocean on the title screen, drawn by one WebGL fragment shader |
 | `js/intro.js` | The choreography (Web Animations API) and the menus |
-| `css/lowtide.css` | The game's UI styles and motion tokens |
-| `assets/` | `cloak-o.svg` (the Cloak orb, from `cloak/blinks`) and `lowtide-mark.svg` (app icon) |
-| `media/` | Pre-rendered: `intro.mp4` (the film), `ocean.mp4` (title loop), `intro.flac`, `theme.mp3` (the Lowtide theme, title loop), `loading.mp3` (the loading theme, a seamless 64 s loop made by `tools/music`), `loading-end.mp3` (its four endings: the song stops on the beat when the city is ready), `loading/` (loading-screen art, two layers per slide, made by `tools/loading`) |
+| `css/offshore.css` | The game's UI styles and motion tokens (Chivo throughout) |
+| `assets/` | `cloak-o.svg` (the Cloak orb, from `cloak/blinks`) and `offshore-mark.svg` (app icon: the O with a coastline) |
+| `media/` | Pre-rendered: `intro.mp4` (the film), `ocean.mp4` (title loop), `intro.flac`, `theme.mp3` (the Offshore theme, title loop), `loading.mp3` (the loading theme, a seamless 64 s loop made by `tools/music`), `loading-end.mp3` (its four endings: the song stops on the beat when the city is ready), `loading/` (loading-screen art, two layers per slide, made by `tools/loading`) |
 
 | `game/` | The game, loaded on demand from Story Mode: `main.js` (renderer, loop, adaptive quality), `world.js` (Marlowe Keys), `sky.js` (dusk sky, sea, light), `player.js` (controller, camera, input), `hud.js` (radar, area names, map) |
 | `vendor/three/` | three.js r180, pinned and served from this folder (MIT, see `LICENSE`) |
 | `assets/human/` | Creator and crowd data built from MakeHuman (CC0): `human.json` / `human.bin`, `motion.json`, `tex/` |
 | `assets/characters/` | Fallback player: `michelle.glb` (Mixamo, slimmed to 409 KB) and `anims.json` (idle, walk and run, retargeted onto her rig). See `CREDITS.md` |
 
-QA deep links: `?scene=title`, `?scene=menu` and `?scene=pause`.
+QA deep links: `?scene=title`, `?scene=reveal`, `?scene=menu` and `?scene=pause`.
 
 ## The game (Stage 1: world and player)
 
@@ -96,7 +96,10 @@ Pavement bins go over when you run into them, a car hits them or something blows
 
 1. **Cloak Studios.** A cold open in the style of a big studio logo. Black, with room tone and a reversed swell sucking everything in. A line of light opens across the frame, the sound cuts to silence for a beat, then a hit (sub drop, punch, crack, a low D-minor braam and a struck-metal shimmer in a big dark hall) hard-cuts to the on-dark CL(O)AK lockup, over-exposed and split for a few frames. It pushes in slowly while it holds, a light sweep rakes across it, and the orb blinks twice (a soft tick on each close, a water-drop note on each open: D, then A). Then it all sinks to black.
 2. **Out of the black.** The dusk ocean comes up out of the dark, with ambience and the opening of the track.
-3. **Lowtide.** Letterbox bars come in over the water. On the downbeat of the drop, the logo rises out of the water.
+3. **Offshore.** Letterbox bars come in over the water. On the downbeat of the drop, the logo (the O with a coastline) lands in the sky, the letters slide out of it one by one to spell OFFSHORE, and it closes into the O. Then the line, *Don't wait up.*, and Press Enter.
+4. **Enter.** The same move in reverse: the letters slide back into the O one at a time, nearest first, and it opens into the coastline logo on its way to the top-left corner as the menu comes in.
+
+The wordmark is one SVG path per letter in `index.html` (Chivo Black Italic, re-spaced, the two Fs sharing one bar). Letters are clipped at the O's right edge, so they appear from and vanish into it. `?scene=reveal` plays the reveal without the film.
 
 Picture and sound both read `js/cues.js`. Picture time zero is set after the audio's output latency, so hits land on the frame they belong to.
 
@@ -106,7 +109,7 @@ To run on low-end devices, the expensive parts are pre-rendered:
 
 - **The film**: the Cloak Studios cold open and the ocean up to the drop, as 1920x1080 H.264.
 - **The title background**: a seamless 10 s ocean loop.
-- **The sound**: the film's soundtrack, as FLAC. The title loop is the Lowtide theme (`theme.mp3`). The old 8-bar engine loop still bakes with `--kinds=loop`.
+- **The sound**: the film's soundtrack, as FLAC. The title loop is the Offshore theme (`theme.mp3`). The old 8-bar engine loop still bakes with `--kinds=loop`.
 
 The page plays the film muted, keeps it in step with the audio clock, and cuts to the live title exactly on the drop. A flash and a small camera punch hide the cut. Only the logo, the menus and the UI sounds run live. If the media can't load, it falls back to the fully live intro.
 
@@ -126,9 +129,11 @@ Everything is synthesized: an FM electric piano, a detuned pad, sub bass, drums,
 
 This folder has no dependencies. Every path in it is relative, and it doesn't import anything from Cloak.
 
-1. Copy `lowtide/` to the root of `UseCloakAI/cloak`. The `cloak` Worker will serve it at `usecloak.org/lowtide/`.
-2. In `sw.js`, skip `/lowtide` the same way it already skips `/blinks`.
-3. For `lowtide.usecloak.org`, either route that subdomain to `/lowtide/*`, or point a CNAME at GitHub Pages (this repo deploys `lowtide/` there on every push to `main`).
+1. Copy `lowtide/` to the root of `UseCloakAI/cloak` as `offshore/`. The `cloak` Worker will serve it at `usecloak.org/offshore/`.
+2. In `sw.js`, skip `/offshore` the same way it already skips `/blinks`.
+3. For `offshore.usecloak.org`, either route that subdomain to `/offshore/*`, or point a CNAME at GitHub Pages (this repo deploys `lowtide/` there on every push to `main`).
+
+The folder is still called `lowtide/` in this repo so open branches and the Pages workflow keep working; saved data keeps its `lowtide_*` keys so nobody loses a character.
 
 ## Run locally
 

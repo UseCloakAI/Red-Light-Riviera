@@ -1,5 +1,5 @@
 {
-  "_": "Lowtide TV. Source for tools/tv (audio, 3D render) and the game's subtitles. {word} = the network bleeps it; [word] = the bleep that misses (it's late). Cast bios: story/STORY.md, 'WMK 6 and the screen'.",
+  "_": "Offshore TV. Source for tools/tv (audio, 3D render) and the game's subtitles. {word} = the network bleeps it; [word] = the bleep that misses (it's late). Cast bios: story/STORY.md, 'WMK 6 and the screen'.",
   "cast": {
     "dale":    { "name": "Dale Vance",     "voice": { "v": "en-us+m3", "p": 34, "s": 150 }, "look": { "sex": 1, "age": 58, "muscle": 0.4, "weight": 0.62, "height": 0.55, "proportions": 0.5, "african": 0.05, "asian": 0.0, "caucasian": 0.95, "tone": 0.12, "hair": "short02", "hairColor": "#8b8a86", "outfit": "male_elegantsuit01", "shoes": "shoes02", "brows": "eyebrow002", "browColor": "#5a3d27", "eyes": "blue" } },
     "bunny":   { "name": "Bunny Marsh",    "voice": { "v": "en-us+f2", "p": 70, "s": 178 }, "look": { "sex": 0, "age": 33, "muscle": 0.4, "weight": 0.35, "height": 0.52, "proportions": 0.7, "african": 0.15, "asian": 0.05, "caucasian": 0.8, "tone": 0.05, "hair": "long01", "hairColor": "#c9a26b", "outfit": "female_elegantsuit01", "shoes": "shoes05", "brows": "eyebrow010", "browColor": "#8a6a48", "eyes": "green" } },

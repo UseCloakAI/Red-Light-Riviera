@@ -1,4 +1,4 @@
-"""Lowtide TV, step 1: the soundtrack. Every line voiced with eSpeak NG (each character's own voice),
+"""Offshore TV, step 1: the soundtrack. Every line voiced with eSpeak NG (each character's own voice),
 the network's bleeps ({word} on time, [word] late), a jingle, the room (applause, kids, a wheel).
 Writes build/<show>.wav (22.05 kHz mono) and build/<show>.json (when each line plays, a loudness
 envelope per video frame for each speaker, the cues). Run from anywhere: python3 audio.py"""

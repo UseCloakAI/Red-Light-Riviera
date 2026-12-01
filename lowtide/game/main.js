@@ -1,4 +1,4 @@
-/* Lowtide, in game. Loaded on demand from the main menu (Story Mode).
+/* Offshore, in game. Loaded on demand from the main menu (Story Mode).
    Builds the renderer, Marlowe Keys, the sky and sea, the player and HUD,
    then runs the loop. The picture is PS1 (ps1.js): rendered at 270 lines,
    every vertex snapped to that grid, nearest-neighbour textures, blob shadows,
@@ -33,21 +33,21 @@ import { ROOMS_ON } from "./city/build.js?v=dev";
 async function loadCharacter(params) {
   try {
     if (params) { const h = await createHuman(lockStory(params)); return { scene: h.group, clips: h.clips, human: h }; }
-  } catch (e) { console.warn("Lowtide: created character failed, using the fallback", e); }
+  } catch (e) { console.warn("Offshore: created character failed, using the fallback", e); }
   try {
     const [gltf, anims] = await Promise.all([
       new GLTFLoader().loadAsync("assets/characters/michelle.glb?v=dev"),
       fetch("assets/characters/anims.json?v=dev").then((r) => r.json())
     ]);
     return { scene: gltf.scene, clips: anims.clips.map((c) => THREE.AnimationClip.parse(c)) };
-  } catch (e) { console.warn("Lowtide: character failed to load, using the stand-in", e); return null; }
+  } catch (e) { console.warn("Offshore: character failed to load, using the stand-in", e); return null; }
 }
 
 const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 export async function start(o) {
   let tp = performance.now(); const TIMING = /[?&]timing/.test(location.search);
-  const step = async (p, what) => { if (TIMING) { console.info("lowtide load", what || p, Math.round(performance.now() - tp), "ms"); tp = performance.now(); } if (o.progress) o.progress(p); await frame(); };
+  const step = async (p, what) => { if (TIMING) { console.info("offshore load", what || p, Math.round(performance.now() - tp), "ms"); tp = performance.now(); } if (o.progress) o.progress(p); await frame(); };
   await step(0.04);
 
   const SET = window.LT_SET || { get: () => undefined, on: () => {} };
@@ -94,11 +94,11 @@ export async function start(o) {
   const heard = (pd) => (pd ? Math.hypot(pd.h.group.position.x - player.pos.x, pd.h.group.position.z - player.pos.z) : 0);
   const pedHooks = { gore, sfx: o.sfx, count: o.peds || (lowLoad ? 10 : 18), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
   try { peds = await spawnPeds(scene, world, Object.assign(pedHooks, { onSpeak: (t, pd, mood) => { hud.subtitle(t); if (pd) voice.speak(t, pd.voice, heard(pd), mood); }, progress: (k) => o.progress && o.progress(0.82 + k * 0.14) })); }
-  catch (e) { console.warn("Lowtide: pedestrians failed to load", e); }
+  catch (e) { console.warn("Offshore: pedestrians failed to load", e); }
   const cops = [];   // the Marlowe Keys PD: eight officers, kept out of sight until they're needed
-  if (peds) try { for (let i = 0; i < (lowLoad ? 6 : 12); i++) { cops.push(await peds.makeCop()); await frame(); } } catch (e) { console.warn("Lowtide: police failed to load", e); }
+  if (peds) try { for (let i = 0; i < (lowLoad ? 6 : 12); i++) { cops.push(await peds.makeCop()); await frame(); } } catch (e) { console.warn("Offshore: police failed to load", e); }
   const npcs = [];   // the people behind counters, three of them, reused room to room
-  if (peds) try { for (let i = 0; i < (lowLoad ? 3 : 6); i++) { npcs.push(await peds.makeNpc()); await frame(); } } catch (e) { console.warn("Lowtide: interior people failed to load", e); }
+  if (peds) try { for (let i = 0; i < (lowLoad ? 3 : 6); i++) { npcs.push(await peds.makeNpc()); await frame(); } } catch (e) { console.warn("Offshore: interior people failed to load", e); }
   let police = null;
 
   // Stage 3: weapons
@@ -106,7 +106,7 @@ export async function start(o) {
   // Stage 5, early: the parked cars drive
   const traffic = new Traffic(scene, world, { count: lowLoad ? 10 : 16, sfx: o.sfx });
   // the people at the wheel of the cars near you (real people, seated by vehicles.js)
-  if (peds) try { for (let i = 0; i < (lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Lowtide: drivers failed to load", e); }
+  if (peds) try { for (let i = 0; i < (lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Offshore: drivers failed to load", e); }
   const vehicles = new Vehicles({ world, player, rig, camera, hud, peds, sfx: o.sfx, prompt: o.hud.querySelector(".prompt"), scene, fx: arsenal.fx, traffic, low: lowLoad });
   // your health; cars and blasts take it
   const life = new Life({ player, world, rig, hud, root: o.hud, blit, sfx: o.sfx, vehicles });
@@ -223,7 +223,7 @@ export async function start(o) {
   const street = new StreetLife({ scene, world, player, rig, peds, vehicles, sfx: o.sfx || {}, root: o.hud, low: lowLoad,
     say: (t, pd, mood) => { hud.subtitle(t); voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood); } });
   street.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); };
-  try { await street.load(); await street.makePeople(); } catch (e) { console.warn("Lowtide: street life failed to load", e); }
+  try { await street.load(); await street.makePeople(); } catch (e) { console.warn("Offshore: street life failed to load", e); }
   wrap(vehicles, "blast", (x, y, z) => street.blast(x, z));
   // the debug menu: hold 1 2 3 8 9 0 for three seconds
   const debug = new DebugMenu({ root: o.hud, input, police, arsenal, life, player, hud });
@@ -364,7 +364,7 @@ export async function start(o) {
     perf.stage++; applyQuality();
     if (perf.stage === 2) try { localStorage.setItem("lowtide_slow", "1"); } catch (e) { /* not kept */ }
     if (perf.stage === 2) hud.tip("The game was running slow, so it switched to low quality. You can change that in Settings.");
-    console.info("Lowtide quality step", perf.stage, "avg frame", (avg * 1000).toFixed(1), "ms");
+    console.info("Offshore quality step", perf.stage, "avg frame", (avg * 1000).toFixed(1), "ms");
   }
   /* the FPS readout (Settings > Show FPS): frames counted over half a second, top-left */
   const fpsEl = document.createElement("div");
@@ -475,7 +475,7 @@ export async function start(o) {
     info() { return { calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage }; },
     rig, world, arsenal, vehicles, traffic, life, gore, get peds() { return peds; }
   };
-  window.__lowtide = api;   // handy in the console; tests drive the player through it
+  window.__offshore = window.__lowtide = api;   // __lowtide kept for older scripts   // handy in the console; tests drive the player through it
   input.onLock = (locked) => { if (o.onLock) o.onLock(locked); };
   api.resume();
   return api;

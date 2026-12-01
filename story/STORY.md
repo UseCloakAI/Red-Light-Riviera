@@ -1,4 +1,4 @@
-# LOWTIDE: Story Bible
+# OFFSHORE: Story Bible
 
 Cloak Studios. Story bible, draft 1. The mission data that goes with it is in `story/missions.json`.
 
@@ -698,7 +698,7 @@ Her license comes back. Dez pleads to his part in Manny's death and gets probati
 - **Helmsman:** Pilot's aboard.
 - **Hollis:** Port ten. Easy.
 
-*Card: LOWTIDE. Everything washes up eventually.*
+*Card: OFFSHORE. Everything washes up eventually.*
 
 **The payoff.** She went out and got it. Some things wash up on their own. Some you have to carry in.
 
@@ -726,7 +726,7 @@ The pilots' board reinstates Hollis in a two-minute meeting. An envelope with $1
 - **Pruitt:** Something came up at Tower 4.
 - **Hollis:** I know.
 
-*Card: LOWTIDE. Everything washes up eventually.*
+*Card: OFFSHORE. Everything washes up eventually.*
 
 **The payoff.** She told him where it would come up, and it came up there. She sank it, and the sea brought it back on its own schedule. When Ashby finally goes down, he names everyone he ever paid, and he starts with her.
 

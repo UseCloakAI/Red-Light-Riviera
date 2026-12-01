@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Renders Lowtide's intro film, the title ocean loop and the baked audio.
+/* Renders Offshore's intro film, the title ocean loop and the baked audio.
 
      npm i playwright        (and have ffmpeg on PATH)
      node tools/render-intro.js [--kinds=audio,intro,ocean] [--fps=30] [--workers=4]
@@ -88,7 +88,7 @@ async function bakeAudio(browser, base) {
       }
     }, what);
   };
-  // the title now plays the Lowtide theme (media/theme.mp3); the old 8-bar loop only bakes on request
+  // the title now plays the Offshore theme (media/theme.mp3); the old 8-bar loop only bakes on request
   for (const what of ["intro", "loop"].filter(w => w === "intro" || KINDS.includes("loop"))) {
     const wav = path.join(os.tmpdir(), `lt-${what}.wav`);
     fs.writeFileSync(wav, Buffer.from(await pcm(what), "base64"));

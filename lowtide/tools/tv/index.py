@@ -1,4 +1,4 @@
-"""Lowtide TV, step 4: the game's index of the shows: media/tv/shows.json (each show's length and
+"""Offshore TV, step 4: the game's index of the shows: media/tv/shows.json (each show's length and
 its lines, who says them and when, for subtitles). Run after audio.py."""
 import json, os
 HERE = os.path.dirname(os.path.abspath(__file__)); MEDIA = os.path.join(HERE, "..", "..", "media", "tv")

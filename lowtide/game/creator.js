@@ -137,7 +137,7 @@ export async function openCreator(o) {
   function setMode(m, quiet) {
     mode = m; p = chars[m]; TABS = MODES[m];
     modeEl.querySelectorAll("button").forEach((b) => b.classList.toggle("sel", b.dataset.m === m));
-    kickerEl.textContent = m === "story" ? "Story Mode" : "Lowtide Online";
+    kickerEl.textContent = m === "story" ? "Story Mode" : "Offshore Online";
     titleEl.textContent = m === "story" ? "Hollis Vane" : presetName.online;
     root.querySelector(".cc-random").hidden = false;
     buildTabs(); schedule(true); showTab(0, quiet);

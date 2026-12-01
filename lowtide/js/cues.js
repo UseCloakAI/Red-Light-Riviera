@@ -13,7 +13,7 @@
     fade: 4.30,       // fade to black
     dark: 5.25,       // all black
 
-    // Lowtide title
+    // Offshore title
     cover: 5.50,      // the ocean comes up out of the black, music starts
     bpm: 92, introBars: 2
   };

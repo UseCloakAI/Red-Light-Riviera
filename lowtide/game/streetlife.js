@@ -146,7 +146,7 @@ export class StreetLife {
     this.el.innerHTML = '<div class="tk"><kbd>Q</kbd><span>Greet</span><kbd>E</kbd><span>Taunt</span></div>'; if (o.root) o.root.appendChild(this.el);
   }
   async load(base = "assets/models/cat/") {
-    try { this.cat = await loadCat(base); } catch (e) { console.warn("Lowtide: the cats didn't load", e); this.cat = null; return; }
+    try { this.cat = await loadCat(base); } catch (e) { console.warn("Offshore: the cats didn't load", e); this.cat = null; return; }
     this.catMats = [0xffffff, 0x6a6460, 0xd8d0c8, 0x3a3634, 0xe0a070].map((c) => new THREE.MeshLambertMaterial({ map: this.cat.tex, color: c, flatShading: true }));
     for (let i = 0; i < (this.low ? 3 : 6); i++) {
       const geo = this.cat.geo.clone(); geo.attributes.position.setUsage(THREE.DynamicDrawUsage);

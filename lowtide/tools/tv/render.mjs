@@ -1,4 +1,4 @@
-// Lowtide TV, step 3: drive render.html frame by frame, then mux with the soundtrack into media/tv/<show>.mp4.
+// Offshore TV, step 3: drive render.html frame by frame, then mux with the soundtrack into media/tv/<show>.mp4.
 // Needs a static server on lowtide/ (python3 -m http.server 8799). Usage: node render.mjs [show ...] [--w 480 --h 360] [--every N]
 import { createRequire } from "module"; const { chromium } = createRequire(import.meta.url)("playwright");
 import fs from "fs"; import path from "path"; import { execFileSync } from "child_process"; import { fileURLToPath } from "url";
