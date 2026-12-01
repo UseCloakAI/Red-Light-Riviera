@@ -118,22 +118,22 @@ export function loadHumanData() {
 // Example requested character: White male, exact 6'0" (1.829m), blonde hair, blue eyes, attractive sculpted features
 export const EXAMPLE_BLONDE_MALE = {
   name: "Cole Mercer",
-  sex: 1.0, age: 27, muscle: 0.68, weight: 0.44, height: 0.664, proportions: 0.72,
-  african: 0, asian: 0, caucasian: 1, skinColor: "#e9c1a1", tone: 0.04,
+  sex: 1.0, age: 27, muscle: 0.68, weight: 0.42, height: 0.664, proportions: 0.72,
+  african: 0, asian: 0, caucasian: 1, skinColor: "#dab79a", tone: 0.02,
   detail: {
-    face_width: -0.04, face_length: 0.06, face_fullness: -0.24,
-    cheekbones: 0.52, jaw: 0.42, chin: 0.14, chin_width: 0.10,
-    eye_size: 0.08, eye_spacing: 0.04, eye_tilt: 0.18,
-    brow_height: -0.18, brow_thickness: 0.10,
-    nose_width: -0.14, nose_length: 0.04, nose_bridge: 0.28,
-    mouth_width: 0.08, upper_lip: 0.06, lower_lip: 0.18,
+    face_width: -0.06, face_length: 0.08, face_fullness: -0.32,
+    cheekbones: 0.56, jaw: 0.46, chin: 0.16, chin_width: 0.08,
+    eye_size: 0.02, eye_spacing: 0.02, eye_tilt: 0.14,
+    brow_height: -0.22, brow_thickness: 0.12,
+    nose_width: -0.14, nose_length: 0.06, nose_bridge: 0.34,
+    mouth_width: 0.04, upper_lip: 0.02, lower_lip: 0.12,
     shoulders: 0.34, neck: 0.18
   },
   eyes: "blue", eyeShape: "sharp",
-  brows: "straight", browColor: "#7f603c",
-  expression: "slight_smile", facialHair: "stubble_light", freckles: false, blush: 0.12, underEye: 0.08,
-  hair: "short05", hairColor: "#d9b468",
-  outfit: "male_casualsuit01", topColor: "#222730", pantsColor: "#293b52",
+  brows: "straight", browColor: "#755d42",
+  expression: "neutral", facialHair: "stubble_light", freckles: false, blush: 0.06, underEye: 0.16,
+  hair: "short05", hairColor: "#b89a64",
+  outfit: "male_casualsuit01", topColor: "#1f2329", pantsColor: "#253342",
   shoes: "shoes01", hat: null
 };
 

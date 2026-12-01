@@ -297,7 +297,7 @@ class MeshBuilder {
 }
 
 /* ============================================================================
-   1. SCULPTED LOW-POLY PS1 HEAD & EARS (Classical attractive proportions + 1:1 Face UV)
+   1. ANGULAR PLANAR LOW-POLY PS1 HEAD & EARS (Less rounded, realistic PS1 planes!)
    ============================================================================ */
 export function buildHeadGeometry(M) {
   const mb = new MeshBuilder();
@@ -305,30 +305,34 @@ export function buildHeadGeometry(M) {
   const cyBase = yHeadP - 0.010 * M.H;
   const zC = -0.002 * s;
 
-  const jawW = 1 + clamp(det.jaw || 0, -1, 1) * 0.13 + (male - 0.5) * 0.06;
-  const chinW = 1 + clamp(det.chin_width || 0, -1, 1) * 0.15 + (male - 0.5) * 0.05;
+  // Slightly leaner realistic adult skull proportions (less round/balloon-like)
+  const wLean = headW * 0.94;
+  const dLean = headD * 0.98;
+  const jawW = 1 + clamp(det.jaw || 0, -1, 1) * 0.14 + (male - 0.5) * 0.08;
+  const chinW = 1 + clamp(det.chin_width || 0, -1, 1) * 0.14 + (male - 0.5) * 0.05;
   const chinLen = clamp(det.chin || 0, -1, 1) * 0.007;
-  const cheekP = clamp(det.cheekbones || 0, -1, 1) * 0.008;
-  const fullness = clamp(det.face_fullness || 0, -1, 1) * 0.008;
+  const cheekP = clamp(det.cheekbones || 0, -1, 1) * 0.009;
+  const fullness = clamp(det.face_fullness || 0, -1, 1) * 0.007;
   const noseW = 1 + clamp(det.nose_width || 0, -1, 1) * 0.20;
-  const noseB = 1 + clamp(det.nose_bridge || 0, -1, 1) * 0.22;
+  const noseB = 1 + clamp(det.nose_bridge || 0, -1, 1) * 0.24;
   const noseL = clamp(det.nose_length || 0, -1, 1) * 0.005;
 
-  // Classical attractive head proportions (eyes at 47%, nose tip 32%, mouth 20%, sleek tapered jaw/chin!)
+  // Matched 1:1 to 64x64 photo-realistic PS1 face texture (y_128 = (1 - v) * 128)
   const RINGS = [
-    { f: -0.06, rx: 0.56,         rzF: 0.50, rzB: 0.54, v: 0.070, kind: "neck",   wH: 0.35 },
-    { f:  0.02, rx: 0.50 * chinW, rzF: 0.80, rzB: 0.64, v: 0.167, kind: "chin",   wH: 0.94 },
-    { f:  0.11, rx: 0.72 * jawW,  rzF: 0.92, rzB: 0.76, v: 0.228, kind: "jaw",    wH: 1.00 },
-    { f:  0.20, rx: 0.84 * jawW,  rzF: 0.98, rzB: 0.85, v: 0.292, kind: "mouth",  wH: 1.00 },
-    { f:  0.33, rx: 0.94,         rzF: 0.98, rzB: 0.95, v: 0.388, kind: "nose",   wH: 1.00 },
-    { f:  0.47, rx: 0.98,         rzF: 0.95, rzB: 1.01, v: 0.510, kind: "eyes",   wH: 1.00 },
-    { f:  0.58, rx: 0.98,         rzF: 0.98, rzB: 1.02, v: 0.585, kind: "brow",   wH: 1.00 },
-    { f:  0.73, rx: 0.94,         rzF: 0.93, rzB: 0.99, v: 0.700, kind: "forehd", wH: 1.00 },
-    { f:  0.86, rx: 0.80,         rzF: 0.79, rzB: 0.87, v: 0.820, kind: "hairln", wH: 1.00 },
+    { f: -0.06, rx: 0.56,         rzF: 0.48, rzB: 0.54, v: 0.065, kind: "neck",   wH: 0.35 },
+    { f:  0.01, rx: 0.44 * chinW, rzF: 0.78, rzB: 0.62, v: 0.155, kind: "chin",   wH: 0.94 },
+    { f:  0.10, rx: 0.68 * jawW,  rzF: 0.90, rzB: 0.74, v: 0.220, kind: "jaw",    wH: 1.00 },
+    { f:  0.20, rx: 0.80 * jawW,  rzF: 0.96, rzB: 0.84, v: 0.295, kind: "mouth",  wH: 1.00 },
+    { f:  0.34, rx: 0.93,         rzF: 0.97, rzB: 0.94, v: 0.395, kind: "nose",   wH: 1.00 },
+    { f:  0.48, rx: 0.96,         rzF: 0.93, rzB: 1.00, v: 0.508, kind: "eyes",   wH: 1.00 },
+    { f:  0.59, rx: 0.97,         rzF: 0.98, rzB: 1.02, v: 0.585, kind: "brow",   wH: 1.00 },
+    { f:  0.74, rx: 0.92,         rzF: 0.92, rzB: 0.99, v: 0.705, kind: "forehd", wH: 1.00 },
+    { f:  0.87, rx: 0.78,         rzF: 0.77, rzB: 0.87, v: 0.825, kind: "hairln", wH: 1.00 },
     { f:  0.96, rx: 0.48,         rzF: 0.48, rzB: 0.54, v: 0.935, kind: "crown",  wH: 1.00 }
   ];
 
-  const SEGS = 16;
+  // 12 radial segments = crisp authentic PS1 facial planes (flat temples, sharp jaw, chiseled cheeks!)
+  const SEGS = 12;
   const rings = [];
 
   for (const r of RINGS) {
@@ -341,7 +345,6 @@ export function buildHeadGeometry(M) {
       const front = Math.max(0, ca);
       const absA = Math.abs(a);
 
-      // Natural wide front-face UV so eyes & mouth frame the face gracefully (not pinched!)
       let u;
       if (ca >= 0) {
         u = 0.5 + sa * 0.225 + (a / (Math.PI / 2)) * 0.108;
@@ -351,44 +354,51 @@ export function buildHeadGeometry(M) {
         u = sgn > 0 ? lerp(0.833, 1.0, backFrac) : lerp(0.167, 0.0, backFrac);
       }
 
-      let rx = headW * r.rx;
-      let rz = headD * (ca >= 0 ? r.rzF : r.rzB);
+      // Planar squaring factor: flattens front face & side temples slightly so head reads angular, not spherical!
+      const planeFlat = 1 - 0.08 * Math.pow(Math.sin(2 * a), 2);
+      let rx = wLean * r.rx * planeFlat;
+      let rz = dLean * (ca >= 0 ? r.rzF : r.rzB) * (ca > 0 ? (1 - 0.05 * Math.pow(front, 2)) : 1);
 
       if (r.kind === "chin") {
-        rx *= 1 - 0.18 * Math.pow(front, 2);
+        rx *= 1 - 0.22 * Math.pow(front, 2);
       } else if (r.kind === "jaw") {
-        const jawCorner = Math.exp(-Math.pow((absA - 0.95) / 0.42, 2));
-        rx += (0.005 * male + fullness * 0.45) * jawCorner;
+        // Crisp angular gonial jaw corner around ±58 deg
+        const jawCorner = Math.exp(-Math.pow((absA - 1.02) / 0.34, 2));
+        rx += (0.008 * male + fullness * 0.4) * jawCorner;
       }
       if (r.kind === "nose" || r.kind === "mouth") {
-        const cheekBell = Math.exp(-Math.pow((absA - 0.72) / 0.36, 2));
-        rx += (0.004 + cheekP + fullness * 0.4) * cheekBell;
-        rz += (0.0035 + cheekP * 0.5) * cheekBell;
+        // Sharp planar cheekbones + lean lower cheek taper
+        const cheekBell = Math.exp(-Math.pow((absA - 0.78) / 0.32, 2));
+        rx += (0.0055 + cheekP + fullness * 0.35) * cheekBell;
+        rz += (0.004 + cheekP * 0.5) * cheekBell;
       }
-      if (r.kind === "eyes" && ca > 0.35) {
-        const eyeBell = Math.exp(-Math.pow((absA - 0.38) / 0.22, 2));
-        rz -= 0.0065 * eyeBell;
+      if (r.kind === "eyes" && ca > 0.3) {
+        // Recessed realistic orbital sockets
+        const eyeBell = Math.exp(-Math.pow((absA - 0.40) / 0.22, 2));
+        rz -= 0.0085 * eyeBell;
       }
-      if (r.kind === "brow" && ca > 0.4) {
-        const browBell = Math.exp(-Math.pow(absA / 0.58, 2));
-        rz += (0.005 + 0.003 * male) * browBell;
+      if (r.kind === "brow" && ca > 0.35) {
+        // Defined supraorbital brow ridge (especially on males)
+        const browBell = Math.exp(-Math.pow(absA / 0.56, 2));
+        rz += (0.0065 + 0.0045 * male) * browBell;
       }
       let y = y0;
-      if ((r.kind === "nose" || r.kind === "eyes") && ca > 0.75) {
-        const nWidth = 0.20 * noseW;
+      if ((r.kind === "nose" || r.kind === "eyes") && ca > 0.72) {
+        // Crisp protruding 3D PS1 nose wedge (key to Silent Hill / PS1 profile!)
+        const nWidth = 0.21 * noseW;
         const noseBell = Math.exp(-Math.pow(absA / nWidth, 2));
         if (r.kind === "nose") {
-          rz += 0.020 * noseB * noseBell;
-          y -= (0.0035 + noseL) * noseBell;
+          rz += 0.025 * noseB * noseBell;
+          y -= (0.004 + noseL) * noseBell;
         } else {
-          rz += 0.009 * noseB * noseBell;
+          rz += 0.012 * noseB * noseBell;
         }
       }
       if (r.kind === "mouth" && ca > 0.7) {
-        rz += 0.0055 * Math.exp(-Math.pow(absA / 0.30, 2));
+        rz += 0.0055 * Math.exp(-Math.pow(absA / 0.28, 2));
       }
       if (r.kind === "chin" && ca > 0.7) {
-        rz += (0.0065 + 0.003 * male) * Math.exp(-Math.pow(absA / 0.36, 2));
+        rz += (0.0085 + 0.004 * male) * Math.exp(-Math.pow(absA / 0.34, 2));
       }
 
       ring.push(mb.addVert(sa * rx, y, zC + ca * rz, u, r.v, B.head, r.wH, B.neck01, 1 - r.wH));
@@ -404,8 +414,8 @@ export function buildHeadGeometry(M) {
   for (const sg of [-1, 1]) {
     const uEar = sg > 0 ? 0.833 : 0.167;
     mb.addBox(
-      sg * (headW * 0.95), earY, zC - 0.006 * s,
-      0.013 * earSc * s, 0.040 * earSc * s, 0.019 * earSc * s,
+      sg * (wLean * 0.94), earY, zC - 0.006 * s,
+      0.012 * earSc * s, 0.040 * earSc * s, 0.018 * earSc * s,
       B.head, [uEar - 0.03, 0.42, uEar + 0.03, 0.54],
       0, sg * 0.22, sg * -0.08
     );
@@ -415,7 +425,7 @@ export function buildHeadGeometry(M) {
 }
 
 /* ============================================================================
-   2. 14 SCULPTED LOW-POLY PS1 HAIRSTYLES (Sleek natural swept locks!)
+   2. 14 SCULPTED LOW-POLY PS1 HAIRSTYLES (Realistic closely-fitted PS1 volume)
    ============================================================================ */
 export const HAIR_STYLES = [
   { id: "short05",    label: "Tousled Quiff" },
@@ -440,7 +450,8 @@ export function buildHairGeometry(M, styleId) {
   const { yHeadP, headH, headW, headD, s } = M;
   const cyBase = yHeadP - 0.010 * M.H;
   const zC = -0.002 * s;
-  const SEGS = 14;
+  const wLean = headW * 0.94, dLean = headD * 0.98;
+  const SEGS = 12;
 
   const isLong = styleId === "long01" || styleId === "long02";
   const isBob = styleId === "bob01" || styleId === "bob02";
@@ -451,16 +462,17 @@ export function buildHairGeometry(M, styleId) {
   const isSlick = styleId === "short03";
   const isBuzz = styleId === "buzz01";
 
-  const vol = isBuzz ? 1.03 : (isQuiff || isCurtains || isLong || isBob || isMed) ? 1.10 : 1.07;
-  const topLift = isQuiff ? 0.024 * s : isSlick ? 0.018 * s : isCurtains || isPart ? 0.016 * s : isBuzz ? 0.005 * s : 0.013 * s;
+  // Realistic low-profile PS1 hair volume (hugs cranium naturally, never a puffy cartoon helmet!)
+  const vol = isBuzz ? 1.02 : (isQuiff || isCurtains || isLong || isBob || isMed) ? 1.07 : 1.05;
+  const topLift = isQuiff ? 0.016 * s : isSlick ? 0.013 * s : isCurtains || isPart ? 0.012 * s : isBuzz ? 0.004 * s : 0.010 * s;
 
   const capRings = [];
   const capSteps = [
-    { f: 0.22, r: 0.96, v: 0.96, frontCut: 0.78 },
-    { f: 0.42, r: 1.04, v: 0.76, frontCut: 0.77 },
-    { f: 0.62, r: 1.07, v: 0.56, frontCut: 0.76 },
-    { f: 0.79, r: 1.03, v: 0.36, frontCut: 0.79 },
-    { f: 0.92, r: 0.85, v: 0.18, frontCut: 0.92 },
+    { f: 0.22, r: 0.95, v: 0.96, frontCut: 0.79 },
+    { f: 0.42, r: 1.03, v: 0.76, frontCut: 0.78 },
+    { f: 0.62, r: 1.06, v: 0.56, frontCut: 0.77 },
+    { f: 0.80, r: 1.02, v: 0.36, frontCut: 0.80 },
+    { f: 0.92, r: 0.84, v: 0.18, frontCut: 0.92 },
     { f: 1.01, r: 0.46, v: 0.05, frontCut: 1.01 }
   ];
 
@@ -476,24 +488,24 @@ export function buildHairGeometry(M, styleId) {
       if (front > 0.12) {
         const pull = Math.pow(front, 0.72);
         f = lerp(f, Math.max(f, st.frontCut), pull);
-        if (isPart && st.f < 0.82) f -= 0.04 * Math.exp(-Math.pow((a - 0.42) / 0.45, 2));
-        if (isQuiff && st.f >= 0.78) f += 0.042 * Math.pow(front, 1.4);
+        if (isPart && st.f < 0.82) f -= 0.035 * Math.exp(-Math.pow((a - 0.42) / 0.45, 2));
+        if (isQuiff && st.f >= 0.78) f += 0.030 * Math.pow(front, 1.4);
       }
 
       const y = cyBase + f * headH + (st.f > 0.76 ? topLift * ((st.f - 0.76) / 0.25) : 0);
-      let rx = headW * st.r * vol;
-      let rz = headD * st.r * (ca >= 0 ? vol * 0.99 : vol * 1.04);
+      let rx = wLean * st.r * vol;
+      let rz = dLean * st.r * (ca >= 0 ? vol * 0.99 : vol * 1.03);
 
       if ((isQuiff || isSlick) && st.f >= 0.76 && ca > 0.2) {
-        rz += (isQuiff ? 0.018 : 0.012) * s * front;
+        rz += (isQuiff ? 0.013 : 0.009) * s * front;
       }
-      const wave = isBuzz ? 0 : Math.sin(a * 5 + st.f * 4) * 0.0024 * s;
+      const wave = isBuzz ? 0 : Math.sin(a * 5 + st.f * 4) * 0.0018 * s;
       ring.push(mb.addVert(sa * (rx + wave), y, zC + ca * (rz + wave), u, st.v, B.head, 1));
     }
     capRings.push(ring);
   }
   mb.connectRings(capRings);
-  mb.capRing(capRings[capRings.length - 1], 0, cyBase + headH + topLift + 0.007 * s, zC - 0.005 * s, 0.5, 0.02, B.head, 1, 0, 0, [0, 1, 0]);
+  mb.capRing(capRings[capRings.length - 1], 0, cyBase + headH + topLift + 0.005 * s, zC - 0.005 * s, 0.5, 0.02, B.head, 1, 0, 0, [0, 1, 0]);
 
   const addLock = (pts, halfW, thick, bone = B.head) => {
     const rings = [];
@@ -513,66 +525,66 @@ export function buildHairGeometry(M, styleId) {
   };
 
   const yBrow = cyBase + 0.63 * headH;
-  const yFore = cyBase + 0.79 * headH;
-  const yTop  = cyBase + 0.99 * headH + topLift;
+  const yFore = cyBase + 0.80 * headH;
+  const yTop  = cyBase + 0.98 * headH + topLift;
 
   if (isQuiff) {
-    // Sleek sculpted Tousled Quiff (seamless blonde crown volume + soft swept front wave)
+    // Sleek realistic swept front fringe (natural low-profile Silent Hill / PS1 silhouette)
     const locks = [
-      [[ -0.022 * s, yTop - 0.008 * s, zC + headD * 0.46, 1.00 ],
-       [  0.006 * s, yTop + 0.006 * s, zC + headD * 0.84, 1.12 ],
-       [  0.036 * s, yFore + 0.016 * s, zC + headD * 0.98, 0.90 ],
-       [  0.064 * s, yFore - 0.010 * s, zC + headD * 0.76, 0.28 ]],
-      [[ -0.044 * s, yTop - 0.012 * s, zC + headD * 0.46, 0.92 ],
-       [ -0.016 * s, yTop + 0.004 * s, zC + headD * 0.86, 1.04 ],
-       [  0.012 * s, yFore + 0.006 * s, zC + headD * 1.02, 0.82 ],
-       [  0.036 * s, yFore - 0.016 * s, zC + headD * 0.88, 0.22 ]]
+      [[ -0.020 * s, yTop - 0.006 * s, zC + dLean * 0.44, 0.95 ],
+       [  0.006 * s, yTop + 0.003 * s, zC + dLean * 0.82, 1.05 ],
+       [  0.036 * s, yFore + 0.010 * s, zC + dLean * 0.94, 0.85 ],
+       [  0.062 * s, yFore - 0.012 * s, zC + dLean * 0.72, 0.25 ]],
+      [[ -0.042 * s, yTop - 0.010 * s, zC + dLean * 0.44, 0.88 ],
+       [ -0.014 * s, yTop + 0.002 * s, zC + dLean * 0.84, 0.96 ],
+       [  0.012 * s, yFore + 0.002 * s, zC + dLean * 0.98, 0.78 ],
+       [  0.034 * s, yFore - 0.018 * s, zC + dLean * 0.84, 0.20 ]]
     ];
-    for (const lk of locks) addLock(lk, 0.028 * s, 0.013 * s);
+    for (const lk of locks) addLock(lk, 0.025 * s, 0.010 * s);
   } else if (isCurtains) {
     for (const sg of [-1, 1]) {
       addLock([
-        [ sg * 0.006 * s, yTop - 0.004 * s, zC + headD * 0.58, 0.9 ],
-        [ sg * 0.038 * s, yFore + 0.010 * s, zC + headD * 1.00, 1.08 ],
-        [ sg * 0.072 * s, yBrow + 0.002 * s, zC + headD * 0.84, 0.84 ],
-        [ sg * 0.082 * s, cyBase + 0.40 * headH, zC + headD * 0.54, 0.26 ]
-      ], 0.025 * s, 0.014 * s);
+        [ sg * 0.006 * s, yTop - 0.004 * s, zC + dLean * 0.56, 0.88 ],
+        [ sg * 0.036 * s, yFore + 0.008 * s, zC + dLean * 0.96, 1.02 ],
+        [ sg * 0.068 * s, yBrow + 0.002 * s, zC + dLean * 0.80, 0.80 ],
+        [ sg * 0.078 * s, cyBase + 0.40 * headH, zC + dLean * 0.52, 0.24 ]
+      ], 0.023 * s, 0.011 * s);
     }
   } else if (isPart) {
     addLock([
-      [ -0.035 * s, yTop - 0.004 * s, zC + headD * 0.66, 0.95 ],
-      [  0.010 * s, yFore + 0.016 * s, zC + headD * 1.00, 1.05 ],
-      [  0.054 * s, yFore - 0.004 * s, zC + headD * 0.88, 0.82 ],
-      [  0.076 * s, yBrow + 0.008 * s, zC + headD * 0.60, 0.26 ]
-    ], 0.025 * s, 0.013 * s);
+      [ -0.032 * s, yTop - 0.004 * s, zC + dLean * 0.64, 0.92 ],
+      [  0.010 * s, yFore + 0.012 * s, zC + dLean * 0.96, 1.00 ],
+      [  0.052 * s, yFore - 0.006 * s, zC + dLean * 0.84, 0.78 ],
+      [  0.072 * s, yBrow + 0.006 * s, zC + dLean * 0.58, 0.24 ]
+    ], 0.023 * s, 0.010 * s);
   } else if (isMed) {
     for (const sg of [-1, 1]) {
       addLock([
-        [ sg * 0.018 * s, yTop - 0.005 * s, zC + headD * 0.56, 0.95 ],
-        [ sg * 0.058 * s, yFore + 0.004 * s, zC + headD * 0.90, 1.02 ],
-        [ sg * 0.084 * s, cyBase + 0.44 * headH, zC + headD * 0.58, 0.84 ],
-        [ sg * 0.088 * s, cyBase + 0.12 * headH, zC + headD * 0.26, 0.32 ]
-      ], 0.025 * s, 0.014 * s);
+        [ sg * 0.016 * s, yTop - 0.005 * s, zC + dLean * 0.54, 0.92 ],
+        [ sg * 0.054 * s, yFore + 0.004 * s, zC + dLean * 0.88, 0.96 ],
+        [ sg * 0.080 * s, cyBase + 0.44 * headH, zC + dLean * 0.56, 0.82 ],
+        [ sg * 0.084 * s, cyBase + 0.12 * headH, zC + dLean * 0.24, 0.30 ]
+      ], 0.024 * s, 0.011 * s);
     }
   } else if (isBob || isLong) {
     const drop = isLong ? (styleId === "long02" ? -0.22 * s : -0.18 * s) : (styleId === "bob02" ? -0.02 * s : -0.04 * s);
-    const flare = isLong ? 1.24 : 1.18;
+    const flare = isLong ? 1.22 : 1.16;
     const drapeRings = [];
     const dSteps = [
-      { y: cyBase + 0.72 * headH, r: 1.08, v: 0.25, b0: B.head, w0: 1.0, b1: B.spine02, w1: 0.0 },
-      { y: cyBase + 0.40 * headH, r: 1.12, v: 0.48, b0: B.head, w0: 0.95, b1: B.spine02, w1: 0.05 },
+      { y: cyBase + 0.72 * headH, r: 1.06, v: 0.25, b0: B.head, w0: 1.0, b1: B.spine02, w1: 0.0 },
+      { y: cyBase + 0.40 * headH, r: 1.10, v: 0.48, b0: B.head, w0: 0.95, b1: B.spine02, w1: 0.05 },
       { y: cyBase + 0.08 * headH, r: flare, v: 0.72, b0: B.head, w0: isLong ? 0.6 : 0.9, b1: B.spine02, w1: isLong ? 0.4 : 0.1 },
       { y: cyBase + drop,         r: flare * (isLong ? 1.06 : 0.96), v: 0.98, b0: B.head, w0: isLong ? 0.25 : 0.85, b1: B.spine02, w1: isLong ? 0.75 : 0.15 }
     ];
-    const ARC_N = 12;
+    const ARC_N = 10;
     for (const st of dSteps) {
       const ring = [];
       for (let i = 0; i <= ARC_N; i++) {
         const u = i / ARC_N;
         const a = lerp(0.98, Math.PI * 2 - 0.98, u);
         const sa = Math.sin(a), ca = Math.cos(a);
-        const wv = styleId === "long02" ? Math.sin(u * Math.PI * 6 + st.v * 5) * 0.008 * s : 0;
-        ring.push(mb.addVert(sa * (headW * st.r + wv), st.y, zC + ca * (headD * st.r * 1.04 + wv), u, st.v, st.b0, st.w0, st.b1, st.w1));
+        const wv = styleId === "long02" ? Math.sin(u * Math.PI * 6 + st.v * 5) * 0.007 * s : 0;
+        ring.push(mb.addVert(sa * (wLean * st.r + wv), st.y, zC + ca * (dLean * st.r * 1.04 + wv), u, st.v, st.b0, st.w0, st.b1, st.w1));
       }
       drapeRings.push(ring);
     }
@@ -580,19 +592,19 @@ export function buildHairGeometry(M, styleId) {
   } else if (styleId === "ponytail01" || styleId === "braid01") {
     const isBraid = styleId === "braid01";
     const tailPts = isBraid ? [
-      [0, cyBase + 0.48 * headH, zC - headD * 1.08, 0.75],
-      [0, cyBase + 0.26 * headH, zC - headD * 1.24, 0.92],
-      [0, cyBase + 0.02 * headH, zC - headD * 1.30, 0.78],
-      [0, cyBase - 0.14 * s,     zC - headD * 1.28, 0.56],
-      [0, cyBase - 0.26 * s,     zC - headD * 1.22, 0.24]
+      [0, cyBase + 0.48 * headH, zC - dLean * 1.06, 0.75],
+      [0, cyBase + 0.26 * headH, zC - dLean * 1.22, 0.90],
+      [0, cyBase + 0.02 * headH, zC - dLean * 1.28, 0.76],
+      [0, cyBase - 0.14 * s,     zC - dLean * 1.26, 0.54],
+      [0, cyBase - 0.26 * s,     zC - dLean * 1.20, 0.22]
     ] : [
-      [0, cyBase + 0.72 * headH, zC - headD * 1.06, 0.65],
-      [0, cyBase + 0.64 * headH, zC - headD * 1.38, 1.15],
-      [0, cyBase + 0.36 * headH, zC - headD * 1.56, 1.30],
-      [0, cyBase + 0.04 * headH, zC - headD * 1.52, 0.95],
-      [0, cyBase - 0.14 * s,     zC - headD * 1.44, 0.30]
+      [0, cyBase + 0.72 * headH, zC - dLean * 1.05, 0.65],
+      [0, cyBase + 0.64 * headH, zC - dLean * 1.36, 1.10],
+      [0, cyBase + 0.36 * headH, zC - dLean * 1.52, 1.24],
+      [0, cyBase + 0.04 * headH, zC - dLean * 1.48, 0.90],
+      [0, cyBase - 0.14 * s,     zC - dLean * 1.40, 0.28]
     ];
-    addLock(tailPts, (isBraid ? 0.022 : 0.036) * s, (isBraid ? 0.022 : 0.032) * s);
+    addLock(tailPts, (isBraid ? 0.020 : 0.032) * s, (isBraid ? 0.020 : 0.028) * s);
   }
 
   return mb.toGeometry();

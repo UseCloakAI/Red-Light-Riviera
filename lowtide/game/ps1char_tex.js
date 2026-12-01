@@ -1,53 +1,67 @@
-/* Pure-Code Procedural Low-Res PS1 Character Texture Painter (Zero AI textures).
-   Generates authentic low-pixel-count PS1 textures (96x96 head/face, 64x64 hair,
-   64x64 outfit, 32x32 shoes/hat) with NearestFilter crisp texels, painterly facial
-   shading, hand-drawn customizable pixel-art realistic eyes, eyebrows, nose, lips,
-   facial hair, freckles, fabric folds, collars, seams, and 15-bit PS1 posterization
-   + subtle ordered micro-dithering baked directly into the texture pixels. */
+/* Pure-Code Procedural Low-Res Photo-Realistic PS1 Character Texture Painter (Zero AI textures).
+   Modeled after authentic 1998-2001 PS1 indie horror & Silent Hill / Resident Evil
+   face & clothing textures:
+   - True low pixel count: 64x64 face/head, 48x48 hair, 64x64 outfit, 32x32 skin/shoes
+   - Photographic anatomical tonal zones (cool jaw/orbital hollows, warm cheeks/nose,
+     subtle organic skin mottling, realistic muted sclera & partially lidded irises,
+     feathered natural brows, neutral sculpted lips, subtle grime & fabric creases)
+   - Authentic 15-bit PS1 posterization & micro-dither baked into texture pixels. */
 import * as THREE from "three";
 
 export const SKIN_SWATCHES = [
-  { id: "porcelain", label: "Fair Ivory",   hex: "#f2d6c0" },
-  { id: "fair",      label: "Fair Warm",    hex: "#ebc4a6" },
-  { id: "light",     label: "Light Peach",  hex: "#e2b591" },
-  { id: "sunlit",    label: "Sunlit Tan",   hex: "#d49f78" },
-  { id: "olive",     label: "Olive",        hex: "#c4946c" },
-  { id: "golden",    label: "Golden Tan",   hex: "#b58056" },
-  { id: "caramel",   label: "Caramel",      hex: "#9b6742" },
-  { id: "chestnut",  label: "Chestnut",     hex: "#825234" },
-  { id: "espresso",  label: "Deep Brown",   hex: "#6a412a" },
-  { id: "ebony",     label: "Rich Ebony",   hex: "#4f2e1e" }
+  { id: "porcelain", label: "Fair Ivory",   hex: "#e3c8b2" },
+  { id: "fair",      label: "Fair Natural", hex: "#dab79a" },
+  { id: "light",     label: "Light Warm",   hex: "#cfa888" },
+  { id: "sunlit",    label: "Sunlit Tan",   hex: "#c29470" },
+  { id: "olive",     label: "Olive",        hex: "#b58b67" },
+  { id: "golden",    label: "Golden Tan",   hex: "#a67852" },
+  { id: "caramel",   label: "Caramel",      hex: "#8e603e" },
+  { id: "chestnut",  label: "Chestnut",     hex: "#764b30" },
+  { id: "espresso",  label: "Deep Brown",   hex: "#5e3a25" },
+  { id: "ebony",     label: "Rich Ebony",   hex: "#45291b" }
 ];
 
+// Realistic muted human iris palettes (photographic PS1, never cartoon neon!)
 export const EYE_COLORS = {
-  ice:        { label: "Ice Blue",    ring: "#204770", mid: "#5ca6e6", hi: "#a8dcff" },
-  blue:       { label: "Ocean Blue",  ring: "#153c6e", mid: "#3680d6", hi: "#82c2ff" },
-  bluegreen:  { label: "Blue-Green",  ring: "#184750", mid: "#3a8f94", hi: "#7ed2cc" },
-  green:      { label: "Emerald",     ring: "#1b4a28", mid: "#429452", hi: "#86cf84" },
-  hazel:      { label: "Hazel",       ring: "#3e371b", mid: "#8c7a3a", hi: "#c4aa58" },
-  amber:      { label: "Amber",       ring: "#523012", mid: "#b8722a", hi: "#e0a24c" },
-  brownlight: { label: "Light Brown", ring: "#3d2312", mid: "#804e2a", hi: "#b07446" },
-  brown:      { label: "Dark Brown",  ring: "#24140a", mid: "#4e2d18", hi: "#744728" },
-  grey:       { label: "Steel Grey",  ring: "#2c3642", mid: "#708294", hi: "#adc0d2" }
+  ice:        { label: "Ice Blue",    ring: "#26384a", mid: "#5c7e9e", hi: "#8fb2cf" },
+  blue:       { label: "Steel Blue",  ring: "#1f354d", mid: "#3f6a96", hi: "#749ec7" },
+  bluegreen:  { label: "Blue-Green",  ring: "#1f3c40", mid: "#427073", hi: "#6e9e9b" },
+  green:      { label: "Hazel Green", ring: "#243b28", mid: "#4c704c", hi: "#7aa174" },
+  hazel:      { label: "Hazel",       ring: "#38321d", mid: "#736538", hi: "#9e8c54" },
+  amber:      { label: "Amber",       ring: "#452b15", mid: "#8c5b28", hi: "#b58246" },
+  brownlight: { label: "Light Brown", ring: "#332013", mid: "#664228", hi: "#8c613e" },
+  brown:      { label: "Dark Brown",  ring: "#1e120a", mid: "#3d2516", hi: "#593822" },
+  grey:       { label: "Steel Grey",  ring: "#2c333b", mid: "#636e7a", hi: "#919ca8" }
 };
 
+// Realistic desaturated hair tones (natural dirty/ash/golden blonde, dark browns, charcoal)
 export const HAIR_SWATCHES = [
-  "#14100d", "#261a13", "#3d291d", "#5d3e28", "#7d5634", "#b0864a",
-  "#d4ad64", "#e5c880", "#efe2ba", "#8c3822", "#8d8c88", "#d8d5ce"
+  "#171412", // Jet Black
+  "#261d17", // Espresso
+  "#3b2b20", // Dark Brown
+  "#543c2a", // Chestnut
+  "#73553a", // Light Brown
+  "#96784c", // Dirty Blonde
+  "#b89a64", // Natural Blonde
+  "#cbb17c", // Sunlit Blonde
+  "#d6ccb0", // Ash Platinum
+  "#783824", // Muted Auburn
+  "#7d7c78", // Salt & Pepper
+  "#c4c1ba"  // Silver Grey
 ];
 
 export const BROW_SWATCHES = [
-  "#14100d", "#281c14", "#3d2b1f", "#5e432c", "#7f603c", "#9e7e4f", "#8a8680"
+  "#171412", "#292018", "#3d2f22", "#594531", "#755d42", "#8f7755", "#7a7772"
 ];
 
 export const CLOTH_SWATCHES = [
-  "#232830", "#3a4533", "#1f2e42", "#4a2729", "#362b24",
-  "#685b4c", "#c8c2b4", "#2e4d49", "#5c3e52", "#8a6d43"
+  "#1f2329", "#343e2f", "#202c3c", "#422527", "#332923",
+  "#5c5246", "#b8b2a6", "#2b423f", "#4d3645", "#735c3b"
 ];
 
 export const PANTS_SWATCHES = [
-  "#1d222b", "#29384a", "#3c4d63", "#2b2724", "#4d453b",
-  "#6e614e", "#1a1a1d", "#3a322c"
+  "#1b2028", "#253342", "#344354", "#262320", "#453e36",
+  "#5e5445", "#18181b", "#332c27"
 ];
 
 const BAYER4 = [
@@ -58,7 +72,7 @@ const BAYER4 = [
 ];
 
 function hexToRgb(hex) {
-  const s = (hex || "#e2b591").replace("#", "");
+  const s = (hex || "#d2ad8e").replace("#", "");
   const n = parseInt(s.length === 3 ? s.split("").map((c) => c + c).join("") : s, 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
@@ -75,7 +89,7 @@ export function resolveSkinRgb(p) {
   } else {
     const af = Math.max(0, p.african ?? 0), as = Math.max(0, p.asian ?? 0), ca = Math.max(0, p.caucasian ?? 1);
     const sum = af + as + ca || 1;
-    const cAf = [118, 76, 52], cAs = [224, 186, 150], cCa = [235, 194, 164];
+    const cAf = [110, 72, 50], cAs = [212, 178, 145], cCa = [218, 183, 154];
     rgb = [
       (cAf[0] * af + cAs[0] * as + cCa[0] * ca) / sum,
       (cAf[1] * af + cAs[1] * as + cCa[1] * ca) / sum,
@@ -83,8 +97,8 @@ export function resolveSkinRgb(p) {
     ];
   }
   const tone = clamp(p.tone || 0, -1, 1);
-  if (tone > 0) rgb = mixRgb(rgb, [248, 224, 204], tone * 0.34);
-  else if (tone < 0) rgb = mixRgb(rgb, [76, 46, 30], -tone * 0.38);
+  if (tone > 0) rgb = mixRgb(rgb, [238, 214, 194], tone * 0.30);
+  else if (tone < 0) rgb = mixRgb(rgb, [68, 42, 28], -tone * 0.38);
   return rgb;
 }
 
@@ -94,7 +108,18 @@ function hash2(x, y, seed = 17) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-export function quantizePS1(ctx, w, h, levels = 28, dither = 0.45, grain = 0.015, seed = 11) {
+// Smooth 2D value noise for organic photographic skin & fabric texture mottling
+function vnoise(x, y, seed = 23) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi, seed), b = hash2(xi + 1, yi, seed);
+  const c = hash2(xi, yi + 1, seed), d = hash2(xi + 1, yi + 1, seed);
+  return lerp(lerp(a, b, u), lerp(c, d, u), v);
+}
+
+// Authentic PS1 15-bit posterization + photographic micro-dither & organic grain
+export function quantizePS1(ctx, w, h, levels = 24, dither = 0.56, grain = 0.032, seed = 11) {
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data, inv = 1 / Math.max(6, levels);
   for (let y = 0; y < h; y++) {
@@ -102,10 +127,12 @@ export function quantizePS1(ctx, w, h, levels = 28, dither = 0.45, grain = 0.015
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4;
       if (d[i + 3] < 8) continue;
+      // Subtle low-frequency photographic skin/fabric mottle + high-frequency film grain
+      const mottle = (vnoise(x * 0.16, y * 0.16, seed + 7) - 0.5) * grain * 180;
+      const fine = (hash2(x, y, seed) - 0.5) * grain * 190;
       const b = (BAYER4[row + (x & 3)] / 16 - 0.48) * dither * inv * 255;
-      const g = (hash2(x, y, seed) - 0.5) * grain * 255;
       for (let ch = 0; ch < 3; ch++) {
-        const v = clamp(d[i + ch] + b + g, 0, 255);
+        const v = clamp(d[i + ch] + b + mottle + fine, 0, 255);
         d[i + ch] = Math.round((v / 255) * levels) / levels * 255;
       }
     }
@@ -146,333 +173,391 @@ function softOval(ctx, cx, cy, rx, ry, col, alpha) {
 }
 
 /* ============================================================================
-   1. HAND-CODED LOW-RES PS1 FACE & HEAD TEXTURE (96x96)
-   Classical attractive face canons:
-   - Hairline y = 20 (v = 0.79)
-   - Brows    y = 40 (v = 0.58)
-   - Eyes     y = 47 (v = 0.51)
-   - Nose tip y = 59 (v = 0.385)
-   - Mouth    y = 68 (v = 0.292)
-   - Chin     y = 80 (v = 0.167)
+   1. PHOTO-REALISTIC LOW-RES PS1 FACE TEXTURE (64x64 — true PS1 pixel density!)
+   Painted on a 128x128 working canvas for natural anatomical gradients, then
+   downsampled to crisp 64x64 + 15-bit PS1 quantized & dithered — exactly how
+   real PS1 / Silent Hill / indie horror photo-referenced faces were authored!
    ============================================================================ */
 export function paintFaceTexture(p) {
-  const W = 96, H = 96;
-  const c = makeCanvas(W, H), ctx = c.getContext("2d");
+  const SW = 128, SH = 128; // painter working resolution
+  const W = 64, H = 64;     // final true PS1 texel resolution!
+  const sc = makeCanvas(SW, SH), ctx = sc.getContext("2d");
+
   const skin = resolveSkinRgb(p);
   const det = p.detail || {};
   const male = clamp(p.sex ?? 0.5, 0, 1);
   const age = clamp(p.age ?? 28, 18, 80);
 
   const luma = (skin[0] * 0.299 + skin[1] * 0.587 + skin[2] * 0.114) / 255;
-  const hiBoost = luma < 0.45 ? 0.34 : 0.25;
-  const skinHi = mixRgb(skin, [255, 240, 224], hiBoost);
-  const skinWarm = mulRgb(skin, 0.90, 0.80, 0.74);
-  const skinShad = mulRgb(skin, luma < 0.45 ? 0.78 : 0.73, luma < 0.45 ? 0.70 : 0.64, luma < 0.45 ? 0.66 : 0.61);
-  const skinDeep = mulRgb(skin, luma < 0.45 ? 0.58 : 0.52, luma < 0.45 ? 0.48 : 0.42, luma < 0.45 ? 0.45 : 0.40);
-  const blushCol = mixRgb(skin, [220, 114, 102], 0.40);
-  const hairRgb = hexToRgb(p.hairColor || "#d4ad64");
-  const browRgb = hexToRgb(p.browColor || p.hairColor || "#7a5c3a");
+  // Photographic human skin color zones (yellowish forehead, rosy mid-face, cooler olive-grey lower jaw)
+  const skinHi   = mixRgb(skin, [252, 238, 224], luma < 0.45 ? 0.30 : 0.20);
+  const skinWarm = mixRgb(skin, [196, 108, 92],  0.22);
+  const skinCool = mixRgb(skin, [112, 120, 114], male > 0.5 ? 0.22 : 0.10);
+  const skinShad = mulRgb(skin, luma < 0.45 ? 0.76 : 0.71, luma < 0.45 ? 0.67 : 0.61, luma < 0.45 ? 0.63 : 0.57);
+  const skinDeep = mulRgb(skin, luma < 0.45 ? 0.54 : 0.47, luma < 0.45 ? 0.44 : 0.37, luma < 0.45 ? 0.41 : 0.35);
+  const hairRgb  = hexToRgb(p.hairColor || "#b89a64");
+  const browRgb  = hexToRgb(p.browColor || p.hairColor || "#6e5539");
 
-  // 1) Base skin + soft organic side/temple shading
+  const cx = 64;
+
+  // 1) Base skin + photographic 3-zone facial color temperature
   ctx.fillStyle = rgba(skin, 1);
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(0, 0, SW, SH);
 
-  const sideGrad = ctx.createLinearGradient(0, 0, W, 0);
-  sideGrad.addColorStop(0.00, rgba(skinShad, 0.54));
-  sideGrad.addColorStop(0.17, rgba(skinShad, 0.24));
-  sideGrad.addColorStop(0.30, rgba(skin, 0));
-  sideGrad.addColorStop(0.70, rgba(skin, 0));
-  sideGrad.addColorStop(0.83, rgba(skinShad, 0.24));
-  sideGrad.addColorStop(1.00, rgba(skinShad, 0.54));
+  // Forehead slight warm-golden tint, mid-face subtle vascular warmth, jaw subtle cooler undertone
+  softOval(ctx, cx, 36, 40, 18, mixRgb(skin, [225, 198, 152], 0.18), 0.35);
+  softOval(ctx, cx, 74, 38, 18, skinWarm, 0.22);
+  softOval(ctx, cx, 100, 34, 18, skinCool, 0.26);
+
+  // Strong realistic side-of-head & temple ambient occlusion (creates sculpted angular planes)
+  const sideGrad = ctx.createLinearGradient(0, 0, SW, 0);
+  sideGrad.addColorStop(0.00, rgba(skinDeep, 0.65));
+  sideGrad.addColorStop(0.16, rgba(skinShad, 0.40));
+  sideGrad.addColorStop(0.28, rgba(skin, 0));
+  sideGrad.addColorStop(0.72, rgba(skin, 0));
+  sideGrad.addColorStop(0.84, rgba(skinShad, 0.40));
+  sideGrad.addColorStop(1.00, rgba(skinDeep, 0.65));
   ctx.fillStyle = sideGrad;
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(0, 0, SW, SH);
 
-  // Soft under-chin & neck AO gradient at bottom (y = 81..96)
-  const neckGrad = ctx.createLinearGradient(0, 80, 0, H);
-  neckGrad.addColorStop(0.0, rgba(skinDeep, 0));
-  neckGrad.addColorStop(0.45, rgba(skinShad, 0.34));
-  neckGrad.addColorStop(0.78, rgba(skinDeep, 0.26));
-  neckGrad.addColorStop(1.0, rgba(skinShad, 0.14));
+  // Deep under-jaw & sternocleidomastoid neck shadow (y = 104..128)
+  const neckGrad = ctx.createLinearGradient(0, 100, 0, SH);
+  neckGrad.addColorStop(0.00, rgba(skinDeep, 0));
+  neckGrad.addColorStop(0.38, rgba(skinShad, 0.46));
+  neckGrad.addColorStop(0.68, rgba(skinDeep, 0.48));
+  neckGrad.addColorStop(1.00, rgba(skinShad, 0.24));
   ctx.fillStyle = neckGrad;
-  ctx.fillRect(0, 80, W, H - 80);
+  ctx.fillRect(0, 100, SW, SH - 100);
 
-  // Organic arched hairline & scalp roots
-  const cx = 48;
+  // Natural feathered hairline & temple roots
   if (p.hair !== "bald") {
-    const scalpBase = mixRgb(hairRgb, skinShad, p.hair === "buzz01" ? 0.36 : 0.08);
+    const scalpBase = mixRgb(hairRgb, skinShad, p.hair === "buzz01" ? 0.34 : 0.12);
     ctx.save();
     ctx.fillStyle = rgba(scalpBase, 0.96);
     ctx.beginPath();
-    ctx.moveTo(0, 0); ctx.lineTo(W, 0); ctx.lineTo(W, 68);
-    ctx.lineTo(84, 64);
-    ctx.quadraticCurveTo(80, 28, 70, 22);
-    ctx.quadraticCurveTo(48, 17, 26, 22);
-    ctx.quadraticCurveTo(16, 28, 12, 64);
-    ctx.lineTo(0, 68);
+    ctx.moveTo(0, 0); ctx.lineTo(SW, 0); ctx.lineTo(SW, 90);
+    ctx.lineTo(112, 84);
+    ctx.quadraticCurveTo(106, 36, 92, 28);
+    ctx.quadraticCurveTo(64, 22, 36, 28);
+    ctx.quadraticCurveTo(22, 36, 16, 84);
+    ctx.lineTo(0, 90);
     ctx.closePath();
     ctx.fill();
-    softOval(ctx, cx, 22, 26, 5.0, mixRgb(scalpBase, skinShad, 0.55), 0.35);
+    softOval(ctx, cx, 27, 36, 6.5, mixRgb(scalpBase, skinShad, 0.55), 0.44);
     if (male > 0.45) {
-      ctx.fillStyle = rgba(scalpBase, 0.38);
-      ctx.fillRect(18, 30, 3, 18);
-      ctx.fillRect(W - 21, 30, 3, 18);
+      ctx.fillStyle = rgba(scalpBase, 0.45);
+      ctx.fillRect(23, 38, 4, 24);
+      ctx.fillRect(SW - 27, 38, 4, 24);
     }
     ctx.restore();
   }
 
-  // 2) Painterly Facial Planes (Forehead, Cheekbones, Jaw Contour, Chin)
-  softOval(ctx, cx, 33, 18, 7.5, skinHi, 0.40);
+  // 2) Chiseled Anatomical Planes (Forehead Bosses, Zygomatic Cheekbones, Masseter Hollow, Chin)
+  softOval(ctx, cx, 42, 22, 9, skinHi, 0.36);
+  // Subtle glabella & brow bone planes
+  softOval(ctx, cx, 53, 18, 4.5, skinHi, 0.26);
 
-  const cheekProm = 0.30 + clamp(det.cheekbones || 0, -1, 1) * 0.22;
+  const cheekProm = 0.34 + clamp(det.cheekbones || 0, -1, 1) * 0.24;
   for (const s of [-1, 1]) {
-    softOval(ctx, cx + s * 15.5, 56, 7.6, 4.8, skinHi, 0.34 + cheekProm * 0.36);
-    softOval(ctx, cx + s * 17.5, 66, 7.0, 6.0, skinShad, 0.22 + Math.max(0, det.cheekbones || 0) * 0.20);
-    const blushAmt = (1 - male) * 0.24 + 0.08 + clamp(p.blush || 0, 0, 1) * 0.24;
-    softOval(ctx, cx + s * 14.5, 59, 7.2, 4.8, blushCol, blushAmt);
+    // High angular cheekbone plane highlight
+    softOval(ctx, cx + s * 21, 74, 9.5, 5.5, skinHi, 0.32 + cheekProm * 0.36);
+    // Realistic hollow under cheekbone (gives lean, attractive, non-round PS1 face!)
+    softOval(ctx, cx + s * 23, 88, 9.5, 9.0, skinShad, 0.34 + Math.max(0, det.cheekbones || 0) * 0.24);
+    // Subtle temple hollow above cheekbone
+    softOval(ctx, cx + s * 28, 52, 7.0, 9.0, skinShad, 0.30);
+    // Subtle natural cheek color (very restrained on men)
+    const blushAmt = (1 - male) * 0.22 + 0.05 + clamp(p.blush || 0, 0, 1) * 0.20;
+    softOval(ctx, cx + s * 19, 78, 9.0, 6.0, skinWarm, blushAmt);
   }
-  softOval(ctx, cx, 78, 7.2, 4.2, skinHi, 0.36);
-  softOval(ctx, cx, 84, 14, 3.0, skinShad, 0.30);
+  // Sculpted angular chin plane + subtle shadow beneath
+  softOval(ctx, cx, 104, 8.5, 5.0, skinHi, 0.34);
+  softOval(ctx, cx, 111, 18, 4.0, skinDeep, 0.40);
 
-  // 3) Orbital Eye Sockets & Subtle Under-Eye Depth
-  const eyeY = 47.0;
-  const eyeSp = 11.4 + clamp(det.eye_spacing || 0, -1, 1) * 1.5;
-  const eyeSz = 1.0 + clamp(det.eye_size || 0, -1, 1) * 0.20;
+  // 3) Deep Realistic Orbital Eye Sockets (Key to Silent Hill / PS1 realism!)
+  const eyeY = 63.0;
+  const eyeSp = 15.6 + clamp(det.eye_spacing || 0, -1, 1) * 2.0;
+  const eyeSz = 1.0 + clamp(det.eye_size || 0, -1, 1) * 0.18;
   const eyeTilt = clamp(det.eye_tilt || 0, -1, 1);
-  const underEye = clamp(p.underEye ?? 0.12, 0, 1);
+  const underEye = clamp(p.underEye ?? 0.18, 0, 1);
 
   for (const s of [-1, 1]) {
     const ex = cx + s * eyeSp;
-    softOval(ctx, ex - s * 1.0, eyeY - 1.5, 7.6 * eyeSz, 5.2 * eyeSz, skinShad, 0.36);
-    softOval(ctx, ex - s * 4.5, eyeY - 0.5, 3.6, 4.0, skinShad, 0.30);
-    softOval(ctx, ex, eyeY + 3.9, 6.0 * eyeSz, 2.5 * eyeSz, mixRgb(skinShad, [122, 88, 96], 0.30), 0.14 + underEye * 0.42);
+    // Upper orbital shadow pocket (under brow bone)
+    softOval(ctx, ex - s * 2.0, eyeY - 2.4, 11.5 * eyeSz, 6.8 * eyeSz, skinShad, 0.56);
+    // Deep inner nasal-orbital corner shadow
+    softOval(ctx, ex - s * 6.8, eyeY - 1.2, 5.2, 5.8, skinDeep, 0.42);
+    // Realistic tear-trough / lower-lid shadow
+    softOval(ctx, ex, eyeY + 4.8, 8.2 * eyeSz, 3.4 * eyeSz, mixRgb(skinShad, [104, 78, 84], 0.38), 0.28 + underEye * 0.45);
   }
 
-  // 4) Hand-Coded Expressive Pixel-Art Realistic Eyes
+  // 4) Realistic Photographic Human Eyes (Correct anatomical proportions, top-lidded iris, muted sclera!)
   const eyePal = EYE_COLORS[p.eyes] || EYE_COLORS.blue;
   const irisRing = hexToRgb(eyePal.ring);
-  const irisMid = hexToRgb(eyePal.mid);
-  const irisHi = hexToRgb(eyePal.hi);
+  const irisMid  = hexToRgb(eyePal.mid);
+  const irisHi   = hexToRgb(eyePal.hi);
   const eyeShape = p.eyeShape || (male > 0.5 ? "sharp" : "almond");
 
-  const ewBase = eyeShape === "wide" ? 6.2 : eyeShape === "narrow" ? 5.8 : 6.0;
-  const ehBase = eyeShape === "wide" ? 3.35 : eyeShape === "sharp" ? 2.65 : eyeShape === "hooded" ? 2.45 : eyeShape === "narrow" ? 2.25 : 2.95;
+  // Realistic human eye aspect ratio (~2.7:1 width:height, NOT big round cartoon ovals!)
+  const ewBase = eyeShape === "wide" ? 7.6 : eyeShape === "narrow" ? 7.2 : 7.4;
+  const ehBase = eyeShape === "wide" ? 3.2 : eyeShape === "sharp" ? 2.55 : eyeShape === "hooded" ? 2.35 : eyeShape === "narrow" ? 2.15 : 2.85;
   const ew = ewBase * eyeSz, eh = ehBase * eyeSz;
 
   for (const s of [-1, 1]) {
     const ex = cx + s * eyeSp;
-    const tiltPx = eyeTilt * 1.25;
+    const tiltPx = eyeTilt * 1.4;
 
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(ex - s * ew, eyeY + 0.45 - tiltPx * 0.35);
-    ctx.quadraticCurveTo(ex - s * ew * 0.12, eyeY - eh * 1.32, ex + s * ew, eyeY - 0.25 - tiltPx * 0.85);
-    ctx.quadraticCurveTo(ex + s * ew * 0.08, eyeY + eh * 1.18, ex - s * ew, eyeY + 0.45 - tiltPx * 0.35);
+    ctx.moveTo(ex - s * ew, eyeY + 0.55 - tiltPx * 0.3);
+    ctx.quadraticCurveTo(ex - s * ew * 0.15, eyeY - eh * 1.25, ex + s * ew, eyeY - 0.35 - tiltPx * 0.75);
+    ctx.quadraticCurveTo(ex + s * ew * 0.05, eyeY + eh * 1.05, ex - s * ew, eyeY + 0.55 - tiltPx * 0.3);
     ctx.closePath();
 
+    // Realistic muted shaded sclera (matches ambient face luminance — never glowing cartoon white!)
     const scGrad = ctx.createLinearGradient(ex, eyeY - eh, ex, eyeY + eh);
-    scGrad.addColorStop(0.0, "#bcb8b2");
-    scGrad.addColorStop(0.35, "#f0eee9");
-    scGrad.addColorStop(0.85, "#e4ded8");
-    scGrad.addColorStop(1.0, "#cab4ac");
+    scGrad.addColorStop(0.00, "#8f8a86");
+    scGrad.addColorStop(0.38, "#cfccc6");
+    scGrad.addColorStop(0.82, "#c2bbb4");
+    scGrad.addColorStop(1.00, "#9e8b84");
     ctx.fillStyle = scGrad;
     ctx.fill();
 
     ctx.clip();
-    const ir = Math.max(2.45, eh * 0.99);
-    const ix = ex - s * 0.15, iy = eyeY + 0.05;
-    ctx.fillStyle = rgba(irisRing, 0.98);
+    // Realistic iris (slightly tucked under upper eyelid for mature, realistic gaze)
+    const ir = Math.max(2.9, eh * 1.12);
+    const ix = ex - s * 0.2, iy = eyeY - 0.15;
+    ctx.fillStyle = rgba(irisRing, 0.96);
     ctx.beginPath(); ctx.arc(ix, iy, ir, 0, Math.PI * 2); ctx.fill();
 
-    ctx.fillStyle = rgba(irisMid, 0.98);
-    ctx.beginPath(); ctx.arc(ix, iy + 0.12, ir * 0.78, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = rgba(irisMid, 0.94);
+    ctx.beginPath(); ctx.arc(ix, iy + 0.15, ir * 0.76, 0, Math.PI * 2); ctx.fill();
 
-    ctx.fillStyle = rgba(irisHi, 0.88);
-    ctx.beginPath(); ctx.arc(ix, iy + ir * 0.34, ir * 0.50, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = rgba(irisHi, 0.75);
+    ctx.beginPath(); ctx.arc(ix, iy + ir * 0.36, ir * 0.44, 0, Math.PI * 2); ctx.fill();
 
-    ctx.fillStyle = "#0e0e14";
+    ctx.fillStyle = "#0e0e12";
     ctx.beginPath(); ctx.arc(ix, iy - 0.05, ir * 0.40, 0, Math.PI * 2); ctx.fill();
 
-    ctx.fillStyle = "rgba(18,14,18,0.22)";
-    ctx.fillRect(ex - ew - 1, eyeY - eh - 1, ew * 2 + 2, eh * 0.46);
+    // Upper eyelid cast shadow across top 35% of eyeball (instant realism!)
+    ctx.fillStyle = "rgba(18,14,16,0.38)";
+    ctx.fillRect(ex - ew - 1, eyeY - eh - 1, ew * 2 + 2, eh * 0.65);
 
-    ctx.fillStyle = "rgba(255,254,250,0.96)";
-    ctx.fillRect(Math.round(ix - 1.3), Math.round(iy - 1.3), 1.4, 1.4);
+    // Subtle realistic damp catchlight
+    ctx.fillStyle = "rgba(240,238,234,0.82)";
+    ctx.fillRect(Math.round(ix - 1.3), Math.round(iy - 0.9), 1.4, 1.3);
     ctx.restore();
 
-    ctx.fillStyle = rgba(mixRgb(skinWarm, [208, 120, 114], 0.52), 0.72);
-    ctx.fillRect(Math.round(ex - s * (ew - 0.7)) - 0.5, Math.round(eyeY + 0.15), 1.3, 1.2);
+    // Subtle inner tear duct
+    ctx.fillStyle = rgba(mixRgb(skinWarm, [175, 102, 98], 0.45), 0.65);
+    ctx.fillRect(Math.round(ex - s * (ew - 0.8)) - 0.5, Math.round(eyeY + 0.2), 1.5, 1.3);
 
-    const lashCol = mixRgb(browRgb, [16, 11, 10], 0.74);
-    ctx.strokeStyle = rgba(lashCol, 0.94);
-    ctx.lineWidth = male > 0.5 ? 1.25 : 1.5;
+    // Realistic upper lash shadow line
+    const lashCol = mixRgb(browRgb, [18, 13, 12], 0.70);
+    ctx.strokeStyle = rgba(lashCol, 0.88);
+    ctx.lineWidth = male > 0.5 ? 1.45 : 1.75;
     ctx.beginPath();
-    ctx.moveTo(ex - s * ew, eyeY + 0.35 - tiltPx * 0.35);
-    ctx.quadraticCurveTo(ex - s * ew * 0.1, eyeY - eh * 1.35, ex + s * (ew + 0.4), eyeY - 0.3 - tiltPx * 0.85);
+    ctx.moveTo(ex - s * ew, eyeY + 0.45 - tiltPx * 0.3);
+    ctx.quadraticCurveTo(ex - s * ew * 0.12, eyeY - eh * 1.28, ex + s * (ew + 0.4), eyeY - 0.4 - tiltPx * 0.75);
     ctx.stroke();
 
-    ctx.strokeStyle = rgba(skinDeep, 0.44);
-    ctx.lineWidth = 0.85;
+    // Natural upper eyelid crease
+    ctx.strokeStyle = rgba(skinDeep, 0.52);
+    ctx.lineWidth = 1.05;
     ctx.beginPath();
-    ctx.moveTo(ex - s * (ew * 0.82), eyeY - eh * 1.18);
-    ctx.quadraticCurveTo(ex, eyeY - eh * 2.02, ex + s * (ew * 0.90), eyeY - eh * 1.18 - tiltPx * 0.5);
+    ctx.moveTo(ex - s * (ew * 0.88), eyeY - eh * 1.32);
+    ctx.quadraticCurveTo(ex, eyeY - eh * 2.18, ex + s * (ew * 0.95), eyeY - eh * 1.22 - tiltPx * 0.45);
     ctx.stroke();
 
-    ctx.strokeStyle = rgba(skinShad, 0.52);
-    ctx.lineWidth = 0.85;
+    // Subtle lower lid rim
+    ctx.strokeStyle = rgba(skinShad, 0.58);
+    ctx.lineWidth = 1.0;
     ctx.beginPath();
-    ctx.moveTo(ex - s * (ew * 0.76), eyeY + eh * 0.92);
-    ctx.quadraticCurveTo(ex, eyeY + eh * 1.30, ex + s * (ew * 0.86), eyeY + eh * 0.65);
+    ctx.moveTo(ex - s * (ew * 0.80), eyeY + eh * 0.95);
+    ctx.quadraticCurveTo(ex, eyeY + eh * 1.32, ex + s * (ew * 0.88), eyeY + eh * 0.68);
     ctx.stroke();
   }
 
-  // 5) Sculpted Customizable Eyebrows
-  const browY = eyeY - 5.6 - clamp(det.brow_height || 0, -1, 1) * 1.6 + (male > 0.5 ? 0.5 : -0.4);
+  // 5) Realistic Textured Eyebrows (Soft feathered strokes — never cartoon blocks!)
+  const browY = eyeY - 6.6 - clamp(det.brow_height || 0, -1, 1) * 2.0 + (male > 0.5 ? 0.8 : -0.6);
   const bStyle = p.brows || (male > 0.5 ? "straight" : "arched");
-  const browThick = (bStyle === "thick" ? 2.4 : bStyle === "thin" ? 1.25 : (male > 0.5 ? 1.95 : 1.45)) + clamp(det.brow_thickness || 0, -0.5, 0.5);
-  const archAmt = bStyle === "arched" ? 2.0 : bStyle === "angled" ? 1.55 : bStyle === "straight" ? 0.65 : 1.15;
+  const browThick = (bStyle === "thick" ? 3.2 : bStyle === "thin" ? 1.6 : (male > 0.5 ? 2.5 : 1.85)) + clamp(det.brow_thickness || 0, -0.5, 0.5);
+  const archAmt = bStyle === "arched" ? 2.5 : bStyle === "angled" ? 1.9 : bStyle === "straight" ? 0.7 : 1.3;
 
-  const drawBrow = mixRgb(browRgb, mulRgb(skinDeep, 0.88), 0.18);
+  const drawBrow = mixRgb(browRgb, skinDeep, 0.24);
   for (const s of [-1, 1]) {
     const ex = cx + s * eyeSp;
-    softOval(ctx, ex + s * 1.4, browY + 2.3, 5.4, 1.5, skinHi, 0.28);
+    // Brow bone highlight just under outer arch
+    softOval(ctx, ex + s * 2.2, browY + 2.8, 6.5, 1.8, skinHi, 0.26);
+    // Soft feathered under-shadow
     ctx.lineCap = "round";
-    ctx.strokeStyle = rgba(drawBrow, 0.40);
-    ctx.lineWidth = browThick + 1.0;
+    ctx.strokeStyle = rgba(drawBrow, 0.34);
+    ctx.lineWidth = browThick + 1.6;
     ctx.beginPath();
-    ctx.moveTo(ex - s * 5.8, browY + 0.55);
-    ctx.quadraticCurveTo(ex + s * 1.4, browY - archAmt, ex + s * 7.0, browY + 0.35);
+    ctx.moveTo(ex - s * 7.4, browY + 0.8);
+    ctx.quadraticCurveTo(ex + s * 1.6, browY - archAmt, ex + s * 8.8, browY + 0.6);
     ctx.stroke();
 
-    ctx.strokeStyle = rgba(drawBrow, 0.90);
-    ctx.lineWidth = browThick * 0.74;
-    ctx.beginPath();
-    ctx.moveTo(ex - s * 5.4, browY + 0.45);
-    ctx.quadraticCurveTo(ex + s * 1.3, browY - archAmt, ex + s * 6.6, browY + 0.30);
-    ctx.stroke();
+    // Individual natural hair density strokes along brow arc
+    ctx.strokeStyle = rgba(drawBrow, 0.72);
+    ctx.lineWidth = 1.05;
+    for (let k = 0; k < 10; k++) {
+      const t = k / 9;
+      const bx = lerp(ex - s * 7.0, ex + s * 8.4, t);
+      const by = browY + 0.6 - Math.sin(t * Math.PI) * archAmt;
+      const len = browThick * (0.65 + 0.45 * Math.sin(t * Math.PI));
+      ctx.beginPath();
+      ctx.moveTo(bx, by + len * 0.45);
+      ctx.lineTo(bx + s * 1.1, by - len * 0.45);
+      ctx.stroke();
+    }
   }
 
-  // 6) Sculpted Nose Shading
-  const noseW = 4.6 + clamp(det.nose_width || 0, -1, 1) * 1.5;
-  const noseLen = 12.2 + clamp(det.nose_length || 0, -1, 1) * 1.8;
-  const noseTopY = eyeY - 1.5;
+  // 6) Realistic Sculpted Nose Planes (Bridge, Side Planes, Septum Shadow, Soft Nostrils)
+  const noseW = 6.2 + clamp(det.nose_width || 0, -1, 1) * 1.8;
+  const noseLen = 17.5 + clamp(det.nose_length || 0, -1, 1) * 2.2;
+  const noseTopY = eyeY - 2.0;
   const noseBotY = noseTopY + noseLen;
 
   for (const s of [-1, 1]) {
-    ctx.strokeStyle = rgba(skinShad, 0.36);
-    ctx.lineWidth = 2.0;
+    // Nose bridge side planes
+    ctx.strokeStyle = rgba(skinShad, 0.48);
+    ctx.lineWidth = 3.0;
     ctx.beginPath();
-    ctx.moveTo(cx + s * 2.6, noseTopY + 1);
-    ctx.lineTo(cx + s * (noseW * 0.64), noseBotY - 1.5);
+    ctx.moveTo(cx + s * 3.6, noseTopY + 1);
+    ctx.lineTo(cx + s * (noseW * 0.68), noseBotY - 2.0);
     ctx.stroke();
+    // Subtle nostril alae shadow
+    softOval(ctx, cx + s * (noseW * 0.95), noseBotY - 0.5, 2.5, 2.2, skinShad, 0.38);
   }
-  ctx.strokeStyle = rgba(skinHi, 0.60);
-  ctx.lineWidth = 2.1;
+  // Crisp narrow nasal bridge & tip light
+  ctx.strokeStyle = rgba(skinHi, 0.56);
+  ctx.lineWidth = 2.6;
   ctx.beginPath();
-  ctx.moveTo(cx, noseTopY + 0.5);
-  ctx.lineTo(cx, noseBotY - 1.2);
+  ctx.moveTo(cx, noseTopY + 1.0);
+  ctx.lineTo(cx, noseBotY - 1.5);
   ctx.stroke();
-  softOval(ctx, cx, noseBotY - 1.4, 2.8, 2.1, skinHi, 0.52);
-  softOval(ctx, cx, noseBotY + 1.1, noseW * 0.98, 2.1, skinShad, 0.46);
+  softOval(ctx, cx, noseBotY - 1.8, 3.4, 2.5, skinHi, 0.50);
+
+  // Under-nose cast shadow & dark realistic nostrils
+  softOval(ctx, cx, noseBotY + 1.8, noseW * 1.02, 2.8, skinShad, 0.62);
   for (const s of [-1, 1]) {
-    softOval(ctx, cx + s * (noseW * 0.56), noseBotY + 0.5, 1.55, 1.0, skinDeep, 0.62);
+    softOval(ctx, cx + s * (noseW * 0.56), noseBotY + 0.9, 2.0, 1.3, skinDeep, 0.78);
   }
-  softOval(ctx, cx, noseBotY + 3.6, 1.7, 2.1, skinShad, 0.22);
+  // Philtrum columns
+  softOval(ctx, cx, noseBotY + 5.2, 2.2, 3.2, skinShad, 0.28);
 
-  // 7) Sculpted Attractive Lips & Expression
-  const mouthY = noseBotY + 7.2;
-  const mouthW = 7.8 + clamp(det.mouth_width || 0, -1, 1) * 1.8;
-  const lipFull = 1.0 + clamp((det.lower_lip || 0) * 0.5 + (det.upper_lip || 0) * 0.5, -0.45, 0.6);
+  // 7) Realistic Natural Lips (Mature resting expression — NO cartoonish curved grin!)
+  const mouthY = noseBotY + 10.0;
+  const mouthW = 10.6 + clamp(det.mouth_width || 0, -1, 1) * 2.2;
+  const lipFull = 1.0 + clamp((det.lower_lip || 0) * 0.45 + (det.upper_lip || 0) * 0.45, -0.4, 0.55);
   const expr = p.expression || "neutral";
-  const cornerDy = expr === "slight_smile" ? -1.15 : expr === "smirk" ? -0.8 : expr === "serious" ? 0.65 : -0.2;
+  const cornerDy = expr === "slight_smile" ? -0.65 : expr === "smirk" ? -0.45 : expr === "serious" ? 0.75 : 0.1;
 
-  const lipBase = mixRgb(skinWarm, male > 0.5 ? [174, 105, 96] : [196, 94, 94], male > 0.5 ? 0.34 : 0.48);
-  const lipUpper = mulRgb(lipBase, 0.85, 0.80, 0.82);
-  const lipLower = mixRgb(lipBase, skinHi, 0.26);
-  const lipLine = mulRgb(skinDeep, 0.66, 0.58, 0.58);
+  // Muted natural lip color (close to skin warmth on males, subtle rose on females)
+  const lipBase = mixRgb(skinWarm, male > 0.5 ? [156, 98, 92] : [178, 92, 92], male > 0.5 ? 0.30 : 0.46);
+  const lipUpper = mulRgb(lipBase, 0.80, 0.75, 0.76);
+  const lipLower = mixRgb(lipBase, skinHi, 0.20);
+  const lipLine  = mulRgb(skinDeep, 0.62, 0.54, 0.54);
 
-  ctx.fillStyle = rgba(lipUpper, 0.84);
+  // Upper lip (in shadow under nose)
+  ctx.fillStyle = rgba(lipUpper, 0.78);
   ctx.beginPath();
   ctx.moveTo(cx - mouthW, mouthY + cornerDy);
-  ctx.quadraticCurveTo(cx - mouthW * 0.35, mouthY - 2.0 * lipFull, cx, mouthY - 1.05 * lipFull);
-  ctx.quadraticCurveTo(cx + mouthW * 0.35, mouthY - 2.0 * lipFull, cx + mouthW, mouthY + (expr === "smirk" ? -1.5 : cornerDy));
-  ctx.quadraticCurveTo(cx, mouthY + 0.6, cx - mouthW, mouthY + cornerDy);
+  ctx.quadraticCurveTo(cx - mouthW * 0.35, mouthY - 2.5 * lipFull, cx, mouthY - 1.3 * lipFull);
+  ctx.quadraticCurveTo(cx + mouthW * 0.35, mouthY - 2.5 * lipFull, cx + mouthW, mouthY + (expr === "smirk" ? -1.1 : cornerDy));
+  ctx.quadraticCurveTo(cx, mouthY + 0.7, cx - mouthW, mouthY + cornerDy);
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = rgba(lipLower, 0.86);
+  // Lower lip cushion (catches subtle top light)
+  ctx.fillStyle = rgba(lipLower, 0.80);
   ctx.beginPath();
-  ctx.moveTo(cx - mouthW * 0.86, mouthY + cornerDy * 0.7);
-  ctx.quadraticCurveTo(cx, mouthY + 3.2 * lipFull, cx + mouthW * 0.86, mouthY + (expr === "smirk" ? -1.1 : cornerDy * 0.7));
-  ctx.quadraticCurveTo(cx, mouthY + 0.25, cx - mouthW * 0.86, mouthY + cornerDy * 0.7);
+  ctx.moveTo(cx - mouthW * 0.86, mouthY + cornerDy * 0.6);
+  ctx.quadraticCurveTo(cx, mouthY + 3.8 * lipFull, cx + mouthW * 0.86, mouthY + (expr === "smirk" ? -0.8 : cornerDy * 0.6));
+  ctx.quadraticCurveTo(cx, mouthY + 0.3, cx - mouthW * 0.86, mouthY + cornerDy * 0.6);
   ctx.closePath();
   ctx.fill();
-  softOval(ctx, cx, mouthY + 1.5 * lipFull, mouthW * 0.44, 1.1, skinHi, 0.28);
+  softOval(ctx, cx, mouthY + 1.8 * lipFull, mouthW * 0.42, 1.3, skinHi, 0.24);
 
-  ctx.strokeStyle = rgba(lipLine, 0.78);
-  ctx.lineWidth = 1.0;
+  // Realistic mouth parting crease & corner dimple shadows
+  ctx.strokeStyle = rgba(lipLine, 0.86);
+  ctx.lineWidth = 1.25;
   ctx.beginPath();
   ctx.moveTo(cx - mouthW, mouthY + cornerDy);
-  ctx.quadraticCurveTo(cx, mouthY + 0.45, cx + mouthW, mouthY + (expr === "smirk" ? -1.4 : cornerDy));
+  ctx.quadraticCurveTo(cx, mouthY + 0.55, cx + mouthW, mouthY + (expr === "smirk" ? -1.0 : cornerDy));
   ctx.stroke();
+  for (const s of [-1, 1]) softOval(ctx, cx + s * (mouthW + 0.8), mouthY + 0.4, 2.2, 1.8, skinShad, 0.42);
 
-  softOval(ctx, cx, mouthY + 3.8 * lipFull, mouthW * 0.56, 1.6, skinShad, 0.32);
+  // Strong realistic mentolabial shadow under lower lip (defines chin!)
+  softOval(ctx, cx, mouthY + 5.2 * lipFull, mouthW * 0.58, 2.2, skinShad, 0.46);
 
-  // 8) Soft Natural Facial Hair
+  // 8) Realistic Facial Hair / 5-O'Clock Shadow
   const fh = p.facialHair || "none";
   if (fh !== "none") {
-    const fhCol = mixRgb(browRgb, skinDeep, 0.22);
+    const fhCol = mixRgb(browRgb, skinDeep, 0.30);
     if (fh === "stubble_light" || fh === "stubble") {
-      const a = fh === "stubble_light" ? 0.16 : 0.32;
-      softOval(ctx, cx, 75, 16.0, 9.0, fhCol, a);
-      softOval(ctx, cx - 15, 67, 6.5, 9.0, fhCol, a * 0.82);
-      softOval(ctx, cx + 15, 67, 6.5, 9.0, fhCol, a * 0.82);
-      softOval(ctx, cx, mouthY - 2.4, mouthW * 0.95, 1.6, fhCol, a * 0.95);
+      const a = fh === "stubble_light" ? 0.16 : 0.34;
+      softOval(ctx, cx, 102, 22, 13, fhCol, a);
+      softOval(ctx, cx - 20, 91, 9, 13, fhCol, a * 0.82);
+      softOval(ctx, cx + 20, 91, 9, 13, fhCol, a * 0.82);
+      softOval(ctx, cx, mouthY - 3.2, mouthW * 0.96, 2.2, fhCol, a * 0.95);
     } else if (fh === "beard") {
-      softOval(ctx, cx, 76, 16.5, 10.0, fhCol, 0.80);
-      softOval(ctx, cx - 15, 66, 6.5, 10.5, fhCol, 0.74);
-      softOval(ctx, cx + 15, 66, 6.5, 10.5, fhCol, 0.74);
+      softOval(ctx, cx, 104, 23, 14, fhCol, 0.82);
+      softOval(ctx, cx - 21, 90, 9, 14, fhCol, 0.76);
+      softOval(ctx, cx + 21, 90, 9, 14, fhCol, 0.76);
       ctx.fillStyle = rgba(fhCol, 0.80);
-      ctx.fillRect(cx - mouthW - 1, mouthY - 3.6, mouthW * 2 + 2, 2.3);
-      ctx.fillStyle = rgba(lipLower, 0.74);
-      ctx.fillRect(cx - mouthW * 0.65, mouthY + 0.4, mouthW * 1.3, 1.8);
+      ctx.fillRect(cx - mouthW - 1, mouthY - 4.8, mouthW * 2 + 2, 3.0);
+      ctx.fillStyle = rgba(lipLower, 0.72);
+      ctx.fillRect(cx - mouthW * 0.65, mouthY + 0.5, mouthW * 1.3, 2.2);
     } else if (fh === "goatee") {
-      softOval(ctx, cx, mouthY + 5.8, 6.5, 4.8, fhCol, 0.74);
-      ctx.fillStyle = rgba(fhCol, 0.74);
-      ctx.fillRect(cx - mouthW, mouthY - 3.5, mouthW * 2, 2.2);
+      softOval(ctx, cx, mouthY + 7.5, 8.5, 6.2, fhCol, 0.76);
+      ctx.fillStyle = rgba(fhCol, 0.76);
+      ctx.fillRect(cx - mouthW, mouthY - 4.6, mouthW * 2, 2.8);
     } else if (fh === "mustache") {
-      ctx.fillStyle = rgba(fhCol, 0.78);
-      ctx.fillRect(cx - mouthW - 1, mouthY - 3.6, mouthW * 2 + 2, 2.4);
+      ctx.fillStyle = rgba(fhCol, 0.80);
+      ctx.fillRect(cx - mouthW - 1, mouthY - 4.6, mouthW * 2 + 2, 3.0);
     }
   }
 
-  // 9) Optional Freckles & Age Lines
+  // 9) Freckles & Age Lines (subtle realistic nasolabial folds even in late 20s)
   if (p.freckles) {
     ctx.fillStyle = rgba(mulRgb(skinDeep, 0.95), 0.34);
-    for (let i = 0; i < 20; i++) {
-      const fx = cx + (hash2(i, 3, 91) - 0.5) * 32;
-      const fy = 52 + hash2(i, 7, 91) * 9;
-      ctx.fillRect(Math.round(fx), Math.round(fy), 1, 1);
+    for (let i = 0; i < 24; i++) {
+      const fx = cx + (hash2(i, 3, 91) - 0.5) * 44;
+      const fy = 68 + hash2(i, 7, 91) * 12;
+      ctx.fillRect(Math.round(fx), Math.round(fy), 1.5, 1.5);
     }
   }
-  if (age > 42) {
-    const aK = clamp((age - 42) / 38, 0, 1);
-    ctx.strokeStyle = rgba(skinShad, 0.28 * aK);
-    ctx.lineWidth = 0.9;
+  const ageFold = clamp((age - 24) / 48, 0.08, 1);
+  ctx.strokeStyle = rgba(skinShad, 0.24 * ageFold);
+  ctx.lineWidth = 1.4;
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(cx + s * 8.5, noseBotY + 0.5);
+    ctx.quadraticCurveTo(cx + s * 15, mouthY - 1, cx + s * 13, mouthY + 5.5);
+    ctx.stroke();
+  }
+  if (age > 40) {
+    const aK = clamp((age - 40) / 38, 0, 1);
+    ctx.strokeStyle = rgba(skinShad, 0.32 * aK);
+    ctx.lineWidth = 1.1;
     for (let k = 0; k < 2; k++) {
-      ctx.beginPath(); ctx.moveTo(cx - 12, 29 + k * 3.5); ctx.quadraticCurveTo(cx, 28 + k * 3.5, cx + 12, 29 + k * 3.5); ctx.stroke();
-    }
-    for (const s of [-1, 1]) {
-      ctx.beginPath(); ctx.moveTo(cx + s * 6.0, noseBotY + 0.5); ctx.quadraticCurveTo(cx + s * 11, mouthY - 1, cx + s * 9.5, mouthY + 4.5); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx - 16, 38 + k * 5); ctx.quadraticCurveTo(cx, 37 + k * 5, cx + 16, 38 + k * 5); ctx.stroke();
     }
   }
 
-  for (const ex of [16, W - 16]) {
-    softOval(ctx, ex, 51, 3.6, 6.2, skinWarm, 0.65);
-    softOval(ctx, ex, 51, 1.8, 3.8, skinDeep, 0.45);
+  // 10) Ears painted cleanly on side bands
+  for (const ex of [21, SW - 21]) {
+    softOval(ctx, ex, 68, 4.8, 8.2, skinWarm, 0.65);
+    softOval(ctx, ex, 68, 2.4, 5.0, skinDeep, 0.50);
   }
 
-  quantizePS1(ctx, W, H, 28, 0.42, 0.014, 31);
-  return toPS1Tex(c);
+  // Downsample 128x128 -> true low-pixel-count 64x64 PS1 face texture + 15-bit PS1 dither!
+  const out = makeCanvas(W, H), octx = out.getContext("2d");
+  octx.imageSmoothingEnabled = true;
+  octx.drawImage(sc, 0, 0, W, H);
+  quantizePS1(octx, W, H, 22, 0.56, 0.030, 31);
+  return toPS1Tex(out);
 }
 
 /* ============================================================================
@@ -482,8 +567,8 @@ export function paintSkinTexture(p) {
   const W = 32, H = 32;
   const c = makeCanvas(W, H), ctx = c.getContext("2d");
   const skin = resolveSkinRgb(p);
-  const hi = mixRgb(skin, [255, 245, 232], 0.14);
-  const sh = mulRgb(skin, 0.80, 0.74, 0.72);
+  const hi = mixRgb(skin, [250, 238, 226], 0.12);
+  const sh = mulRgb(skin, 0.76, 0.70, 0.68);
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, rgba(hi, 1));
   g.addColorStop(0.5, rgba(skin, 1));
@@ -491,67 +576,67 @@ export function paintSkinTexture(p) {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
   const gx = ctx.createLinearGradient(0, 0, W, 0);
-  gx.addColorStop(0, rgba(sh, 0.28));
-  gx.addColorStop(0.45, rgba(hi, 0.16));
-  gx.addColorStop(1, rgba(sh, 0.30));
+  gx.addColorStop(0, rgba(sh, 0.34));
+  gx.addColorStop(0.45, rgba(hi, 0.14));
+  gx.addColorStop(1, rgba(sh, 0.36));
   ctx.fillStyle = gx;
   ctx.fillRect(0, 0, W, H);
-  quantizePS1(ctx, W, H, 24, 0.42, 0.018, 53);
+  quantizePS1(ctx, W, H, 20, 0.50, 0.030, 53);
   return toPS1Tex(c);
 }
 
 /* ============================================================================
-   3. PURE-CODE PS1 HAIR STRAND TEXTURE (64x64)
+   3. PURE-CODE PS1 HAIR STRAND TEXTURE (48x48 — gritty photo-like locks)
    ============================================================================ */
 export function paintHairTexture(hairColor) {
-  const W = 64, H = 64;
+  const W = 48, H = 48;
   const c = makeCanvas(W, H), ctx = c.getContext("2d");
-  const base = hexToRgb(hairColor || "#d4ad64");
-  const dark = mulRgb(base, 0.58, 0.54, 0.50);
-  const mid = base;
-  const light = mixRgb(base, [255, 250, 230], 0.36);
+  const base = hexToRgb(hairColor || "#b89a64");
+  const dark = mulRgb(base, 0.50, 0.46, 0.43);
+  const mid = mulRgb(base, 0.92, 0.90, 0.88);
+  const light = mixRgb(base, [242, 234, 212], 0.28);
 
   const grad = ctx.createLinearGradient(0, 0, 0, H);
   grad.addColorStop(0.00, rgba(dark, 1));
-  grad.addColorStop(0.20, rgba(mid, 1));
-  grad.addColorStop(0.36, rgba(light, 1));
-  grad.addColorStop(0.56, rgba(mid, 1));
-  grad.addColorStop(0.88, rgba(mulRgb(base, 0.78), 1));
+  grad.addColorStop(0.22, rgba(mid, 1));
+  grad.addColorStop(0.38, rgba(light, 1));
+  grad.addColorStop(0.58, rgba(mid, 1));
+  grad.addColorStop(0.86, rgba(mulRgb(base, 0.72), 1));
   grad.addColorStop(1.00, rgba(dark, 1));
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
   for (let x = 0; x < W; x++) {
     const r = hash2(x, 1, 77);
-    const col = r > 0.66 ? light : r < 0.32 ? dark : mid;
-    ctx.fillStyle = rgba(col, 0.24 + hash2(x, 2, 77) * 0.32);
-    ctx.fillRect(x, 0, 1 + (r > 0.85 ? 1 : 0), H);
+    const col = r > 0.68 ? light : r < 0.34 ? dark : mid;
+    ctx.fillStyle = rgba(col, 0.26 + hash2(x, 2, 77) * 0.34);
+    ctx.fillRect(x, 0, 1, H);
   }
   for (let x = 0; x < W; x += 2) {
-    const sy = 18 + Math.round(Math.sin(x * 0.35) * 4 + hash2(x, 9, 77) * 4);
-    ctx.fillStyle = rgba(light, 0.36);
-    ctx.fillRect(x, sy, 2, 5);
+    const sy = 14 + Math.round(Math.sin(x * 0.4) * 3 + hash2(x, 9, 77) * 3);
+    ctx.fillStyle = rgba(light, 0.26);
+    ctx.fillRect(x, sy, 2, 4);
   }
-  quantizePS1(ctx, W, H, 22, 0.50, 0.022, 79);
+  quantizePS1(ctx, W, H, 18, 0.58, 0.032, 79);
   return toPS1Tex(c);
 }
 
 /* ============================================================================
-   4. PURE-CODE PS1 OUTFIT TEXTURE (64x64)
+   4. PURE-CODE PS1 OUTFIT TEXTURE (64x64 — realistic weathered PS1 fabrics)
    ============================================================================ */
 export const OUTFIT_DEFS = {
-  male_casualsuit01:   { label: "Leather Bomber & Jeans",  top: "#252932", inner: "#ded8cc", bottom: "#27384f", jacket: true,  skirt: false, shorts: false, tie: false, sleeves: "long" },
-  male_casualsuit05:   { label: "Field Jacket & Jeans",    top: "#3e4b36", inner: "#d4cdc0", bottom: "#2c3d52", jacket: true,  skirt: false, shorts: false, tie: false, sleeves: "long" },
-  male_casualsuit06:   { label: "White Tee & Jeans",       top: "#ded9ce", inner: "#ded9ce", bottom: "#2b3e57", jacket: false, skirt: false, shorts: false, tie: false, sleeves: "short" },
-  male_casualsuit03:   { label: "Button Shirt & Chinos",   top: "#4e6478", inner: "#d8d4ca", bottom: "#6a5c4a", jacket: false, skirt: false, shorts: false, tie: false, sleeves: "short", striped: true },
-  male_casualsuit02:   { label: "Knit Sweater & Jeans",    top: "#2b3f54", inner: "#2b3f54", bottom: "#252c36", jacket: false, skirt: false, shorts: false, tie: false, sleeves: "long", knit: true },
-  male_elegantsuit01:  { label: "Tailored Suit & Tie",     top: "#1e2129", inner: "#e4e2dc", bottom: "#1c1f26", jacket: true,  skirt: false, shorts: false, tie: true,  sleeves: "long" },
-  male_worksuit01:     { label: "Work Shirt & Cargo",      top: "#4c5660", inner: "#3c434a", bottom: "#30353a", jacket: false, skirt: false, shorts: false, tie: false, sleeves: "short", pockets: true },
-  female_casualsuit01: { label: "Fitted Tee & Jeans",      top: "#3c5d78", inner: "#3c5d78", bottom: "#2a3c52", jacket: false, skirt: false, shorts: false, tie: false, sleeves: "short" },
-  female_casualsuit02: { label: "Tank & Denim Shorts",     top: "#c9b8a6", inner: "#c9b8a6", bottom: "#365070", jacket: false, skirt: false, shorts: true,  tie: false, sleeves: "none" },
-  female_sportsuit01:  { label: "Sport Top & Leggings",    top: "#4a2a36", inner: "#4a2a36", bottom: "#1d1e24", jacket: false, skirt: false, shorts: false, tie: false, sleeves: "short" },
-  female_elegantsuit01:{ label: "Blouse, Tie & Skirt",     top: "#cbb58e", inner: "#cbb58e", bottom: "#1d1b1a", jacket: false, skirt: true,  shorts: false, tie: true,  sleeves: "short" },
-  female_dress01:      { label: "Retro Fitted Dress",      top: "#4a6e4c", inner: "#4a6e4c", bottom: "#3e5c40", jacket: false, skirt: true,  shorts: false, tie: false, sleeves: "short" }
+  male_casualsuit01:   { label: "Leather Bomber & Jeans",  top: "#22252b", inner: "#cac4b8", bottom: "#243245", jacket: true,  skirt: false, shorts: false, tie: false, sleeves: "long" },
+  male_casualsuit05:   { label: "Field Jacket & Jeans",    top: "#36402f", inner: "#c2bbb0", bottom: "#273547", jacket: true,  skirt: false, shorts: false, tie: false, sleeves: "long" },
+  male_casualsuit06:   { label: "White Tee & Jeans",       top: "#ccc7bc", inner: "#ccc7bc", bottom: "#27374c", jacket: false, skirt: false, shorts: false, tie: false, sleeves: "short" },
+  male_casualsuit03:   { label: "Button Shirt & Chinos",   top: "#465869", inner: "#c8c4ba", bottom: "#5e5243", jacket: false, skirt: false, shorts: false, tie: false, sleeves: "short", striped: true },
+  male_casualsuit02:   { label: "Knit Sweater & Jeans",    top: "#27384a", inner: "#27384a", bottom: "#222830", jacket: false, skirt: false, shorts: false, tie: false, sleeves: "long", knit: true },
+  male_elegantsuit01:  { label: "Tailored Suit & Tie",     top: "#1c1f26", inner: "#d4d2cc", bottom: "#1a1d24", jacket: true,  skirt: false, shorts: false, tie: true,  sleeves: "long" },
+  male_worksuit01:     { label: "Work Shirt & Cargo",      top: "#444d57", inner: "#353b42", bottom: "#2b2f34", jacket: false, skirt: false, shorts: false, tie: false, sleeves: "short", pockets: true },
+  female_casualsuit01: { label: "Fitted Tee & Jeans",      top: "#355269", inner: "#355269", bottom: "#263547", jacket: false, skirt: false, shorts: false, tie: false, sleeves: "short" },
+  female_casualsuit02: { label: "Tank & Denim Shorts",     top: "#b8a898", inner: "#b8a898", bottom: "#304763", jacket: false, skirt: false, shorts: true,  tie: false, sleeves: "none" },
+  female_sportsuit01:  { label: "Sport Top & Leggings",    top: "#422630", inner: "#422630", bottom: "#1b1c21", jacket: false, skirt: false, shorts: false, tie: false, sleeves: "short" },
+  female_elegantsuit01:{ label: "Blouse, Tie & Skirt",     top: "#baa480", inner: "#baa480", bottom: "#1a1817", jacket: false, skirt: true,  shorts: false, tie: true,  sleeves: "short" },
+  female_dress01:      { label: "Retro Fitted Dress",      top: "#426144", inner: "#426144", bottom: "#365038", jacket: false, skirt: true,  shorts: false, tie: false, sleeves: "short" }
 };
 
 export function paintOutfitTexture(p) {
@@ -563,34 +648,38 @@ export function paintOutfitTexture(p) {
   const innerRgb = hexToRgb(def.inner);
   const botRgb = hexToRgb(p.pantsColor || def.bottom);
 
-  const topHi = mixRgb(topRgb, [255, 252, 246], 0.18);
-  const topSh = mulRgb(topRgb, 0.62);
-  const botHi = mixRgb(botRgb, [245, 245, 255], 0.14);
-  const botSh = mulRgb(botRgb, 0.58);
+  const topHi = mixRgb(topRgb, [242, 238, 230], 0.16);
+  const topSh = mulRgb(topRgb, 0.56);
+  const botHi = mixRgb(botRgb, [235, 235, 242], 0.13);
+  const botSh = mulRgb(botRgb, 0.54);
 
   // --- TOP HALF (y = 0..33) ---
   const tg = ctx.createLinearGradient(0, 0, 0, 34);
   tg.addColorStop(0, rgba(topHi, 1));
-  tg.addColorStop(0.65, rgba(topRgb, 1));
+  tg.addColorStop(0.55, rgba(topRgb, 1));
   tg.addColorStop(1, rgba(topSh, 1));
   ctx.fillStyle = tg;
   ctx.fillRect(0, 0, W, 34);
 
   if (def.striped) {
-    ctx.fillStyle = rgba(topHi, 0.25);
+    ctx.fillStyle = rgba(topHi, 0.22);
     for (let y = 2; y < 33; y += 4) ctx.fillRect(0, y, W, 1);
   } else if (def.knit) {
-    ctx.fillStyle = rgba(topSh, 0.22);
+    ctx.fillStyle = rgba(topSh, 0.24);
     for (let x = 0; x < W; x += 3) ctx.fillRect(x, 0, 1, 34);
   }
 
+  // Realistic fabric tension folds under chest & waist
+  ctx.fillStyle = rgba(topSh, 0.26);
+  ctx.fillRect(0, 22, W, 2);
+  ctx.fillRect(0, 28, W, 2);
+
   const cx = 32;
-  ctx.fillStyle = rgba(mulRgb(topRgb, 0.45), 0.65);
+  ctx.fillStyle = rgba(mulRgb(topRgb, 0.42), 0.70);
   ctx.fillRect(cx - 6, 0, 12, 3);
 
   if (def.jacket) {
-    // Sleek tailored open jacket with crisp narrow V-collar opening (never a wide white bib!)
-    const openW = def.tie ? 2.5 : 3.2;
+    const openW = def.tie ? 2.4 : 3.0;
     ctx.fillStyle = rgba(innerRgb, 1);
     ctx.beginPath();
     ctx.moveTo(cx - openW - 1.5, 2);
@@ -600,50 +689,48 @@ export function paintOutfitTexture(p) {
     ctx.closePath();
     ctx.fill();
 
-    // Subtle shading on inner tee
-    ctx.fillStyle = "rgba(40,36,34,0.16)";
-    ctx.fillRect(cx - openW, 2, 1, 30);
-    ctx.fillRect(cx + openW - 1, 2, 1, 30);
+    // Realistic jacket cast shadow onto inner tee
+    ctx.fillStyle = "rgba(25,22,22,0.28)";
+    ctx.fillRect(cx - openW, 2, 1.2, 30);
+    ctx.fillRect(cx + openW - 1.2, 2, 1.2, 30);
 
-    // Jacket zipper / lapel seams
-    ctx.fillStyle = rgba(topSh, 0.92);
+    ctx.fillStyle = rgba(topSh, 0.95);
     ctx.fillRect(cx - openW - 2, 2, 2, 30);
     ctx.fillRect(cx + openW, 2, 2, 30);
-    ctx.fillStyle = rgba(topHi, 0.50);
+    ctx.fillStyle = rgba(topHi, 0.45);
     ctx.fillRect(cx - openW - 3, 3, 1, 28);
     ctx.fillRect(cx + openW + 2, 3, 1, 28);
 
-    // Jacket breast pockets & subtle shoulder yoke highlight
     for (const s of [-1, 1]) {
-      ctx.fillStyle = rgba(topSh, 0.65);
+      ctx.fillStyle = rgba(topSh, 0.68);
       ctx.fillRect(cx + s * 8 - 2, 11, 5, 4);
-      ctx.fillStyle = rgba(topHi, 0.35);
+      ctx.fillStyle = rgba(topHi, 0.30);
       ctx.fillRect(cx + s * 8 - 2, 11, 5, 1);
     }
   } else {
-    ctx.fillStyle = rgba(topSh, 0.40);
+    ctx.fillStyle = rgba(topSh, 0.42);
     ctx.fillRect(cx - 5, 1, 10, 2);
     for (const s of [-1, 1]) {
-      ctx.fillStyle = rgba(topSh, 0.24);
+      ctx.fillStyle = rgba(topSh, 0.28);
       ctx.fillRect(cx + s * 7, 12, 2, 16);
     }
     if (def.pockets) {
       for (const s of [-1, 1]) {
-        ctx.fillStyle = rgba(topSh, 0.65);
+        ctx.fillStyle = rgba(topSh, 0.68);
         ctx.fillRect(cx + s * 6 - 2, 10, 5, 5);
       }
     }
   }
 
   if (def.tie) {
-    ctx.fillStyle = "#18181c";
+    ctx.fillStyle = "#16161a";
     ctx.fillRect(cx - 1, 3, 2, 23);
   }
 
-  // Waist belt & subtle buckle (y = 32..35)
-  ctx.fillStyle = "#1c1816";
+  // Waist belt & weathered buckle
+  ctx.fillStyle = "#181513";
   ctx.fillRect(0, 32, W, 3);
-  ctx.fillStyle = "#9c885c";
+  ctx.fillStyle = "#8a7852";
   ctx.fillRect(cx - 1.5, 32, 3, 3);
 
   // --- BOTTOM HALF (y = 35..63) ---
@@ -656,21 +743,21 @@ export function paintOutfitTexture(p) {
 
   if (def.skirt) {
     for (let x = 0; x < W; x += 4) {
-      ctx.fillStyle = rgba(botSh, 0.55);
+      ctx.fillStyle = rgba(botSh, 0.58);
       ctx.fillRect(x, 35, 1, H - 35);
       ctx.fillStyle = rgba(botHi, 0.22);
       ctx.fillRect(x + 2, 35, 1, H - 35);
     }
   } else {
-    ctx.fillStyle = rgba(botSh, 0.45);
+    ctx.fillStyle = rgba(botSh, 0.50);
     ctx.fillRect(cx - 1, 35, 2, 7);
-    ctx.fillRect(0, 50, W, 2);
-    ctx.fillStyle = rgba(botHi, 0.18);
+    ctx.fillRect(0, 49, W, 2);
+    ctx.fillStyle = rgba(botHi, 0.16);
     ctx.fillRect(cx - 11, 39, 6, 10);
     ctx.fillRect(cx + 5, 39, 6, 10);
   }
 
-  quantizePS1(ctx, W, H, 22, 0.52, 0.022, 101);
+  quantizePS1(ctx, W, H, 20, 0.56, 0.032, 101);
   return toPS1Tex(c);
 }
 
@@ -678,12 +765,12 @@ export function paintOutfitTexture(p) {
    5. PURE-CODE PS1 SHOES & HAT TEXTURES (32x32)
    ============================================================================ */
 export const SHOE_DEFS = {
-  shoes01: { label: "Classic Sneakers", body: "#323a46", sole: "#dfdcdc", accent: "#222832", laces: true },
-  shoes02: { label: "Leather Loafers",  body: "#3d281c", sole: "#1e1612", accent: "#2b1c14", laces: false },
-  shoes03: { label: "Dark Flats",       body: "#1e1c20", sole: "#121014", accent: "#322e36", laces: false },
-  shoes04: { label: "Ankle Boots",      body: "#4a3222", sole: "#1c1816", accent: "#2e1f16", laces: true },
-  shoes05: { label: "Work Boots",       body: "#785330", sole: "#26221e", accent: "#4d351e", laces: true },
-  shoes06: { label: "White Sneakers",   body: "#d6d2c8", sole: "#eceae4", accent: "#2b384c", laces: true }
+  shoes01: { label: "Classic Sneakers", body: "#2c333d", sole: "#cfccc6", accent: "#1e232b", laces: true },
+  shoes02: { label: "Leather Loafers",  body: "#362318", sole: "#1a1310", accent: "#261811", laces: false },
+  shoes03: { label: "Dark Flats",       body: "#1c1a1e", sole: "#100e12", accent: "#2d2a30", laces: false },
+  shoes04: { label: "Ankle Boots",      body: "#422d1f", sole: "#191513", accent: "#291b13", laces: true },
+  shoes05: { label: "Work Boots",       body: "#6b4a2b", sole: "#221e1b", accent: "#45301b", laces: true },
+  shoes06: { label: "White Sneakers",   body: "#c4c0b8", sole: "#dcdad4", accent: "#283345", laces: true }
 };
 
 export function paintShoesTexture(id) {
@@ -691,34 +778,30 @@ export function paintShoesTexture(id) {
   const W = 32, H = 32;
   const c = makeCanvas(W, H), ctx = c.getContext("2d");
   const body = hexToRgb(def.body), sole = hexToRgb(def.sole), acc = hexToRgb(def.accent);
-  // Radial/vertical wrap: u = 0.5 is top instep (laces!), u near 0/1 is bottom sole!
   ctx.fillStyle = rgba(body, 1);
   ctx.fillRect(0, 0, W, H);
-  // Bottom rubber sole strip along u = 0..5 and 27..32
   ctx.fillStyle = rgba(sole, 1);
   ctx.fillRect(0, 0, 5, H);
   ctx.fillRect(W - 5, 0, 5, H);
-  // Accent stripe along sides
-  ctx.fillStyle = rgba(acc, 0.75);
+  ctx.fillStyle = rgba(acc, 0.78);
   ctx.fillRect(6, 0, 3, H);
   ctx.fillRect(W - 9, 0, 3, H);
-  // Crisp laces along top center (x = 12..20)
   if (def.laces) {
-    ctx.fillStyle = "#e6e2da";
+    ctx.fillStyle = "#d8d4cc";
     for (let y = 8; y < 22; y += 3) ctx.fillRect(13, y, 6, 1);
   }
-  quantizePS1(ctx, W, H, 20, 0.48, 0.02, 131);
+  quantizePS1(ctx, W, H, 18, 0.52, 0.028, 131);
   return toPS1Tex(c);
 }
 
 export function paintHatTexture(id) {
   const W = 32, H = 32;
   const c = makeCanvas(W, H), ctx = c.getContext("2d");
-  const base = id === "cap01" ? [38, 52, 74] : id === "beanie01" ? [56, 52, 48] : [54, 44, 38];
+  const base = id === "cap01" ? [34, 46, 64] : id === "beanie01" ? [48, 45, 42] : [48, 39, 34];
   ctx.fillStyle = rgba(base, 1);
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = rgba(mulRgb(base, 0.55), 1);
   ctx.fillRect(0, 20, W, 5);
-  quantizePS1(ctx, W, H, 18, 0.48, 0.025, 149);
+  quantizePS1(ctx, W, H, 18, 0.52, 0.030, 149);
   return toPS1Tex(c);
 }
