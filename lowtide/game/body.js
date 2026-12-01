@@ -122,6 +122,125 @@ export class Body {
   // how high the hips are standing (for paths that start or end on your feet)
   standHip() { this.g.updateMatrixWorld(true); return this.pos("root").y - this.g.position.y; }
 
+  // turn the wrist so the fingers run along fingerDir and the palm faces palmDir.
+  // +local X curls the fingers into the palm, so that curl is aimed opposite the palm.
+  palm(side, fingerDir, palmDir) {
+    const wrist = this.B["wrist_" + side];
+    const tip = this.B["finger3-3_" + side] || this.B["finger3-2_" + side] || this.B["finger3-1_" + side];
+    if (!wrist || !tip) return;
+    this.aim(wrist, tip, fingerDir);
+    wrist.updateMatrixWorld(true);
+    const axis = _c.copy(fingerDir).normalize();
+    const xAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(wrist.getWorldQuaternion(new THREE.Quaternion()));
+    const curl = new THREE.Vector3().crossVectors(xAxis, axis);
+    const want = palmDir.clone().negate();
+    curl.addScaledVector(axis, -curl.dot(axis));
+    want.addScaledVector(axis, -want.dot(axis));
+    if (curl.lengthSq() < 1e-8 || want.lengthSq() < 1e-8) return;
+    curl.normalize(); want.normalize();
+    const ang = Math.atan2(new THREE.Vector3().crossVectors(curl, want).dot(axis), curl.dot(want));
+    if (Math.abs(ang) < 1e-3) return;
+    _q.setFromAxisAngle(axis, ang);
+    wrist.parent.getWorldQuaternion(_p); _pi.copy(_p).invert();
+    wrist.quaternion.premultiply(_p).premultiply(_q).premultiply(_pi);
+    wrist.updateMatrixWorld(true);
+  }
+  // an open, tense hand: fingers long, a little apart, softly curled, thumb off the palm
+  openHand(side, k) {
+    if (k <= 0) return;
+    for (const n of [2, 3, 4, 5]) for (const j of [1, 2, 3]) {
+      const b = this.B[`finger${n}-${j}_${side}`]; if (!b) continue;
+      b.rotateX((j === 1 ? 0.02 : 0.1) * k);
+    }
+    for (const n of [2, 3, 4, 5]) {
+      const b = this.B[`finger${n}-1_${side}`]; if (b) b.rotateZ((n - 3) * 0.045 * k);
+    }
+    const th = this.B[`finger1-1_${side}`];
+    if (th) { th.rotateX(0.05 * k); th.rotateZ((side === "R" ? -1 : 1) * 0.22 * k); }
+  }
+
+  /* Held at gunpoint. Both arms rise straight up on their own side: out just
+     enough to clear the ear, then up, so neither hand crosses the midline or
+     passes through the head. Palms face the gun, fingers open, shoulders up by
+     the ears, weight back on soft knees, a fast shallow breath and a shake.
+     o: { k (0..1, already smoothed), t (seconds), seed } */
+  handsUp(o) {
+    if (!this.ok) return;
+    const k = Math.max(0, Math.min(1, o.k || 0));
+    if (k < 0.001) return;
+    const t = o.t || 0, seed = o.seed || 0;
+    const { f, r } = this.dirs(), up = new THREE.Vector3(0, 1, 0), B = this.B, root = B.root;
+    this.g.updateMatrixWorld(true);
+    const feet = { L: this.pos("foot_L"), R: this.pos("foot_R") };
+    // a small flinch back onto the heels. The mixer rewrites the hips next frame, so this doesn't pile up.
+    root.position.y -= 0.04 * k;
+    root.position.z -= 0.018 * k;
+    this.g.updateMatrixWorld(true);
+    const sh = Math.min(1, k * 1.6);
+    const br = Math.sin(t * 5.6 + seed) * 0.02 * k;
+    const wob = Math.sin(t * 22 + seed) * 0.014 + Math.sin(t * 14.2 + seed * 1.4) * 0.008;
+    const sway = Math.sin(t * 7.6 + seed * 0.6) * 0.028;
+    const flinch = Math.exp(-((((t + seed * 0.37) % 2.6) - 0.04) ** 2) / 0.0018);
+    // chest eases back, chin tucks, eyes stay down on the gun
+    this.turn("spine05", X, -0.04 * k);
+    this.turn("spine04", X, -0.09 * k);
+    this.turn("spine03", X, -0.04 * k + br);
+    this.turn("spine02", X, br * 0.35);
+    this.turn("neck01", X, 0.12 * k);
+    this.turn("neck02", X, 0.07 * k);
+    this.turn("head", X, 0.1 * k);
+    this.turn("head", Y, sway * k);
+    this.turn("head", Z, (0.06 * Math.sin(seed) + wob) * k);
+    this.turn("neck01", Z, wob * 0.45 * k);
+    // shoulders up by the ears
+    this.turn("clavicle_R", Z, -(0.5 * sh + 0.2 * flinch));
+    this.turn("clavicle_L", Z, 0.5 * sh + 0.2 * flinch);
+    this.turn("shoulder01_R", Z, -(0.16 * sh + 0.08 * flinch));
+    this.turn("shoulder01_L", Z, 0.16 * sh + 0.08 * flinch);
+    this.turn("clavicle_R", Y, 0.12 * sh);
+    this.turn("clavicle_L", Y, -0.12 * sh);
+    this.g.updateMatrixWorld(true);
+    for (const side of ["L", "R"]) {
+      const s2 = side === "R" ? 1 : -1;
+      this.solve("upperleg01_" + side, "lowerleg01_" + side, "foot_" + side, feet[side], f.clone().addScaledVector(up, 0.5).addScaledVector(r, s2 * 0.14), k);
+    }
+    const bias = Math.sin(seed * 1.7);
+    const h = k;
+    for (const side of ["R", "L"]) {
+      const s = side === "R" ? 1 : -1;
+      const shld = this.pos("upperarm01_" + side), head = this.pos("head");
+      const elbow0 = this.pos("lowerarm01_" + side), wrist0 = this.pos("wrist_" + side);
+      const armLen = shld.distanceTo(elbow0) + elbow0.distanceTo(wrist0);
+      // a long arm lifting in front of its own shoulder: down, then up, never out into a T and never across
+      const pitch = -1.15 + (2.5 + flinch * 0.05) * h + s * bias * 0.04;
+      const out = r.clone().multiplyScalar(s);
+      const dir = up.clone().multiplyScalar(Math.sin(pitch)).addScaledVector(f, Math.cos(pitch) * 0.85 + 0.06).addScaledVector(out, 0.32);
+      const jx = (Math.sin(t * 19 + seed + s) * 0.55 + Math.sin(t * 34 + seed * 2) * 0.3) * 0.01 * h;
+      const jy = (Math.sin(t * 23.5 + seed * 1.3 + s) * 0.6 + Math.sin(t * 16 + s * 2) * 0.28) * 0.012 * h;
+      dir.addScaledVector(out, jx).addScaledVector(up, jy).addScaledVector(f, Math.sin(t * 28 + seed + s) * 0.008 * h);
+      dir.normalize();
+      const reach = armLen * (0.93 + 0.03 * (0.5 + 0.5 * Math.sin(seed + s)));
+      const target = shld.clone().addScaledVector(dir, reach);
+      // if this frame's hand would clip the skull, push it out on its own side
+      const skull = head.clone().addScaledVector(up, 0.05);
+      const ab = target.clone().sub(shld), len2 = ab.lengthSq() || 1;
+      const u = Math.max(0, Math.min(1, skull.clone().sub(shld).dot(ab) / len2));
+      const closest = shld.clone().addScaledVector(ab, u);
+      const gap = closest.distanceTo(skull);
+      if (gap < 0.12 && closest.y > skull.y - 0.08) target.addScaledVector(out, 0.12 - gap + 0.02);
+      // elbow down and a little out, so it never folds across the face
+      const pole = up.clone().multiplyScalar(-0.75).addScaledVector(out, 0.85).addScaledVector(f, -0.2);
+      const w = Math.min(1, k * 2.6);
+      this.arm(side, target, pole, w);
+      if (w > 0.35) {
+        const fingerDir = up.clone().multiplyScalar(-0.35 + 1.3 * h).addScaledVector(r, s * 0.1).addScaledVector(f, 0.16).normalize();
+        const palmDir = f.clone().multiplyScalar(0.92).addScaledVector(up, 0.12).addScaledVector(r, s * -0.08).normalize();
+        this.palm(side, fingerDir, palmDir);
+        this.openHand(side, Math.min(1, (w - 0.35) / 0.4));
+      }
+    }
+  }
+
   /* sitting. s: { phase: "down" | "seated" | "up", t (seconds into the phase), seat (seat top height, m),
      back (how far behind the feet the hips land, m), hands (0..1 on the thighs), tSeated (for the breathing),
      recline (lean back once seated, rad) }. The person's group stands where the feet are, facing out. */
