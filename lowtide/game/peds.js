@@ -20,6 +20,7 @@ import { lanePoint, linkPath, laneEndPos } from "./world.js?v=dev";
 import { AMBIENT, BUMP, PANIC, STRUCK, SHOVE, FIGHT, WON, BACKOFF, BRAWL } from "./lines.js?v=dev";
 const HANDS = ["Don't shoot!", "Okay, okay! Take it easy!", "Please, I've got kids!", "Whoa, whoa, whoa!", "I don't want any trouble!"];
 import { findBones, Ragdoll, ik, wpos } from "./rig.js?v=dev";
+import { Body } from "./body.js?v=dev";
 import { crunch } from "./ps1.js?v=dev";
 // the same diet main.js puts everyone on at startup, for people made after it (the street's sleepers): no sheen or clearcoat
 // (left on, they were the only people on the big physical shader, which some GPUs at high quality turned into a smear across the screen)
@@ -395,11 +396,27 @@ export async function spawnPeds(scene, world, o = {}) {
   // on top of the clips: hands up, a phone to the ear, a look left and right at the kerb
   let phone = null;
   function poseExtras(pd, g, dt) {
-    if (!(pd.hands > 0) && !pd.calling && !pd.waiting) { if (pd.phoneOn) { pd.phoneOn = false; if (phone && phone.userData.pd === pd) phone.visible = false; } return; }
+    // gunK eases the surrender in (a startle) and back down. The hands timer is only "still aimed".
+    pd.gunK = pd.gunK || 0;
+    const wantUp = pd.hands > 0.12 ? 1 : 0;
+    pd.gunK += (wantUp - pd.gunK) * Math.min(1, dt * (wantUp ? 9 : 5.5));
+    if (pd.gunK < 0.001) pd.gunK = 0;
+    if (!(pd.gunK > 0) && !pd.calling && !pd.waiting) { if (pd.phoneOn) { pd.phoneOn = false; if (phone && phone.userData.pd === pd) phone.visible = false; } return; }
     const B = pd.B || (pd.B = findBones(g)); if (!B) return; g.updateMatrixWorld(true);
     wpos(B.head, A); F.set(Math.sin(g.rotation.y), 0, Math.cos(g.rotation.y)); RT.set(-F.z, 0, F.x);
-    if (pd.hands > 0) {   // both hands up beside the head
-      for (const [arm, s] of [[B.armR, -1], [B.armL, 1]]) { Bv.copy(A).addScaledVector(U, 0.22).addScaledVector(RT, s * 0.24).addScaledVector(F, 0.06); POLE.set(0, -1, 0).addScaledVector(RT, s * 1); ik(arm, Bv, POLE, Math.min(1, pd.hands * 3)); }
+    // only on a frame the mixer just wrote the bones: the pose adds to that, and would pile up otherwise
+    if (pd.gunK > 0 && pd.mixed !== false) {
+      if (pd.gunSeed == null) pd.gunSeed = Math.random() * Math.PI * 2;
+      const body = Body.of(g);
+      if (body && body.ok) body.handsUp({ k: pd.gunK, t: clock, seed: pd.gunSeed });
+      else {
+        // same idea on a rig Body doesn't know: each hand straight up on its own side
+        for (const [arm, s] of [[B.armR, 1], [B.armL, -1]]) {
+          Bv.copy(A).addScaledVector(U, 0.34).addScaledVector(RT, s * 0.2).addScaledVector(F, 0.08);
+          POLE.copy(RT).multiplyScalar(s).addScaledVector(U, -0.15).addScaledVector(F, -0.4);
+          ik(arm, Bv, POLE, Math.min(1, pd.gunK * 2.6));
+        }
+      }
     } else if (pd.calling) {   // the phone at the ear
       Bv.copy(A).addScaledVector(RT, -0.1).addScaledVector(U, -0.02).addScaledVector(F, 0.03); POLE.set(0, -1, 0).addScaledVector(RT, -1); ik(B.armR, Bv, POLE, 1);
       if (!phone) { phone = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.11, 0.015), new THREE.MeshLambertMaterial({ color: 0x141418, emissive: 0x223344 })); scene.add(phone); }
