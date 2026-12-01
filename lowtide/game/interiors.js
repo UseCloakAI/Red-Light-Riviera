@@ -281,7 +281,7 @@ export class Interiors {
     const wk = this.people.find((q) => q.worker && !q.dead && !q.incap && !q.armed && !q.surrender);
     if (!wk) return null;
     const P = this.player.pos, wp = wk.h.group.position;
-    if (Math.hypot(P.x - wp.x, P.z - wp.z) < 2.9) return { x: wp.x, z: wp.z, wk, menu: SHOP_MENUS[I.kind] };
+    if (Math.hypot(P.x - wp.x, P.z - wp.z) < 2.4) return { x: wp.x, z: wp.z, wk, menu: SHOP_MENUS[I.kind] };
     return null;
   }
   openShop(menu) {
@@ -438,6 +438,13 @@ export class Interiors {
       }
     }
     const busy = this.fadeT > 0 || (this.vehicles && this.vehicles.driving);
+    const n = busy ? null : this.near();
+    // Always prioritize leaving when standing right at the exit door
+    if (n && n.exit) {
+      this.showPrompt(n, camera);
+      if (input.hit("KeyE")) { this.cut(() => { if (this.inside) this.leave(); }); return true; }
+      return false;
+    }
     // Shop / service counter prompt
     const shop = busy ? null : this.counterNear();
     if (shop) {
@@ -452,11 +459,9 @@ export class Interiors {
       if (input.hit("KeyE")) { this.startWatch(seat); return true; }
       return false;
     }
-    const n = busy ? null : this.near();
     this.showPrompt(n, camera);
     if (!n || !input.hit("KeyE")) return false;
-    if (n.exit) this.cut(() => { if (this.inside) this.leave(); });
-    else if (this.police && this.police.wanted) { if (this.hud.subtitle) this.hud.subtitle("Not with the cops on you."); }
+    if (this.police && this.police.wanted) { if (this.hud.subtitle) this.hud.subtitle("Not with the cops on you."); }
     else this.cut(() => { if ((this.vehicles && this.vehicles.driving) || (this.police && this.police.wanted) || (this.player && this.player.down)) return; this.enter(n); });
     return true;
   }

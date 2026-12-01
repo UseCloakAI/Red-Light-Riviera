@@ -143,13 +143,14 @@ export class Routines {
     }
     if (p.role === "sitter") { const a = this.free("sit"); if (a) { this.take(p, a, now); return; } }
     if (p.role === "pool") { const a = this.free("pool"); if (a) { this.take(p, a, now); return; } }
+    if (p.role === "clerk" || p.role === "waiter") { pd.mode = "stand"; pd.wait = 10 + R() * 10; return; }
     if (now && !p.act) {
-      // no matching act in a small room: place safely inside the room instead of (0,0,0)
+      // no matching act in a small room: place deeper inside the room, clear of the doorway
       const [dx, dz] = this.room.door || [this.room.w / 2, 1.5];
-      pd.h.group.position.set(this.ox + dx, 0, this.oz + Math.min(this.room.d - 1.2, dz + 1.8));
-      pd.h.group.rotation.y = 0;
+      const fx = dx < this.room.w / 2 ? Math.min(this.room.w - 1.0, dx + 1.8) : Math.max(1.0, dx - 1.8);
+      pd.h.group.position.set(this.ox + fx, 0, this.oz + Math.min(this.room.d - 1.2, Math.max(dz + 2.6, this.room.d * 0.55)));
+      pd.h.group.rotation.y = Math.PI;
     }
-    if (p.role === "waiter") { pd.mode = "stand"; pd.wait = 8 + R() * 10; return; }
     pd.mode = "stand"; pd.wait = 3 + R() * 4;
   }
   leave(p) {

@@ -997,28 +997,48 @@ export async function buildWorld(scene, opts = {}) {
   }
   instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.04, 0.04, 2.4, 4).translate(0, 1.2, 0), new THREE.ConeGeometry(1.4, 0.6, 8).translate(0, 2.4, 0)]), L({ color: 0xffffff, flatShading: true }), umbrellas);
 
-  // Elevated Tideline Timber Boardwalk (runs along south beach promenade, seamlessly joins Tideline Pier)
+  // Elevated Tideline Timber Boardwalk: smooth continuous curved ribbon flush with Tideline Avenue sidewalk (zero gap, zero blocks!)
   const wood = ptex(canvas(32, 32, (g, w, h) => { g.fillStyle = "#7a5e44"; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 4) { g.fillStyle = `rgba(0,0,0,${0.12 + R() * 0.16})`; g.fillRect(0, y, w, 1); } speckle(g, w, h, 120, 0.16, R); }));
+  const BW_X0 = -260, BW_X1 = 148, BW_N = -0.35, BW_S = 4.45, BW_Y = KERB + 0.04;
   {
-    const bwWood = wood.clone(); bwWood.needsUpdate = true; bwWood.repeat.set(38, 1.5);
-    const bwDeck = [], bwPosts = [], bwY = 0.28;
-    const stepX = 12;
-    for (let x = -260; x < 148; x += stepX) {
-      const x1 = Math.min(148, x + stepX), xm = (x + x1) / 2, segW = x1 - x;
-      const zm = promenade(xm) + 2.6;
-      bwDeck.push(new THREE.BoxGeometry(segW + 0.15, 0.24, 4.4).translate(xm, bwY - 0.12, zm));
-      platformBox(x - 0.1, zm - 2.25, x1 + 0.1, zm + 2.25, bwY);
-      // support pilings beneath the timber deck
-      bwPosts.push(new THREE.CylinderGeometry(0.11, 0.13, 1.4, 5).translate(x + 1, bwY - 0.82, zm - 1.8));
-      bwPosts.push(new THREE.CylinderGeometry(0.11, 0.13, 1.4, 5).translate(x + 1, bwY - 0.82, zm + 1.8));
-      // wooden stair steps down onto Tideline Beach every ~60 m (skipping pier opening)
-      if (((Math.round(x + 260) % 60) === 0) && (xm < PIER.x0 - 8 || xm > PIER.x1 + 8)) {
-        bwDeck.push(new THREE.BoxGeometry(4.2, 0.14, 1.1).translate(xm, 0.08, zm + 2.75));
-        platformBox(xm - 2.1, zm + 2.2, xm + 2.1, zm + 3.3, 0.15);
+    const bwWood = wood.clone(); bwWood.needsUpdate = true; bwWood.wrapS = bwWood.wrapT = THREE.RepeatWrapping;
+    const pos = [], norm = [], uv = [], bwPosts = [], bwSteps = [];
+    const pushQuad = (a, b, c, d, nx, ny, nz, u0, u1, v0, v1) => {
+      pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+      for (let k = 0; k < 6; k++) norm.push(nx, ny, nz);
+      uv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
+    };
+    const seg = 2.5;
+    let arc = 0, prevX = BW_X0, prevZN = promenade(BW_X0) + BW_N, prevZS = promenade(BW_X0) + BW_S;
+    for (let x = BW_X0 + seg; x <= BW_X1 + 0.01; x += seg) {
+      const cx = Math.min(BW_X1, x);
+      const zN = promenade(cx) + BW_N, zS = promenade(cx) + BW_S;
+      const dArc = Math.hypot(cx - prevX, (zN + zS - prevZN - prevZS) * 0.5);
+      const u0 = arc / 2.2, u1 = (arc + dArc) / 2.2;
+      // Top smooth curved plank deck (CCW from +Y, flush with sidewalk on north edge)
+      pushQuad([prevX, BW_Y, prevZN], [prevX, BW_Y, prevZS], [cx, BW_Y, zS], [cx, BW_Y, zN], 0, 1, 0, u0, u1, 0, 1.5);
+      // South timber fascia skirt down into the beach sand (CCW from +Z)
+      pushQuad([prevX, BW_Y, prevZS], [prevX, -0.35, prevZS], [cx, -0.35, zS], [cx, BW_Y, zS], 0, 0, 1, u0, u1, 0, 0.35);
+      // North low edge lip meeting the concrete sidewalk cleanly (CCW from -Z)
+      pushQuad([cx, BW_Y, zN], [cx, 0, zN], [prevX, 0, prevZN], [prevX, BW_Y, prevZN], 0, 0, -1, u0, u1, 0, 0.2);
+      // Support pilings along the beach side every ~10 m
+      if (Math.floor((cx - BW_X0) / 10) !== Math.floor((prevX - BW_X0) / 10)) {
+        bwPosts.push(new THREE.CylinderGeometry(0.11, 0.13, 1.3, 5).translate(cx, BW_Y - 0.72, zS - 0.35));
       }
+      // Wooden beach-access stair ramps every ~60 m (skipping pier opening)
+      if (Math.floor((cx - BW_X0) / 60) !== Math.floor((prevX - BW_X0) / 60) && (cx < PIER.x0 - 8 || cx > PIER.x1 + 8)) {
+        bwSteps.push(new THREE.BoxGeometry(4.2, 0.14, 1.0).translate(cx, 0.06, zS + 0.5));
+        platformBox(cx - 2.1, zS - 0.1, cx + 2.1, zS + 1.05, 0.1);
+      }
+      arc += dArc; prevX = cx; prevZN = zN; prevZS = zS;
     }
-    add(new THREE.Mesh(mergeGeometries(bwDeck), L({ map: bwWood })), false, true);
-    add(new THREE.Mesh(mergeGeometries(bwPosts), L({ color: 0x4a382a })), false, false);
+    const bwGeo = new THREE.BufferGeometry();
+    bwGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    bwGeo.setAttribute("normal", new THREE.Float32BufferAttribute(norm, 3));
+    bwGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    add(new THREE.Mesh(bwGeo, L({ map: bwWood })), false, true);
+    if (bwSteps.length) add(new THREE.Mesh(mergeGeometries(bwSteps), L({ map: bwWood })), false, true);
+    if (bwPosts.length) add(new THREE.Mesh(mergeGeometries(bwPosts), L({ color: 0x4a382a })), false, false);
   }
 
   // Lit 220 m Tideline Pier + Enterable Ruelas Bait & Ice
@@ -1118,6 +1138,10 @@ export async function buildWorld(scene, opts = {}) {
     const by = bridgeDeckY(x, z);
     if (by !== null) return by;
     if (x > PIER.x0 && x < PIER.x1 && z > PIER.z0 && z < PIER.z1) return PIER.y;
+    if (x >= BW_X0 && x <= BW_X1) {
+      const pz = promenade(x);
+      if (z >= pz + BW_N && z <= pz + BW_S) return BW_Y;
+    }
     const py = platformY(x, z);
     if (py > -1e6) return py;
     if (inMarina(x, z)) return SEA;
