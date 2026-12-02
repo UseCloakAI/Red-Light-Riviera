@@ -3,6 +3,7 @@
    neon blades, hill foundation skirts, walkable Bellwether backyards), and 5
    authored landmark builders (Hospital, Precinct, Club Velvet, Gun Shop, Chop Shop). */
 import * as THREE from "three";
+import { suburbHouse } from "./ext_suburb.js?v=dev";
 
 const C = (h, k = 0) => new THREE.Color(h).multiplyScalar(1 - k);
 const pick = (R, a) => a[(R() * a.length) | 0];
@@ -385,49 +386,12 @@ export function tank(kit, F, r, H, col) {
 
 /* ---------- Bellwether Houses (walkable backyards, porch posts, hill skirts) ---------- */
 export function house(kit, F, W, D, R, o = {}) {
-  const B = kit.B, fl = R() < 0.42 ? 2 : 1, H = fl * 3, wall = C(pick(R, PALETTES.house)), tileRoof = R() < 0.6;
-  const bw = Math.min(W - 4, 9 + R() * 3), bd = Math.min(D - 6, 8 + R() * 3), u0 = R() < 0.5 ? 0.5 : W - bw - 0.5, v0 = 1.2;
-  const siding = R() < 0.55;
-  F.skirt(B.concrete, u0, u0 + bw, v0, v0 + bd, o.skirt || 0);
-  F.box(siding ? B.siding : B.stucco, null, u0, u0 + bw, v0, v0 + bd, 0, H, wall, null, siding ? 8 : 16, siding ? 6 : 14);
-  const rm = tileRoof ? B.tile : B.shingle, rc = C("#ffffff");
-  if (R() < 0.5) F.hip(rm, u0 - 0.5, u0 + bw + 0.5, v0 - 0.5, v0 + bd + 0.5, H, 2.2, rc);
-  else F.gable(rm, u0 - 0.5, u0 + bw + 0.5, v0 - 0.5, v0 + bd + 0.5, H, 2.2, rc, true, siding ? B.siding : B.stucco, wall);
-
-  const solid = [[u0, u0 + bw, v0, v0 + bd, H]];
-  // attached garage
-  const gu = u0 < 1 ? u0 + bw + 0.3 : u0 - 4.3;
-  if (gu > 0 && gu + 4 < W) {
-    F.skirt(B.concrete, gu, gu + 4, v0 + 0.5, v0 + 6.5, o.skirt || 0);
-    F.box(B.stucco, B.roof, gu, gu + 4, v0 + 0.5, v0 + 6.5, 0, 2.8, wall, C("#6e6a64"), 16, 14, "brl");
-    F.wall(B.door, gu, v0 + 0.5, gu + 4, v0 + 0.5, 0, 2.6, C("#ffffff"), 4, 2.6);
-    F.wall(B.stucco, gu, v0 + 0.5, gu + 4, v0 + 0.5, 2.6, 2.8, wall);
-    solid.push([gu, gu + 4, v0 + 0.5, v0 + 6.5, 2.8]);
-  }
-  // covered front porch with REAL support posts and wooden deck slab
-  const pu0 = u0 + bw * 0.25, pu1 = u0 + bw * 0.75, sk = o.skirt || 0;
-  F.skirt(B.concrete, pu0, pu1, v0 - 1.9, v0, sk);
-  F.slab(B.wood, B.wood, pu0, pu1, v0 - 1.9, v0, 0, 0.16, C("#8a6e52"));
-  F.slab(B.plain, B.plain, pu0, pu1, v0 - 1.9, v0, 2.6, 2.8, C("#D8D0C2"));
-  for (const pu of [pu0 + 0.12, pu1 - 0.26]) { F.box(B.plain, null, pu, pu + 0.14, v0 - 1.82, v0 - 1.68, 0.16, 2.6, C("#D8D0C2"), null, 4, 4); solid.push([pu, pu + 0.14, v0 - 1.82, v0 - 1.68, 2.6]); }
-
-  // low front yard picket/stucco fence with wide open driveway & walkway gaps
-  if (R() < 0.72) {
-    for (const [a, b] of [[0, pu0 - 0.6], [pu1 + 0.6, W]]) {
-      if (b - a > 1.2) { F.skirt(B.concrete, a, b, -0.5, -0.38, sk); F.slab(B.plain, B.plain, a, b, -0.5, -0.38, 0, 0.95, C("#CEC6B8")); solid.push([a, b, -0.5, -0.38, 0.95]); }
-    }
-  }
-  // rimmed backyard swimming pool (walkable backyard!)
-  const pool = D - v0 - bd > 8 && R() < 0.5 ? { u0: u0 + 1, u1: u0 + Math.min(bw, 8), v0: v0 + bd + 2.5, v1: v0 + bd + 6.2 } : null;
-  if (pool) {
-    F.skirt(B.concrete, pool.u0 - 0.45, pool.u1 + 0.45, pool.v0 - 0.45, pool.v1 + 0.45, sk);
-    F.slab(B.concrete, B.concrete, pool.u0 - 0.45, pool.u1 + 0.45, pool.v0 - 0.45, pool.v1 + 0.45, 0, 0.14, C("#C4BCB0"));
-    F.top(B.water, pool.u0, pool.u1, pool.v0, pool.v1, 0.15, C("#ffffff"), 4);
-  }
-  return {
-    h: H + 2.2, pool, yard: true, solid,
-    doors: [{ u: u0 + bw / 2, v: v0, kind: "house", name: "House", u0, u1: u0 + bw, depth: bd, face: siding ? "siding" : "stucco", ws: u0 }]
-  };
+  // Spend exactly the R() draws the old builder did (keeps the rest of the city layout stable);
+  // all styling comes from a local stream seeded by them (see ext_suburb.js).
+  const q = [];
+  for (let i = 0; i < 9; i++) q.push(R());
+  if (D - 1.2 - Math.min(D - 6, 8 + q[4] * 3) > 8) q.push(R());
+  return suburbHouse(kit, F, W, D, q, o, PALETTES);
 }
 
 /* ---------- 5 Authored Landmarks (Hospital, Precinct, Club Velvet, Gun Shop, Chop Shop) ---------- */
