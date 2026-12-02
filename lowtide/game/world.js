@@ -469,7 +469,10 @@ export async function buildWorld(scene, opts = {}) {
         F.box(B.plain, B.plain, u - 0.78, u - 0.6, v - 0.2, v, 0, 2.48, fc, fc, 8, 8);
         F.box(B.plain, B.plain, u + 0.6, u + 0.78, v - 0.2, v, 0, 2.48, fc, fc, 8, 8);
         F.box(B.plain, B.plain, u - 0.78, u + 0.78, v - 0.22, v, 2.3, 2.48, fc, fc, 8, 8);
-        F.skirt(B.concrete, u - 0.95, u + 0.95, v - 0.7, v, skirt);
+        // the stoop's own foundation: only as deep as the ground right under it (the building's whole-lot skirt
+        // depth made a tall dark pillar under every door on a slope)
+        { const ys = [[u - 0.95, v - 0.7], [u + 0.95, v - 0.7], [u - 0.95, v], [u + 0.95, v]].map(([a, b]) => { const q = F.p(a, b, 0); return terrainY(q[0], q[2]); });
+          const dep = F.o[1] - Math.min(...ys); if (dep > 0.05) F.skirt(B.concrete, u - 0.95, u + 0.95, v - 0.7, v, dep + 0.15); }
         F.slab(B.concrete, B.concrete, u - 0.95, u + 0.95, v - 0.7, v, 0, 0.06, sc);
         F.box(B.lamp, B.lamp, u - 0.12, u + 0.12, v - 0.3, v - 0.04, 2.62, 2.8, null, null, 8, 8);
       }
