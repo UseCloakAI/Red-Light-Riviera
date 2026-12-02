@@ -28,7 +28,9 @@ const SAY = {
   stop: ["Police! Stop right there!", "Freeze!", "Stay where you are!"],
   armed: ["Drop the weapon!", "Suspect is armed!", "Put it down, now!"],
   shoot: ["Shots fired, shots fired!", "Take cover!", "Open fire!"],
-  arrest: ["Hands where I can see them!", "Get on the ground!", "You're under arrest."],
+  arrest: ["Hands where I can see them!", "Get on the ground!", "You're under arrest.", "Stop resisting!"],
+  tase: ["Taser! Taser! Taser!", "Don't move or I'll tase you!", "Deploying taser!"],
+  baton: ["Stop resisting!", "Stay down!", "Get on the ground!"],
   chase: ["We've got a runner!", "Don't make this harder!", "Stop running!"],
   lost: ["We lost them.", "Suspect's gone. Stand down."],
   search: ["Visual lost! Switching to grid search.", "Lost eyes on the suspect, sweeping the block."],
@@ -62,10 +64,42 @@ function copGun() {
   g.add(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 0.17).translate(0, 0.02, 0.06), m), new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.09, 0.04).translate(0, -0.03, 0), m));
   return g;
 }
-function copBaton() {
-  const g = new THREE.Group(), m = new THREE.MeshLambertMaterial({ color: 0x18181c });
-  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.52, 6).rotateX(Math.PI / 2).translate(0, 0, 0.22), m));
+function copTaser() {
+  const g = new THREE.Group(), yel = new THREE.MeshLambertMaterial({ color: 0xf0c21a }), blk = new THREE.MeshLambertMaterial({ color: 0x181a1e });
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.052, 0.15).translate(0, 0.024, 0.055), yel));
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.042).translate(0, -0.03, 0), blk));
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.034, 0.03).translate(0, 0.024, 0.14), blk));
   return g;
+}
+function copBaton() {
+  const g = new THREE.Group(), m = new THREE.MeshLambertMaterial({ color: 0x18181c }), grip = new THREE.MeshLambertMaterial({ color: 0x2a2c32 });
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.019, 0.56, 6).rotateX(Math.PI / 2).translate(0, 0, 0.24), m));
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.14, 6).rotateX(Math.PI / 2).translate(0, 0, 0.02), grip));
+  return g;
+}
+let _taseAC = null;
+function taseSound() {
+  try {
+    const S = window.LT_SET;
+    const vol = S ? ((S.get("master") ?? 100) / 100) * ((S.get("sfx") ?? 100) / 100) : 1;
+    if (vol <= 0.01) return;
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    if (!_taseAC) _taseAC = new AC();
+    if (_taseAC.state === "suspended") _taseAC.resume();
+    const ac = _taseAC, t = ac.currentTime;
+    const o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), g = ac.createGain(), f = ac.createBiquadFilter();
+    o.type = "sawtooth"; o.frequency.setValueAtTime(145, t);
+    lfo.type = "square"; lfo.frequency.setValueAtTime(42, t);
+    lg.gain.value = 0.09 * vol;
+    f.type = "bandpass"; f.frequency.setValueAtTime(1850, t); f.Q.value = 1.6;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.14 * vol, t + 0.02);
+    g.gain.setValueAtTime(0.12 * vol, t + 0.36);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.52);
+    lfo.connect(lg); lg.connect(g.gain);
+    o.connect(f); f.connect(g); g.connect(ac.destination);
+    o.start(t); lfo.start(t); o.stop(t + 0.54); lfo.stop(t + 0.54);
+  } catch (e) { /* audio blocked */ }
 }
 function swatCarbine() {
   const g = new THREE.Group(), m = new THREE.MeshLambertMaterial({ color: 0x15171c }), grip = new THREE.MeshLambertMaterial({ color: 0x262930 });
@@ -112,6 +146,7 @@ export class Police {
       pd.gun = copGun(); pd.gun.visible = false; this.scene.add(pd.gun);
       pd.shotgun = shotgunModel(); pd.shotgun.visible = false; this.scene.add(pd.shotgun);
       pd.carbine = swatCarbine(); pd.carbine.visible = false; this.scene.add(pd.carbine);
+      pd.taser = copTaser(); pd.taser.visible = false; this.scene.add(pd.taser);
       pd.baton = copBaton(); pd.baton.visible = false; this.scene.add(pd.baton);
     }
     this.strips = []; this.stripT = 0; this.searchTime = 0; this.recycleT = 0; this.rockets = [];
@@ -354,6 +389,7 @@ export class Police {
     if (pd.gun) pd.gun.visible = false;
     if (pd.shotgun) pd.shotgun.visible = false;
     if (pd.carbine) pd.carbine.visible = false;
+    if (pd.taser) pd.taser.visible = false;
     if (pd.baton) pd.baton.visible = false;
     if (this.peds && this.peds.clearBody) this.peds.clearBody(pd);
     pd.dead = false; pd.rag = null; pd.incap = null; pd.limp = null; pd.armHurt = 0;
@@ -369,7 +405,7 @@ export class Police {
   climbIn(pd, c, done, rate = 1.3) {
     const k = pd.unit ? pd.unit.cops.indexOf(pd) : 0;
     if (!this.vehicles.copIn || k > 1) return false;
-    if (pd.gun) pd.gun.visible = false; if (pd.shotgun) pd.shotgun.visible = false; if (pd.carbine) pd.carbine.visible = false; if (pd.baton) pd.baton.visible = false;
+    if (pd.gun) pd.gun.visible = false; if (pd.shotgun) pd.shotgun.visible = false; if (pd.carbine) pd.carbine.visible = false; if (pd.taser) pd.taser.visible = false; if (pd.baton) pd.baton.visible = false;
     pd.boarding = true;
     return this.vehicles.copIn(c, pd, k === 1 ? -1 : 1, () => { pd.boarding = false; if (pd.active === "foot" && !pd.dead) done(); }, rate) || (pd.boarding = false);
   }
@@ -379,7 +415,7 @@ export class Police {
       if (u.car !== c) continue;
       for (const pd of u.cops) if (pd.active === "car" && !pd.exiting && !pd.dead) {
         pd.dead = true; pd.hp = 0; pd.active = false; pd.h.group.visible = false;
-        if (pd.gun) pd.gun.visible = false; if (pd.shotgun) pd.shotgun.visible = false; if (pd.carbine) pd.carbine.visible = false; if (pd.baton) pd.baton.visible = false;
+        if (pd.gun) pd.gun.visible = false; if (pd.shotgun) pd.shotgun.visible = false; if (pd.carbine) pd.carbine.visible = false; if (pd.taser) pd.taser.visible = false; if (pd.baton) pd.baton.visible = false;
         this.copsDown = (this.copsDown || 0) + 1;
       }
     }
@@ -532,16 +568,18 @@ export class Police {
     this.tickCops(dt); this.tickHeli(dt); this.tickWreck(dt);
     if (!this.heli && this.heliWaitNext > 0) this.heliWaitNext -= dt;
 
-    // 1-star arrest / surrender logic & HUD status hint
+    // 1-star arrest / surrender logic & HUD status hint (non-lethal: tase, baton, arrest)
     let statusHint = "";
-    if (this.level === 1 && !this.vehicles.driving && !this.armed()) {
+    if (this.level === 1) {
+      const car = this.vehicles.driving ? this.vehicles.car : null;
       const close = this.cops.find((pd) => pd.active === "foot" && !pd.dead && !pd.incap && Math.hypot(pd.h.group.position.x - P.x, pd.h.group.position.z - P.z) < 9);
-      const veryClose = close && Math.hypot(close.h.group.position.x - P.x, close.h.group.position.z - P.z) < 2.1;
-      const holdingX = !!(this.input && this.input.down("KeyX"));
-      if (close) statusHint = holdingX ? "Surrendering..." : "Hold [X] to surrender";
-      if (close && holdingX) { this.busted += dt * 1.6; }
-      else if (veryClose && this.player.speed < 1.2) { this.busted += dt * 0.85; }
-      else this.busted = Math.max(0, this.busted - dt * 0.7);
+      const veryClose = close && Math.hypot(close.h.group.position.x - P.x, close.h.group.position.z - P.z) < (car ? 3.8 : 2.4);
+      const holdingX = !car && !!(this.input && this.input.down("KeyX"));
+      if (close && !car) statusHint = life.knock > 0 ? "Tased — being arrested!" : holdingX ? "Surrendering..." : "Hold [X] to surrender";
+      else if (veryClose && car && Math.abs(car.speed) < 1.6) statusHint = "Police pulling you out!";
+      if (close && holdingX) { this.busted += dt * 1.65; }
+      else if (veryClose && (car ? Math.abs(car.speed) < 1.6 : (life.knock > 0 || this.player.speed < 1.35))) { this.busted += dt * (life.knock > 0 ? 1.45 : 0.95); }
+      else this.busted = Math.max(0, this.busted - dt * 0.55);
       if (this.busted > 1.35) { this.busted = 0; life.bust(); }
     } else {
       this.busted = 0;
@@ -692,7 +730,8 @@ export class Police {
 
   tickCops(dt) {
     const P = this.player.pos, driving = this.vehicles.car;
-    const lethal = this.level >= 2 || (this.level === 1 && this.armed()) || !!(driving && this.level >= 2);
+    // 1★ is strictly non-lethal (arrest, tase, baton beatdown); lethal firearms begin at 2★+
+    const lethal = this.level >= 2;
     const A = new THREE.Vector3(), C = new THREE.Vector3(), F = new THREE.Vector3(), U = new THREE.Vector3(0, 1, 0), RT = new THREE.Vector3();
 
     // if the player aims a firearm directly at a patrolling cop cruiser at 0★, immediately escalate
@@ -718,29 +757,30 @@ export class Police {
     }
 
     const _lq = new THREE.Quaternion();
+    const hideProps = (pd) => { if (pd.gun) pd.gun.visible = false; if (pd.shotgun) pd.shotgun.visible = false; if (pd.carbine) pd.carbine.visible = false; if (pd.taser) pd.taser.visible = false; if (pd.baton) pd.baton.visible = false; };
     for (const pd of this.cops) {
       if (pd.active !== "foot" || pd.boarding) continue;
       const g = pd.h.group;
       if (pd.dead || pd.incap) {
-        if (pd.gun) pd.gun.visible = false; if (pd.shotgun) pd.shotgun.visible = false; if (pd.carbine) pd.carbine.visible = false; if (pd.baton) pd.baton.visible = false;
+        hideProps(pd);
         const bp = pd.rag ? pd.rag.p[0] : g.position;
         if (Math.hypot(bp.x - P.x, bp.z - P.z) > 140) this.despawnCop(pd);
         continue;
       }
       if (pd.armHurt > 0) pd.armHurt = Math.max(0, pd.armHurt - dt);
+      if (pd.swingT > 0) pd.swingT = Math.max(0, pd.swingT - dt);
       const targetX = this.seen ? (driving ? driving.x : P.x) : this.last.x;
       const targetZ = this.seen ? (driving ? driving.z : P.z) : this.last.z;
       const dx = targetX - g.position.x, dz = targetZ - g.position.z, d = Math.hypot(dx, dz) || 1;
-      let goal = null, speed = 0, face = Math.atan2(dx, dz), aiming = false;
-      const arrest = this.level === 1 && !this.armed() && !driving;
+      let goal = null, speed = 0, face = Math.atan2(dx, dz), aiming = false, usingTaser = false;
+      const arrest = this.level === 1 && !driving;
 
       if (pd.state === "return" || this.level === 0) {
         const c = pd.unit && pd.unit.car;
         if (!c || !c.active || c === this.vehicles.car || c.taken) { this.despawnCop(pd); continue; }
         const door = this.doorFor(pd, c); goal = door || { x: c.x, z: c.z }; speed = pd.speed;
         const done = () => {
-          pd.active = "car"; g.visible = false;
-          if (pd.gun) pd.gun.visible = false; if (pd.shotgun) pd.shotgun.visible = false; if (pd.carbine) pd.carbine.visible = false; if (pd.baton) pd.baton.visible = false;
+          pd.active = "car"; g.visible = false; hideProps(pd);
           if (pd.unit.cops.every((q) => q.active !== "foot" || q.dead || q.incap)) {
             if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; }
             c.ai = true; c.siren = false; c.pursue = false; c.taken = false; c.occ = { shirt: 0x1d2a4a, own: true };
@@ -754,8 +794,7 @@ export class Police {
         if (!c || !c.active || c.wreck || c === this.vehicles.car || c.taken) { pd.state = "chase"; continue; }
         const door = this.doorFor(pd, c); goal = door || { x: c.x, z: c.z }; speed = pd.run; face = Math.atan2(goal.x - g.position.x, goal.z - g.position.z);
         const done = () => {
-          pd.active = "car"; g.visible = false;
-          if (pd.gun) pd.gun.visible = false; if (pd.shotgun) pd.shotgun.visible = false; if (pd.carbine) pd.carbine.visible = false; if (pd.baton) pd.baton.visible = false;
+          pd.active = "car"; g.visible = false; hideProps(pd);
           if (pd.unit.cops.every((q) => q.active !== "foot" || q.dead || q.incap)) {
             if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; }
             c.ai = true; c.pursue = true; c.siren = true; c.deployed = false; c.mode = "direct"; c.taken = false; c.speed = 0; c.stopT = 0;
@@ -770,7 +809,7 @@ export class Police {
           for (const q of pd.unit.cops) if (q.active === "foot" && !q.dead && !q.incap) q.state = "board";
         }
         const sees = this.seen && this.world.grid.hit(A.set(g.position.x, g.position.y + 1.6, g.position.z), C.set(targetX, P.y + 1.2, targetZ)).t >= 1;
-        const keep = arrest ? 1.2 : lethal ? (sees ? (pd.arm === "shotgun" ? 6 : pd.arm === "carbine" ? 13 : 10) + (pd.k % 3) : 2.5) : 3;
+        const keep = arrest ? 1.25 : lethal ? (sees ? (pd.arm === "shotgun" ? 6 : pd.arm === "carbine" ? 13 : 10) + (pd.k % 3) : 2.5) : 3;
 
         // reload timer
         if (pd.reloadT > 0) {
@@ -799,32 +838,58 @@ export class Police {
         }
         const sd = spot ? Math.hypot(spot.x - g.position.x, spot.z - g.position.z) : 0;
         if (spot && sd > 0.9) { goal = spot; speed = sd > 6 ? pd.run : pd.speed * 1.45; }
-        else if (!spot && d > keep) { goal = { x: targetX, z: targetZ }; speed = d > 10 ? pd.run * 1.06 : pd.speed * 1.55; }
+        else if (!spot && d > keep) { goal = { x: targetX, z: targetZ }; speed = d > 10 ? pd.run * 1.06 : (arrest ? pd.run * 0.92 : pd.speed * 1.55); }
         pd.inCover = !!(spot && spot.cover && sd < 1.1);
-        aiming = !arrest && sees && d < 48 && pd.reloadT <= 0;
+
+        // 1-star taser at mid-range (2.3..8.5m) when player isn't already knocked down; baton at close range (<= 2.3m)!
+        usingTaser = arrest && sees && d > 2.3 && d < 8.5 && this.life.knock <= 0;
+        aiming = (usingTaser || (!arrest && lethal && sees && d < 48 && pd.reloadT <= 0));
         // only lower weapon when sprinting far away from the suspect (never turn back in a firefight)
-        if (goal && aiming && sd > 8) {
+        if (goal && aiming && !usingTaser && sd > 8) {
           const ga = Math.atan2(goal.x - g.position.x, goal.z - g.position.z), fa = Math.atan2(targetX - g.position.x, targetZ - g.position.z);
           if (Math.abs(Math.atan2(Math.sin(ga - fa), Math.cos(ga - fa))) > 1.35) aiming = false;
         }
         if (pd.inCover && Math.random() < dt * 0.14) this.line(pick(SAY.cover), pd);
-        if (arrest && d < 5) this.line(pick(SAY.arrest), pd);
+        if (arrest && d < 5 && Math.random() < dt * 0.35) this.line(pick(SAY.arrest), pd);
 
-        // 1-star non-lethal baton tackle/shove
-        if (arrest && sees && d < 1.85) {
-          pd.batonT = (pd.batonT || 0) - dt;
-          if (pd.batonT <= 0) {
-            pd.batonT = 1.65;
-            const bdir = new THREE.Vector3(P.x - g.position.x, 0, P.z - g.position.z).normalize();
-            this.player.vel.x += bdir.x * 3.2; this.player.vel.z += bdir.z * 3.2;
-            if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, 0.28);
-            if (this.sfx.punch) this.sfx.punch("fist", 0);
-            if (this.life.health > 18) this.life.damage(4, { point: P.clone().setY(P.y + 1.2), dir: bdir, force: 1.5, cause: "baton" });
-            this.busted += 0.45;
+        // 1-star non-lethal TASER shot at mid-range: zaps & knocks player down so cops rush in to arrest!
+        if (usingTaser) {
+          pd.taseT = (pd.taseT ?? (1.1 + Math.random() * 0.9)) - dt;
+          if (pd.taseT <= 0) {
+            pd.taseT = 4.4 + Math.random() * 2.0;
+            this.line(pick(SAY.tase), pd);
+            taseSound();
+            const m = pd.muzzle || g.position.clone().setY(g.position.y + 1.35);
+            const tdir = new THREE.Vector3(P.x - m.x, 0, P.z - m.z).normalize();
+            if (this.fx) {
+              this.fx.sparks(m, 6, tdir, 5.5, 0x66e8ff, 0.25);
+              this.fx.sparks(new THREE.Vector3(P.x, P.y + 1.1, P.z), 12, tdir.clone().negate(), 3.2, 0x70f0ff, 0.38);
+            }
+            if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, 0.52);
+            // non-lethal tase damage (never kills at 1★) + 1.85s stun knockdown!
+            if (this.life.health > 15) this.life.damage(Math.min(6, this.life.health - 15), { point: P.clone().setY(P.y + 1.1), dir: tdir, force: 0, cause: "taser" });
+            if (!this.life.dead && !this.life.busted) this.life.fling({ point: P.clone().setY(P.y + 1.1), dir: tdir, force: 3.5 }, 1.85);
+            this.busted += 0.65;
           }
         }
 
-        // burst fire & reload cycle (slowed if arm was shot!)
+        // 1-star non-lethal BATON beatdown at close range with animated overhead swing!
+        if (arrest && sees && d <= 2.3) {
+          pd.batonT = (pd.batonT || 0) - dt;
+          if (pd.batonT <= 0) {
+            pd.batonT = 0.95 + Math.random() * 0.25;
+            pd.swingT = 0.42;
+            if (Math.random() < 0.45) this.line(pick(SAY.baton), pd);
+            const bdir = new THREE.Vector3(P.x - g.position.x, 0, P.z - g.position.z).normalize();
+            this.player.vel.x += bdir.x * 3.4; this.player.vel.z += bdir.z * 3.4;
+            if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, 0.35);
+            if (this.sfx.punch) this.sfx.punch("bat", 0);
+            if (this.life.health > 12) this.life.damage(Math.min(7, this.life.health - 12), { point: P.clone().setY(P.y + 1.2), dir: bdir, force: 1.5, cause: "baton" });
+            this.busted += 0.55;
+          }
+        }
+
+        // burst fire & reload cycle (2★+ lethal only, slowed if arm was shot!)
         if (lethal && aiming && pd.reloadT <= 0) {
           pd.fireT -= dt * (pd.armHurt > 0 ? 0.5 : 1);
           if (pd.fireT <= 0) {
@@ -875,16 +940,21 @@ export class Police {
         }
         const aimDir = A.set(targetX - C.x, (P.y + 1.1) - C.y, targetZ - C.z).normalize();
         pd.aimW = (pd.aimW || 0) + ((aiming ? 1 : 0) - (pd.aimW || 0)) * Math.min(1, dt * 8);
-        if (pd.aimW > 0.02) {
+        if (pd.swingT > 0 && arrest && !usingTaser) {
+          // animated overhead baton swing!
+          const sw = Math.sin((1 - pd.swingT / 0.42) * Math.PI);
+          const T = new THREE.Vector3().copy(C).addScaledVector(F, 0.35 + sw * 0.32).addScaledVector(U, 0.42 - sw * 0.58).addScaledVector(RT, -0.18 + sw * 0.22);
+          ik(B.armR, T, new THREE.Vector3(0, -1, 0).addScaledVector(RT, -0.8), 1);
+        } else if (pd.aimW > 0.02) {
           const T = new THREE.Vector3().copy(C).addScaledVector(aimDir, 0.5).addScaledVector(U, 0.12).addScaledVector(RT, -0.04);
           ik(B.armR, T, new THREE.Vector3(0, -1, 0).addScaledVector(RT, -0.8), pd.aimW);
-          ik(B.armL, T.clone().addScaledVector(RT, 0.05).addScaledVector(U, -0.03), new THREE.Vector3(0, -1, 0).addScaledVector(RT, 0.8), pd.aimW);
+          if (!usingTaser) ik(B.armL, T.clone().addScaledVector(RT, 0.05).addScaledVector(U, -0.03), new THREE.Vector3(0, -1, 0).addScaledVector(RT, 0.8), pd.aimW);
         }
         const hand = wpos(B.armR[2], new THREE.Vector3()), fing = wpos(B.armR[3], new THREE.Vector3()).sub(hand).normalize();
         const dir = fing.clone().lerp(aimDir, pd.aimW).normalize();
-        pd.gun.visible = pd.shotgun.visible = pd.carbine.visible = pd.baton.visible = false;
-        const prop = arrest ? pd.baton : (pd.arm === "shotgun" ? pd.shotgun : pd.arm === "carbine" ? pd.carbine : pd.gun);
-        const off = arrest ? 0.04 : (pd.arm === "shotgun" ? -0.12 : pd.arm === "carbine" ? -0.06 : 0.05);
+        hideProps(pd);
+        const prop = usingTaser ? pd.taser : !lethal ? pd.baton : (pd.arm === "shotgun" ? pd.shotgun : pd.arm === "carbine" ? pd.carbine : pd.gun);
+        const off = usingTaser ? 0.04 : !lethal ? 0.04 : (pd.arm === "shotgun" ? -0.12 : pd.arm === "carbine" ? -0.06 : 0.05);
         prop.position.copy(hand).addScaledVector(dir, off); prop.lookAt(prop.position.clone().add(dir)); prop.visible = true;
         pd.muzzle = prop.position.clone().addScaledVector(dir, pd.arm === "shotgun" ? 0.85 : pd.arm === "carbine" ? 0.65 : 0.18);
       }
