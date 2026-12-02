@@ -90,10 +90,17 @@ export async function start(o) {
   let peds = null;
   const gore = new Gore(scene, world);
   const voice = makeVoice(o.sfx);   // eSpeak reads the lines (and does the screaming)
-  if (o.sfx) o.sfx.scream = (who, dist) => voice.scream(who, dist);
+  if (o.sfx) o.sfx.scream = (who, dist, pan) => voice.scream(who, dist, pan || 0);
   const heard = (pd) => (pd ? Math.hypot(pd.h.group.position.x - player.pos.x, pd.h.group.position.z - player.pos.z) : 0);
+  const panOf = (pd) => {
+    if (!pd) return 0;
+    const dx = pd.h.group.position.x - player.pos.x, dz = pd.h.group.position.z - player.pos.z;
+    const d = Math.hypot(dx, dz); if (d < 0.8) return 0;
+    const rx = Math.cos(rig.yaw), rz = -Math.sin(rig.yaw);
+    return Math.max(-0.8, Math.min(0.8, ((dx * rx + dz * rz) / d) * Math.min(1, d / 4)));
+  };
   const pedHooks = { gore, sfx: o.sfx, count: o.peds || (lowLoad ? 10 : 18), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
-  try { peds = await spawnPeds(scene, world, Object.assign(pedHooks, { onSpeak: (t, pd, mood) => { hud.subtitle(t); if (pd) voice.speak(t, pd.voice, heard(pd), mood); }, progress: (k) => o.progress && o.progress(0.82 + k * 0.14) })); }
+  try { peds = await spawnPeds(scene, world, Object.assign(pedHooks, { onSpeak: (t, pd, mood) => { hud.subtitle(t); if (pd) voice.speak(t, pd.voice, heard(pd), mood, { pan: panOf(pd) }); }, progress: (k) => o.progress && o.progress(0.82 + k * 0.14) })); }
   catch (e) { console.warn("Offshore: pedestrians failed to load", e); }
   const cops = [];   // the Marlowe Keys PD: eight officers, kept out of sight until they're needed
   if (peds) try { for (let i = 0; i < (lowLoad ? 6 : 12); i++) { cops.push(await peds.makeCop()); await frame(); } } catch (e) { console.warn("Offshore: police failed to load", e); }
@@ -111,7 +118,7 @@ export async function start(o) {
   const vehicles = new Vehicles({ world, player, rig, camera, hud, peds, sfx: o.sfx, prompt: o.hud.querySelector(".prompt"), scene, fx: arsenal.fx, traffic, low: lowLoad });
   // your health; cars and blasts take it
   const life = new Life({ player, world, rig, hud, root: o.hud, blit, sfx: o.sfx, vehicles });
-  arsenal.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "scared"); };
+  arsenal.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "scared", { pan: panOf(pd) }); };
   // fights: a shove back, a punch landing on you, whether you're down
   arsenal.vehicles = vehicles; arsenal.traffic = traffic;
   pedHooks.isDown = () => life.dead || life.knock > 0;
@@ -129,7 +136,7 @@ export async function start(o) {
   // the police and the wanted level
   police = new Police({ scene, world, player, peds, traffic, vehicles, life, hud, input, sfx: o.sfx || {}, fx: arsenal.fx, arsenal, cops, camera, rig, root: o.hud,
     outfit: () => (player.human && player.human.p && player.human.p.outfit) || "",
-    say: (t, pd) => { hud.subtitle(t); if (pd) voice.speak(t, pd.voice, heard(pd), "angry"); } });
+    say: (t, pd) => { hud.subtitle(t); if (pd) voice.speak(t, pd.voice, heard(pd), "angry", { pan: panOf(pd) }); } });
   vehicles.onCarDestroyed = (c) => police.carDestroyed(c);
   // what the street knows about you: every moving car (for people crossing) and whether you've a gun out (people and drivers react)
   const armedNow = () => { const w = arsenal.weapon; return !!(w && !w.melee); };
@@ -214,7 +221,7 @@ export async function start(o) {
   };
   // interiors: nearly every building's door opens (plus shop menus, robberies, breach squads)
   interiors = new Interiors({ scene, world, player, rig, hud, sfx: o.sfx || {}, npcs, peds, police, vehicles, arsenal, playerLife: life, advanceTime, root: o.hud, gore, fx: arsenal.fx,
-    say: (t, pd) => { hud.subtitle(t); if (pd) voice.speak(t, pd.voice, heard(pd), "calm"); } });
+    say: (t, pd) => { hud.subtitle(t); if (pd) voice.speak(t, pd.voice, heard(pd), pd.surrender ? "scared" : "calm", { pan: panOf(pd), priority: true }); } });
   interiors.on = (e) => { if (e === "near-door") hud.tipOnce("door", "{E} goes in. Nearly every door on the island opens."); };
   // safehouse routines + bed/fridge/stash/caseboard
   const homeLife = new HomeLife({ interiors, player, hud, sfx: o.sfx || {}, camera, playerLife: life, arsenal, police, advanceTime }); interiors.life = homeLife;
@@ -256,7 +263,7 @@ export async function start(o) {
   // the street's small life: bins, litter, people sleeping rough, cats, and talking to people
   const HOLLIS = { female: true, pitch: 1.04, age: 30 };
   const street = new StreetLife({ scene, world, player, rig, peds, vehicles, sfx: o.sfx || {}, root: o.hud, low: lowLoad,
-    say: (t, pd, mood) => { hud.subtitle(t); voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood); } });
+    say: (t, pd, mood) => { hud.subtitle(t); voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood, { pan: panOf(pd), priority: true }); } });
   street.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); };
   try { await street.load(); await street.makePeople(); } catch (e) { console.warn("Offshore: street life failed to load", e); }
   wrap(vehicles, "blast", (x, y, z) => street.blast(x, z));
@@ -266,7 +273,7 @@ export async function start(o) {
   const PA = { female: true, pitch: 0.82, age: 45 };
   const drones = new Drones({ scene, world, player, police, vehicles, life, hud, sfx: o.sfx || {}, rig, root: o.hud, low: lowLoad,
     describe: () => describe(player.human && player.human.p),
-    say: (t, dist, radio) => { hud.subtitle((radio ? "" : "Police drone: ") + t, { priority: !radio }); voice.speak(t, PA, 0, "calm", radio ? undefined : { pa: true }); } });
+    say: (t, dist, radio) => { hud.subtitle((radio ? "" : "Police drone: ") + t, { priority: !radio }); voice.speak(t, PA, radio ? 0 : (dist || 0), "calm", radio ? { priority: true } : { pa: true }); } });
   { const shot1 = arsenal.onShot; arsenal.onShot = (pos, hit) => { shot1(pos, hit); if (!interiors.inside) street.scare(pos.x, pos.z, 35); }; }
   arsenal.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); if (e === "equip:shotgun") hud.tipOnce("equip:pistol", TIPS["equip:pistol"]); };
   let tipClock = 0;

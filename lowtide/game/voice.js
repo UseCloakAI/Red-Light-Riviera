@@ -33,28 +33,116 @@ const MOOD = { calm: { pitch: 0, speed: 0, amp: 100 }, scared: { pitch: 18, spee
 const clean = (t) => t.replace(/[‘’]/g, "'").replace(/[^A-Za-z0-9 .,?!'-]/g, " ").replace(/\s+/g, " ").trim().slice(0, 220);
 
 export function makeVoice(sfx) {
-  let worker = null, seq = 0; const waiting = new Map();
-  try {
-    worker = new Worker(new URL("./voice-worker.js?v=dev", import.meta.url), { type: "module" });
-    worker.onmessage = (e) => { const w = waiting.get(e.data.id); waiting.delete(e.data.id); if (w && e.data.pcm) w(e.data.pcm, e.data.rate); };
-    worker.onerror = (e) => { console.warn("Offshore: voices unavailable", e.message || e); if (worker) worker.terminate(); worker = null; waiting.clear(); };
-  } catch (e) { console.warn("Offshore: voices unavailable", e); }
-  const render = (text, opt, done) => { if (!worker) return; const id = ++seq; waiting.set(id, done); worker.postMessage({ id, text, opt }); if (waiting.size > 12) waiting.delete(waiting.keys().next().value); };
+  let worker = null, seq = 0, inFlight = null, pendingSpeech = null, pendingScream = null;
+  let lastSpeakAt = 0, lastScreamAt = 0, respawnT = 0, watchTimer = null;
+
+  function spawnWorker() {
+    if (worker) { try { worker.terminate(); } catch (_) {} worker = null; }
+    clearTimeout(watchTimer); watchTimer = null;
+    inFlight = null;
+    try {
+      worker = new Worker(new URL("./voice-worker.js?v=dev", import.meta.url), { type: "module" });
+      worker.onmessage = (e) => {
+        clearTimeout(watchTimer); watchTimer = null;
+        const job = inFlight;
+        inFlight = null;
+        if (job && e.data && e.data.id === job.id && e.data.pcm) {
+          try { job.done(e.data.pcm, e.data.rate); } catch (_) {}
+        }
+        pump();
+      };
+      worker.onerror = (e) => {
+        console.warn("Offshore: voice worker error — respawning", e.message || e);
+        scheduleRespawn();
+      };
+    } catch (e) {
+      console.warn("Offshore: voices unavailable", e);
+      worker = null;
+    }
+  }
+
+  function scheduleRespawn() {
+    if (worker) { try { worker.terminate(); } catch (_) {} worker = null; }
+    clearTimeout(watchTimer); watchTimer = null;
+    inFlight = null;
+    const now = performance.now();
+    if (now < respawnT) return;
+    respawnT = now + 800;
+    setTimeout(() => { spawnWorker(); pump(); }, 350);
+  }
+
+  function pump() {
+    if (!worker || inFlight) return;
+    // Always prioritize speech over background screams; drop stale jobs (> 1.4 s old)
+    const now = performance.now();
+    if (pendingSpeech && now - pendingSpeech.at > 1600) pendingSpeech = null;
+    if (pendingScream && now - pendingScream.at > 900) pendingScream = null;
+    const next = pendingSpeech || pendingScream;
+    if (!next) return;
+    if (next === pendingSpeech) pendingSpeech = null; else pendingScream = null;
+    const id = ++seq;
+    inFlight = { id, done: next.done };
+    try {
+      worker.postMessage({ id, text: next.text, opt: next.opt });
+      // Watchdog: if eSpeak ever stalls/OOMs under 5-star chaos, respawn cleanly instead of dying permanently
+      clearTimeout(watchTimer);
+      watchTimer = setTimeout(() => {
+        console.warn("Offshore: voice worker stalled — respawning");
+        scheduleRespawn();
+      }, 3500);
+    } catch (_) {
+      scheduleRespawn();
+    }
+  }
+
+  spawnWorker();
+
+  const enqueue = (kind, text, opt, prio, dist, done) => {
+    if (!worker) spawnWorker();
+    if (!worker) return;
+    const job = { text, opt, prio, dist, at: performance.now(), done };
+    if (kind === "speech") {
+      // Keep the highest-priority or closest pending speech line (never build up an unbounded queue!)
+      if (!pendingSpeech || prio > pendingSpeech.prio || (prio === pendingSpeech.prio && dist < pendingSpeech.dist)) {
+        pendingSpeech = job;
+      }
+    } else {
+      if (!pendingScream || dist < pendingScream.dist) pendingScream = job;
+    }
+    pump();
+  };
+
   return {
     // text in person v's voice (v: { female, pitch, age }), heard from dist metres; mood: calm | scared | angry
-    // opt.pa: a police broadcast (it cuts everyone else off, and nobody talks over it)
+    // opt.pa: a police broadcast; opt.priority: player/interior direct dialogue; opt.pan: stereo pan (-1..1)
     speak(text, v, dist = 0, mood = "calm", opt) {
-      if (!sfx || !sfx.pcm || !text || !v || (dist > 60 && !(opt && opt.pa))) return;
+      const isPa = !!(opt && opt.pa), isPrio = isPa || !!(opt && opt.priority);
+      if (!sfx || !sfx.pcm || !text || !v || (!isPa && dist > 42)) return;
+      const now = performance.now();
+      // Prevent ambient speech spam; priority & PA lines always get through
+      if (!isPrio && now - lastSpeakAt < 450) return;
+      // Don't start rendering a new ambient line if speech is already actively playing
+      if (!isPrio && sfx.speechBusy && sfx.speechBusy(dist)) return;
+      lastSpeakAt = now;
       const b = settingsFor(v), m = MOOD[mood] || MOOD.calm, line = clean(text); if (!line) return;
-      render(line, { variant: b.variant, pitch: clamp(b.pitch + m.pitch, 0, 99), speed: clamp(b.speed + m.speed - (opt && opt.pa ? 25 : 0), 80, 320), amplitude: m.amp, wordgap: mood === "calm" ? 1 : 0 },
-        (pcm, rate) => sfx.pcm(pcm, rate, mood === "calm" ? 0.9 : 1.05, dist, 0, opt));
+      const pan = (opt && typeof opt.pan === "number") ? opt.pan : 0;
+      const prio = isPa ? 3 : isPrio ? 2 : 1;
+      enqueue("speech", line,
+        { variant: b.variant, pitch: clamp(b.pitch + m.pitch, 0, 99), speed: clamp(b.speed + m.speed - (isPa ? 25 : 0), 80, 320), amplitude: m.amp, wordgap: mood === "calm" ? 1 : 0 },
+        prio, dist,
+        (pcm, rate) => sfx.pcm(pcm, rate, mood === "calm" ? 0.88 : 1.0, dist, pan, opt));
     },
     // a scream in their own voice: high, fast, stretched, distorted and shaking
-    scream(v, dist = 0) {
-      if (!sfx || !sfx.pcm || !v || dist > 140) return;
+    scream(v, dist = 0, pan = 0) {
+      if (!sfx || !sfx.pcm || !v || dist > 75) return;
+      const now = performance.now();
+      if (now - lastScreamAt < 420) return;
+      lastScreamAt = now;
       const b = settingsFor(v);
-      render(pick(SCREAMS), { variant: b.variant, pitch: clamp(85 + R() * 14, 0, 99), speed: clamp(230 + R() * 90, 80, 380), amplitude: 200 },
-        (pcm, rate) => sfx.pcm(pcm, rate * (b.female ? 1.12 : 1.05) * (0.96 + R() * 0.08), 1.25, dist, 0, { scream: true }));
+      enqueue("scream", pick(SCREAMS),
+        { variant: b.variant, pitch: clamp(85 + R() * 14, 0, 99), speed: clamp(230 + R() * 90, 80, 380), amplitude: 185 },
+        0, dist,
+        (pcm, rate) => sfx.pcm(pcm, rate * (b.female ? 1.12 : 1.05) * (0.96 + R() * 0.08), 0.85, dist, pan, { scream: true }));
     }
   };
 }
