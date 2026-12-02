@@ -6,6 +6,7 @@
    3. DoubleSide + soft Fresnel edge falloff + near-camera distance fade so standing inside
       or looking up through the beam never clips harshly at the near plane. */
 import * as THREE from "three";
+import { NIGHT } from "./nightlights.js?v=dev";
 
 const LOGV = `
 #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
@@ -127,7 +128,12 @@ export function createSpotlight(opt = {}) {
   spot.scale.set(radius, 1, radius);
 
   beam.userData.spot = spot;
-  return { beam, spot, radius, hitPos: new THREE.Vector3(), blocked: false };
+  // no cone in the air and no decal on the ground: the searchlight is a real light (nightlights.js) that lands on
+  // whatever it points at. The meshes stay (their .visible still says whether the light's on) but never draw.
+  coneMat.visible = false; spotMat.visible = false;
+  const rig = { beam, spot, radius, hitPos: new THREE.Vector3(), blocked: false };
+  NIGHT.searchlights.add(rig);
+  return rig;
 }
 
 export function updateSpotlight(rig, origin, target, world, maxRadius) {
