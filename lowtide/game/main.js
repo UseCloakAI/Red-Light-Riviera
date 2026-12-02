@@ -5,7 +5,7 @@
    affine UV swim, nearest-neighbour posterized textures, baked vertex AO, and
    contact shadows living directly on the 3D models & textures. */
 import * as THREE from "three";
-import { buildWorld, DISTRICT_NAMES } from "./world.js?v=dev";
+import { buildWorld, DISTRICT_NAMES, promenade, MARINA } from "./world.js?v=dev";
 import { buildSky } from "./sky.js?v=dev";
 import { Player, CamRig, Input } from "./player.js?v=dev";
 import { Hud } from "./hud.js?v=dev";
@@ -482,6 +482,20 @@ export async function start(o) {
     if (vehicles.fleet && vehicles.fleet.setNight) vehicles.fleet.setNight(sky.nightFactor);
     NIGHT.night = sky.nightFactor; NIGHT.indoors = !!(interiors && interiors.inside);   // street lamps and headlights (nightlights.js)
     if (o.sfx && o.sfx.weather) o.sfx.weather(sky.rainLevel, indoors);
+    if (o.sfx && o.sfx.ambience) {
+      const px = player.pos.x, pz = player.pos.z;
+      const dSouth = Math.max(0, promenade(px) + 18 - pz);
+      const dNorth = Math.max(0, pz + 386);
+      const dWest = Math.max(0, px + 422);
+      const dEast = Math.max(0, 414 - px);
+      const dMarina = Math.hypot(Math.max(0, MARINA.x0 - px, px - MARINA.x1), Math.max(0, MARINA.z0 - pz));
+      o.sfx.ambience({
+        district: world.districtAt(px, pz),
+        shore: Math.min(dSouth, dNorth, dWest, dEast, dMarina),
+        indoors,
+        night: sky.nightFactor
+      });
+    }
     if (world.props.lampMeshes && world.props.lampMeshes.lI) {
       world.props.lampMeshes.lI.material.opacity = 0.04 + 0.54 * sky.nightFactor;
     }
