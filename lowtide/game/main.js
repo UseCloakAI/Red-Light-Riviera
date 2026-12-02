@@ -451,6 +451,17 @@ export async function start(o) {
     blit.mat.uniforms.uMoodVig.value = Math.min(0.62, baseVig + (rig.dynVig || 0));
     blit.mat.uniforms.uBlurVec.value.copy(rig.blurVec);
     blit.mat.uniforms.uBlurRad.value = rig.blurRad || 0;
+    if (!vehicles.driving && !travel.active) {
+      camera.updateMatrixWorld(false);
+      const pDist = Math.max(0.8, camera.position.distanceTo(player.pos));
+      const pBot = _flashDir.set(player.pos.x, player.pos.y + 0.28, player.pos.z).project(camera);
+      blit.mat.uniforms.uPlayerBot.value.set(pBot.x * 0.5 + 0.5, pBot.y * 0.5 + 0.5);
+      const pTop = _flashDir.set(player.pos.x, player.pos.y + 1.78, player.pos.z).project(camera);
+      blit.mat.uniforms.uPlayerTop.value.set(pTop.x * 0.5 + 0.5, pTop.y * 0.5 + 0.5);
+      blit.mat.uniforms.uPlayerRad.value = Math.min(0.28, Math.max(0.06, 0.42 / (pDist * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)))));
+    } else {
+      blit.mat.uniforms.uPlayerRad.value = 0;
+    }
     blit.mat.uniforms.uMoodTint.value.copy(indoors ? _white : sky.moodTint);
     if (travel.active && travel.alt > 0) { blit.mat.uniforms.uMoodTint.value.lerp(_white, travel.alt); blit.mat.uniforms.uMoodVig.value *= 1 - 0.6 * travel.alt; blit.mat.uniforms.uBlurVec.value.set(0, 0); blit.mat.uniforms.uBlurRad.value = 0; }
     vehicles.env.wetness = sky.wetness;

@@ -100,6 +100,9 @@ export function makeBlit() {
       uMoodVig: { value: 0.24 },
       uBlurVec: { value: new THREE.Vector2(0, 0) },
       uBlurRad: { value: 0 },
+      uPlayerBot: { value: new THREE.Vector2(0.45, 0.25) },
+      uPlayerTop: { value: new THREE.Vector2(0.45, 0.62) },
+      uPlayerRad: { value: 0 },
       // fast-travel "switch" lens: barrel/pincushion, zoom + vertical streak blur,
       // tilt-shift at altitude, cold switch grade, exposure kick, frame tear
       uTravel: { value: 0 }, uLens: { value: 0 }, uZoom: { value: 0 }, uStreak: { value: 0 },
@@ -109,8 +112,8 @@ export function makeBlit() {
     vertexShader: "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader: `
       uniform sampler2D tSrc; uniform vec2 res;
-      uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig, uBlurRad;
-      uniform vec2 uBlurVec;
+      uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig, uBlurRad, uPlayerRad;
+      uniform vec2 uBlurVec, uPlayerBot, uPlayerTop;
       uniform float uTravel, uLens, uZoom, uStreak, uTilt, uGrade, uExpo, uTear, uLift;
       uniform vec3 uMoodTint;
       varying vec2 vUv;
@@ -153,16 +156,24 @@ export function makeBlit() {
         else {
           vec2 mb = uBlurVec + dc * uBlurRad;
           if (dot(mb, mb) > 1e-8) {
-            // Keep the foreground player model (lower-center / slight-left of over-the-shoulder view) crisp
-            vec2 pOff = (vUv - vec2(0.45, 0.44)) * vec2(res.x / max(res.y, 1.0), 1.0);
-            float pMask = mix(0.10, 1.0, smoothstep(0.18, 0.56, length(pOff)));
+            // Exact live projected player capsule: 0.0 blur on the player model!
+            float pMask = 1.0;
+            if (uPlayerRad > 0.001) {
+              vec2 asp = vec2(res.x / max(res.y, 1.0), 1.0);
+              vec2 pa = (vUv - uPlayerBot) * asp, ba = (uPlayerTop - uPlayerBot) * asp;
+              float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+              float d = length(pa - ba * h);
+              pMask = smoothstep(uPlayerRad, uPlayerRad * 2.15, d);
+            }
             mb *= pMask;
-            vec3 acc = c.rgb * 0.36;
-            acc += texture2D(tSrc, clamp(vUv + mb * 0.5, 0.001, 0.999)).rgb * 0.21;
-            acc += texture2D(tSrc, clamp(vUv - mb * 0.5, 0.001, 0.999)).rgb * 0.21;
-            acc += texture2D(tSrc, clamp(vUv + mb, 0.001, 0.999)).rgb * 0.11;
-            acc += texture2D(tSrc, clamp(vUv - mb, 0.001, 0.999)).rgb * 0.11;
-            c.rgb = acc;
+            if (dot(mb, mb) > 1e-8) {
+              vec3 acc = c.rgb * 0.34;
+              acc += texture2D(tSrc, clamp(vUv + mb * 0.5, 0.001, 0.999)).rgb * 0.21;
+              acc += texture2D(tSrc, clamp(vUv - mb * 0.5, 0.001, 0.999)).rgb * 0.21;
+              acc += texture2D(tSrc, clamp(vUv + mb, 0.001, 0.999)).rgb * 0.12;
+              acc += texture2D(tSrc, clamp(vUv - mb, 0.001, 0.999)).rgb * 0.12;
+              c.rgb = acc;
+            }
           }
           if (uAb > 0.001) {
             vec2 o = dc * uAb * 0.018;

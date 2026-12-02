@@ -343,16 +343,16 @@ export class CamRig {
     const wantVig = this.aim * 0.09 + (this.car ? Math.min(0.08, Math.max(0, (Math.abs(this.car.speed) - 16) * 0.003)) : (player.sprinting ? 0.055 : 0));
     this.dynVig += (wantVig - this.dynVig) * (1 - Math.exp(-dt * 6));
 
-    // toggleable very slight motion blur (subtle directional on fast turns + light peripheral radial at high speed)
+    // toggleable slight motion blur (balanced directional on fast turns + light peripheral radial at high speed)
     if (this.motionBlur && dt > 0) {
-      const bx = THREE.MathUtils.clamp(-dYawInput * 0.072, -0.0044, 0.0044);
-      const by = THREE.MathUtils.clamp(dPitchInput * 0.06, -0.0036, 0.0036);
+      const bx = THREE.MathUtils.clamp(-dYawInput * 0.11, -0.0072, 0.0072);
+      const by = THREE.MathUtils.clamp(dPitchInput * 0.09, -0.0058, 0.0058);
       const mbK = 1 - Math.exp(-dt * 20);
       this.blurVec.x += (bx - this.blurVec.x) * mbK;
       this.blurVec.y += (by - this.blurVec.y) * mbK;
       const fwdSpeed = Math.max(0, vx * fx + vz * fz);
-      const wantRad = this.car ? THREE.MathUtils.clamp((Math.abs(this.car.speed) - 16) * 0.00024, 0, 0.0055)
-        : (player.sprinting && fwdSpeed > 3.5 ? 0.0021 : 0);
+      const wantRad = this.car ? THREE.MathUtils.clamp((Math.abs(this.car.speed) - 14) * 0.00034, 0, 0.0085)
+        : (player.sprinting && fwdSpeed > 3.2 ? 0.0036 : 0);
       this.blurRad += (wantRad - this.blurRad) * (1 - Math.exp(-dt * 8));
     } else {
       const mbOff = 1 - Math.exp(-dt * 18);
