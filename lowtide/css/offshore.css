@@ -271,6 +271,7 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 @media (prefers-reduced-motion:reduce){.health.low i{animation:none}.wasted b{transition:none}}
 .prompt{position:absolute;left:0;top:0;opacity:0;transition:opacity .15s;pointer-events:none}
 .prompt.on{opacity:1}
+.prompt .carry-label{position:absolute;left:0;top:0;translate:-50% 10px;font:700 12px/1 var(--fu);color:#FFF5EA;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.8)}.prompt .carry-label:empty{display:none}
 .talkp .tk{position:absolute;left:0;top:0;translate:-50% -100%;display:flex;gap:8px;align-items:center;white-space:nowrap;font:800 13px/1 var(--fu);color:#FFF5EA;background:rgba(7,9,12,.85);border:2px solid var(--gold);padding:6px 9px;box-shadow:0 3px 0 rgba(0,0,0,.4)}
 .talkp .tk kbd{position:static;translate:none;animation:none;display:inline-block;padding:3px 6px;font-size:12px;box-shadow:none;border-width:1px}
 .talkp .tk kbd::after{display:none}

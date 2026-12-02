@@ -137,7 +137,7 @@ export async function spawnPeds(scene, world, o = {}) {
   function revive(pd, near) {
     clearPhone(pd);
     resetInjury(pd);
-    pd.dead = false; pd.rag = null; pd.hp = 100; pd.fear = null; pd.cower = 0; pd.stagger = 0; pd.pause = 0; pd.st = null; pd.down = 0; pd.free = null; pd.anger = 0;
+    pd.dead = false; pd.rag = null; pd.carried = false; pd.hp = 100; pd.fear = null; pd.cower = 0; pd.stagger = 0; pd.pause = 0; pd.st = null; pd.down = 0; pd.free = null; pd.anger = 0;
     pd.calling = null; pd.hands = 0; pd.gunK = 0; if (pd.baseSpeed) pd.speed = pd.baseSpeed;
     place(pd, near); pd.h.group.visible = false;
   }
@@ -267,7 +267,7 @@ export async function spawnPeds(scene, world, o = {}) {
   function toPool(pd) {
     clearPhone(pd);
     resetInjury(pd);
-    Object.assign(pd, { out: false, inCar: null, dead: false, rag: null, hp: 100, fear: null, cower: 0, stagger: 0, pause: 0, down: 0, free: null, anger: 0, calling: null, hands: 0, gunK: 0 });
+    Object.assign(pd, { out: false, inCar: null, dead: false, rag: null, carried: false, hp: 100, fear: null, cower: 0, stagger: 0, pause: 0, down: 0, free: null, anger: 0, calling: null, hands: 0, gunK: 0 });
     if (pd.baseSpeed) pd.speed = pd.baseSpeed;
     pd.h.group.visible = false;
   }
@@ -559,7 +559,8 @@ export async function spawnPeds(scene, world, o = {}) {
         const g = pd.h.group;
         if (pd.inCar) return;   // at the wheel (or getting in or out): vehicles.js has them
         if (pd.cop || pd.npc) {
-          if (pd.dead && pd.rag && g.visible && pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
+          if (pd.dead && pd.carried) { /* carried */ }
+          else if (pd.dead && pd.rag && g.visible && pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
           else if (pd.incap && pd.rag && g.visible) {
             const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
             if (dd < NEAR) {
@@ -597,6 +598,7 @@ export async function spawnPeds(scene, world, o = {}) {
         if (pd.dead) {   // a body: let it fall and settle; clear it away once nobody can see
           const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
           if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); return; }
+          if (pd.carried) return;   // over someone's shoulder: carry.js poses them
           if (dd < NEAR && pd.rag && pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
           return;
         }
@@ -930,7 +932,7 @@ export async function spawnPeds(scene, world, o = {}) {
       if (v < 1.5) return;
       const co = Math.cos(a), sn = Math.sin(a), wx = S.hw * 0.8, wz = S.hl * 0.68, reach = S.hl + 2.5;
       for (const pd of peds) {
-        const Rg = pd.rag; if (!Rg || pd.inCar || !pd.h.group.visible || !Rg.gone) continue;
+        const Rg = pd.rag; if (!Rg || pd.inCar || pd.carried || !pd.h.group.visible || !Rg.gone) continue;
         const h = Rg.p[0]; if (Math.abs(h.x - c.x) > reach || Math.abs(h.z - c.z) > reach) continue;
         Rg.crushT = Rg.crushT || new Float32Array(Rg.p.length).fill(-9);
         for (let i = 0; i < Rg.p.length; i++) {

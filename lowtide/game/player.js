@@ -81,8 +81,9 @@ export class Player {
     let wx = fx * f + rx * s, wz = fz * f + rz * s; const wl = Math.hypot(wx, wz);
     if (wl > 0) { wx /= wl; wz /= wl; }
     const aiming = this.aimYaw !== null;
-    this.sprinting = wl > 0 && !aiming && input.down("ShiftLeft", "ShiftRight");
-    const target = wl ? (aiming ? 2.3 : this.sprinting ? SPRINT : input.down("AltLeft", "ControlLeft") ? WALK : RUN) : 0;
+    this.sprinting = wl > 0 && !aiming && !this.burden && input.down("ShiftLeft", "ShiftRight");
+    // burden: a body over the shoulder (carry.js) slows you to a heavy trudge
+    const target = (wl ? (aiming ? 2.3 : this.sprinting ? SPRINT : input.down("AltLeft", "ControlLeft") ? WALK : RUN) : 0) * (this.burden ? 0.55 : 1);
     const acc = this.ground ? (target > this.speed ? 22 : 30) : 4;
     const k = 1 - Math.exp(-acc * dt * 0.35);
     this.vel.x += (wx * target - this.vel.x) * k; this.vel.z += (wz * target - this.vel.z) * k;
@@ -95,7 +96,7 @@ export class Player {
       this.lean += (THREE.MathUtils.clamp(-d * 0.6, -0.25, 0.25) * (this.speed / SPRINT) - this.lean) * Math.min(1, dt * 8);
     } else this.lean *= 1 - Math.min(1, dt * 8);
 
-    if (this.ground && input.down("Space") && !this._jumpHeld) { this.vel.y = JUMP; this.ground = false; }
+    if (this.ground && !this.burden && input.down("Space") && !this._jumpHeld) { this.vel.y = JUMP; this.ground = false; }
     this._jumpHeld = input.down("Space");
     this.vel.y -= GRAV * dt;
 

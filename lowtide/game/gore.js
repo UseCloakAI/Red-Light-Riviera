@@ -303,7 +303,21 @@ export class Gore {
       L: a.distanceTo(b), axis: b.clone().sub(a).normalize(), roll: (Math.random() - 0.5) * 14, life: 120, drip: 0, splat: false, head: !spec.end, acc: 0 };
     this.parts = this.parts || [];
     this.parts.push(P);
-    while (this.parts.length > 12) this.dropPiece(this.parts.shift());
+    while (this.parts.length > 12) { const k = this.parts.findIndex((q) => !q.held); if (k < 0) break; this.dropPiece(this.parts.splice(k, 1)[0]); }
+  }
+  // a piece in someone's hand: put its two ends exactly here (no physics while held)
+  placePiece(P, a, b) {
+    P.a.copy(a); P.b.copy(b); P.oa.copy(a); P.ob.copy(b); P.rest = 0; P.life = 120;
+    const ax = _tmpS.copy(b).sub(a).normalize();
+    _tmpQ.setFromUnitVectors(P.axis, ax); P.holder.quaternion.premultiply(_tmpQ); P.axis.copy(ax);
+    P.holder.position.copy(P.a);
+  }
+  // let go of it at velocity v (and a tumble)
+  throwPiece(P, v, spin = 3) {
+    P.held = false; P.rest = 0; P.splat = false; P.pooled = false; P.acc = 0;
+    P.oa.copy(P.a).addScaledVector(v, -PH);
+    P.ob.copy(P.b).addScaledVector(v, -PH).add(new THREE.Vector3((Math.random() - 0.5) * spin, Math.random() * spin, (Math.random() - 0.5) * spin).multiplyScalar(PH));
+    P.roll = (Math.random() - 0.5) * 16;
   }
   dropPiece(P) {
     this.scene.remove(P.holder);
@@ -413,7 +427,7 @@ export class Gore {
     if (pd.squashed) { for (const b of pd.squashed) b.scale.set(1, 1, 1); pd.squashed.length = 0; }
     if (pd.stumps) { for (const s of pd.stumps) if (s.parent) s.parent.remove(s); pd.stumps.length = 0; }
     pd.cuts = null; pd.mangled = null; pd.torsoCrushed = false;
-    if (this.parts) this.parts = this.parts.filter((P) => { if (P.pd === pd) { this.dropPiece(P); return false; } return true; });
+    if (this.parts) this.parts = this.parts.filter((P) => { if (P.pd === pd) { if (P.held) { P.pd = null; return true; } this.dropPiece(P); return false; } return true; });
     pd.headless = false; pd.exploded = false;
     this.fountains = this.fountains.filter((f) => f.pd !== pd);
     this.smokers = this.smokers.filter((s) => s.pd !== pd);
@@ -544,6 +558,7 @@ export class Gore {
     // 5. severed parts: a two-point body each, tumbling, bleeding from the cut end, then still
     if (this.parts) for (let i = this.parts.length - 1; i >= 0; i--) {
       const P = this.parts[i];
+      if (P.held) continue;
       if ((P.life -= dt) <= 0) { this.dropPiece(P); this.parts.splice(i, 1); continue; }
       if (P.rest > 3) continue;
       P.acc = Math.min(P.acc + dt, 0.1); let moving = 0;

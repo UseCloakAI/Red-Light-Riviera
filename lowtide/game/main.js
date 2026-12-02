@@ -11,6 +11,7 @@ import { Player, CamRig, Input } from "./player.js?v=dev";
 import { Hud } from "./hud.js?v=dev";
 import { spawnPeds } from "./peds.js?v=dev";
 import { Arsenal } from "./weapons.js?v=dev";
+import { Carry } from "./carry.js?v=dev";
 import { Vehicles } from "./vehicles.js?v=dev";
 import { Traffic } from "./traffic.js?v=dev";
 import { Life, HOSPITAL } from "./life.js?v=dev";
@@ -110,6 +111,8 @@ export async function start(o) {
 
   // Stage 3: weapons
   const arsenal = new Arsenal({ scene, camera, world, player, rig, hud, peds, sfx: o.sfx });
+  const carry = new Carry({ player, camera, gore, peds, world, root: o.hud, sfx: o.sfx, arsenal });   // after the arsenal: its arms go on after the guns'
+  const NO_INPUT = { hit: () => false, down: () => false, keys: new Set(), take: () => [0, 0] };
   // Stage 5, early: the parked cars drive
   const traffic = new Traffic(scene, world, { count: lowLoad ? 10 : 16, sfx: o.sfx });
   // the people at the wheel of the cars near you (real people, seated by vehicles.js)
@@ -256,6 +259,9 @@ export async function start(o) {
     "near-car": "{E} gets in. Every car on the island is unlocked, apparently.",
     melee: "Unarmed, click or {F} throws punches. Land three in a row for a knockout. {4} or the wheel gets the bat, {5} the machete.",
     "equip:melee": "The bat swings wide and hits hard. Click or {F}.",
+    "near-part": "{E} picks it up. Click or {E} again throws it where you're looking.",
+    "near-body": "{E} hoists the body over your shoulder.",
+    "carry:body": "Heavy going: no running, no weapons. {E} sets them down.",
     "equip:machete": "Put the reticle on the neck and swing to take the head off. Arms and legs come off too, easiest once they're down.",
     wanted: "Wanted. Get out of the flashing area on the radar and stay out of sight to lose them. One star, unarmed and still: they'll arrest you.",
     "in-car": "{W} drives, {S} brakes and reverses, {A} {D} steer, {Space} is the handbrake. {E} gets out.",
@@ -277,6 +283,7 @@ export async function start(o) {
     describe: () => describe(player.human && player.human.p),
     say: (t, dist, radio) => { const line = (radio ? "" : "Police drone: ") + t; voice.speak(t, PA, radio ? 0 : (dist || 0), "calm", radio ? { priority: true, onPlay: () => hud.subtitle(line) } : { pa: true, onPlay: () => hud.subtitle(line, { priority: true }) }); } });
   { const shot1 = arsenal.onShot; arsenal.onShot = (pos, hit) => { shot1(pos, hit); if (!interiors.inside) street.scare(pos.x, pos.z, 35); }; }
+  carry.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); };
   arsenal.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); if (e === "equip:shotgun") hud.tipOnce("equip:pistol", TIPS["equip:pistol"]); };
   let tipClock = 0;
   const startTips = (dt) => {
@@ -524,6 +531,9 @@ export async function start(o) {
     }
     if (!indoors) traffic.update(dw, player, vehicles, peds);
     life.update(dt, input, dw); gore.update(dw);
+    // E picks up a severed part or a body; a part is thrown with click or E, a body set down with E
+    carry.update(dw, input, input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0));
+    const hands = carry.holding;
     // hold G to talk to someone (now works on indoor patrons & clerks too)
     const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !busyMenu && !(interiors.fadeT > 0), indoors });
     const usedDoor = input.locked && !life.down && !vehicles.driving && !talking && interiors.update(dt, input, camera);
@@ -531,10 +541,10 @@ export async function start(o) {
     const fading = interiors.fadeT > 0;
     const menuNow = !!interiors.shopMenu;
     if (input.locked && !down) {
-      const used = usedDoor || fading || interiors.watching || interiors.grabbing || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, input));
+      const used = usedDoor || fading || interiors.watching || interiors.grabbing || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, hands ? NO_INPUT : input));
       inCar = vehicles.driving;
-      if (!inCar && !used && !talking) arsenal.update(dt, input);
-      else arsenal.suspend(inCar || homeLife.active || interiors.watching || menuNow || fading);
+      if (!inCar && !used && !talking && !hands) arsenal.update(dt, input);
+      else arsenal.suspend(inCar || homeLife.active || interiors.watching || menuNow || fading || hands);
       startTips(dt);
     } else if (down) {
       vehicles.update(dw, { hit: () => false, down: () => false, keys: new Set() });
@@ -593,7 +603,7 @@ export async function start(o) {
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
     info() { return { calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage }; },
-    rig, world, arsenal, vehicles, traffic, life, gore, get peds() { return peds; }
+    rig, world, arsenal, vehicles, traffic, life, gore, carry, get peds() { return peds; }
   };
   window.__offshore = window.__lowtide = api;   // __lowtide kept for older scripts   // handy in the console; tests drive the player through it
   input.onLock = (locked) => { if (o.onLock) o.onLock(locked); };
