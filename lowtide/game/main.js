@@ -460,8 +460,10 @@ export async function start(o) {
     blit.mat.uniforms.uTime.value = t;
     const baseVig = indoors ? 0.28 : Math.max(0.24, sky.moodVig);
     blit.mat.uniforms.uMoodVig.value = Math.min(0.62, baseVig + (rig.dynVig || 0));
-    blit.mat.uniforms.uBlurVec.value.copy(rig.blurVec);
-    blit.mat.uniforms.uBlurRad.value = rig.blurRad || 0;
+    if (!travel.active) {
+      blit.mat.uniforms.uBlurVec.value.copy(rig.blurVec);
+      blit.mat.uniforms.uBlurRad.value = rig.blurRad || 0;
+    }
     if (!vehicles.driving && !travel.active) {
       camera.updateMatrixWorld(false);
       const pDist = Math.max(0.8, camera.position.distanceTo(player.pos));
@@ -477,7 +479,7 @@ export async function start(o) {
     if (indoors && interiors && interiors.inside && interiors.inside.alarmFlash > 0 && interiors.inside.alarmTint) {
       blit.mat.uniforms.uMoodTint.value.lerp(interiors.inside.alarmTint, Math.min(0.65, interiors.inside.alarmFlash * 0.52));
     }
-    if (travel.active && travel.alt > 0) { blit.mat.uniforms.uMoodTint.value.lerp(_white, travel.alt); blit.mat.uniforms.uMoodVig.value *= 1 - 0.6 * travel.alt; blit.mat.uniforms.uBlurVec.value.set(0, 0); blit.mat.uniforms.uBlurRad.value = 0; }
+    if (travel.active && travel.alt > 0) { blit.mat.uniforms.uMoodTint.value.lerp(_white, travel.alt); blit.mat.uniforms.uMoodVig.value *= 1 - 0.6 * travel.alt; blit.mat.uniforms.uBlurRad.value = 0; }
     vehicles.env.wetness = sky.wetness;
     if (vehicles.fleet && vehicles.fleet.setNight) vehicles.fleet.setNight(sky.nightFactor);
     NIGHT.night = sky.nightFactor; NIGHT.indoors = !!(interiors && interiors.inside);   // street lamps and headlights (nightlights.js)
