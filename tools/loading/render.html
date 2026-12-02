@@ -11,7 +11,7 @@
 import * as THREE from "three";
 import { buildWorld, lanePoint } from "/lowtide/game/world.js";
 import { buildSky } from "/lowtide/game/sky.js";
-import { loadHumanData, Human, HOLLIS } from "/lowtide/game/human.js";
+import { loadHumanData, Human, randomPerson } from "/lowtide/game/human.js";
 import { Arsenal } from "/lowtide/game/weapons.js";
 import { findBones, ik, wpos } from "/lowtide/game/rig.js";
 
@@ -26,33 +26,16 @@ const world = await buildWorld(scene, {}), sky = buildSky(scene, renderer);
 const worldObjs = scene.children.slice();
 const D = await loadHumanData();
 
-/* ---------- the cast ---------- */
-const base = (o) => Object.assign(JSON.parse(JSON.stringify(HOLLIS)), { detail: {} }, o);
-const CAST = {
-  hollis: HOLLIS,
-  dez: base({ sex: 1, age: 42, muscle: 0.45, weight: 0.55, height: 0.45, african: 0.15, asian: 0.1, caucasian: 0.75, tone: 0.18,
-    detail: { jaw: 0.3, nose_width: 0.3, cheeks: 0.2, belly: 0.3 }, hair: "short01", hairColor: "#1a120d", brows: "eyebrow004", browColor: "#1a120d", eyes: "brown", outfit: "male_casualsuit03", shoes: "shoes04" }),
-  calvin: base({ sex: 1, age: 64, muscle: 0.4, weight: 0.62, height: 0.6, african: 0, asian: 0, caucasian: 1, tone: 0.1,
-    detail: { face_fullness: 0.3, jaw: 0.4, chin: 0.2, belly: 0.4, mouth_corners: 0.4 }, hair: "short04", hairColor: "#c9c6bf", brows: "eyebrow002", browColor: "#9a9690", eyes: "lightblue", outfit: "male_elegantsuit01", shoes: "shoes01" }),
-  june: base({ sex: 0, age: 34, muscle: 0.4, weight: 0.38, height: 0.6, african: 0, asian: 0.05, caucasian: 0.95, tone: 0.05,
-    detail: { cheekbones: 0.4, jaw: -0.1, mouth_width: 0.1 }, hair: "long01", hairColor: "#a37a4c", brows: "eyebrow010", browColor: "#5a3d27", eyes: "lightblue", outfit: "female_elegantsuit01", shoes: "shoes03" }),
-  odette: base({ sex: 0, age: 61, muscle: 0.4, weight: 0.6, height: 0.45, african: 0.95, asian: 0, caucasian: 0.05, tone: 0,
-    detail: { face_fullness: 0.25, cheeks: 0.3, eyelid_fold: 0.3 }, hair: "bob02", hairColor: "#8b8a86", brows: "eyebrow007", browColor: "#5a5650", eyes: "brown", outfit: "male_casualsuit02", shoes: "shoes02" }),
-  bernie: base({ sex: 0, age: 55, muscle: 0.6, weight: 0.7, height: 0.5, african: 0, asian: 0, caucasian: 1, tone: 0.12,
-    detail: { face_fullness: 0.4, jaw: 0.35, shoulders: 0.4 }, hair: "bob01", hairColor: "#6a2a1e", brows: "eyebrow003", browColor: "#5a3d27", eyes: "green", outfit: "female_elegantsuit01", shoes: "shoes02" }),
-  wade: base({ sex: 1, age: 52, muscle: 0.65, weight: 0.6, height: 0.55, african: 0, asian: 0, caucasian: 1, tone: 0.35,
-    detail: { jaw: 0.45, nose_bridge: 0.3, neck: 0.4 }, hair: "short03", hairColor: "#7a5634", brows: "eyebrow008", browColor: "#5a3d27", eyes: "grey", outfit: "male_worksuit01", shoes: "shoes05" }),
-  rafi: base({ sex: 1, age: 38, muscle: 0.6, weight: 0.4, height: 0.62, african: 0.1, asian: 0.15, caucasian: 0.75, tone: 0.15,
-    detail: { cheekbones: 0.4, jaw: 0.3, chin: 0.3, face_length: 0.2 }, hair: "short04", hairColor: "#120d0a", brows: "eyebrow011", browColor: "#120d0a", eyes: "brown", outfit: "male_casualsuit02", shoes: "shoes01" }),
-  lionel: base({ sex: 1, age: 57, muscle: 0.3, weight: 0.72, height: 0.4, african: 0.05, asian: 0.05, caucasian: 0.9, tone: 0.2,
-    detail: { face_fullness: 0.5, belly: 0.6, chin: -0.2, eye_size: 0.2 }, hair: "short02", hairColor: "#5a3d27", brows: "eyebrow005", browColor: "#3a2a20", eyes: "blue", outfit: "male_casualsuit03", shoes: "shoes06" })
-};
-
+/* ---------- the cast: random locals for now (seeded, so re-renders match) ---------- */
+function seeded(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const CAST = {};
+for (let i = 0; i < 10; i++) CAST["npc" + i] = randomPerson(seeded(9001 + i * 131));
 /* ---------- places ---------- */
 const { PIER } = world;
 // a spot on a pavement in a district (the n-th long lane there, `along` of the way down it); out points at the road
 function curb(district, pick, side, along) {
   const ls = world.lanes.filter((l) => l.L > 30 && world.districtAt(lanePoint(l, l.L / 2).x, lanePoint(l, l.L / 2).z) === district);
+  if (!ls.length) { console.error("no lanes in", district); return curb("midtown", pick, side, along); }
   const l = ls[pick % ls.length], p = lanePoint(l, along * l.L);
   return { x: p.x, z: p.z, out: [-p.ox, -p.oz] };
 }
@@ -61,20 +44,20 @@ function curb(district, pick, side, along) {
    chars: [who, dx, dz (metres from the spot, in the camera's frame: x right, z toward camera), turn (radians from facing the camera), pose, clip time]
    cam: dist from the spot, height, fov, aim height, azimuth (radians), shift (lateral framing, -1..1 of half width) */
 const SLIDES = [
-  { id: "hollis", spot: () => ({ x: (PIER.x0 + PIER.x1) / 2 - 0.8, z: PIER.z1 - 20, out: [0, -1] }),
-    chars: [["hollis", 0, 0, 0.45, "gun-low", 0.8]], cam: { dist: 2.5, h: 0.75, fov: 28, at: 1.3, az: 2.75, shift: -0.36 } },
-  { id: "dez", spot: () => ({ x: PIER.x1 - 1.0, z: PIER.z1 - 14, out: [1, 0] }),
-    chars: [["dez", 0, 0, -0.35, "hips", 0.5]], cam: { dist: 2.3, h: 0.95, fov: 28, at: 1.35, az: 0.7, shift: 0.34 } },
-  { id: "ashby", spot: () => curb("downtown", 1, "n", 0.45),
-    chars: [["calvin", -0.2, 0, 0.15, "agree", 0.7], ["june", 0.85, -0.75, -0.4, "idle", 1.7]], cam: { dist: 3.4, h: 0.4, fov: 32, at: 1.45, az: 0.85, shift: -0.18 } },
-  { id: "odette", spot: () => curb("tideline", 2, "n", 0.3),
-    chars: [["odette", 0, 0, 0.4, "hips", 0.95]], cam: { dist: 2.4, h: 0.55, fov: 32, at: 1.55, az: 0.9, shift: 0.34 } },
-  { id: "docks", spot: () => curb("port", 0, "n", 0.35),
-    chars: [["bernie", -0.5, 0, 0.35, "hips", 0.4], ["wade", 0.6, -0.7, -0.45, "idle", 1.2]], cam: { dist: 3.5, h: 0.6, fov: 32, at: 1.3, az: 0.8, shift: 0.0 } },
-  { id: "seagrape", spot: () => curb("tideline", 0, "n", 0.7),
-    chars: [["rafi", -0.5, 0, 0.3, "gun-low", 1.3], ["lionel", 0.55, -0.4, -0.5, "headShake", 1.6]], cam: { dist: 3.3, h: 0.5, fov: 33, at: 1.5, az: 0.8, shift: 0.05 } },
-  { id: "showdown", spot: () => curb("midtown", 1, "n", 0.55),
-    chars: [["hollis", 0, 0, 1.25, "gun-aim", 0.4]], cam: { dist: 2.6, h: 1.2, fov: 28, at: 1.4, az: 0.95, shift: -0.3 } }
+  { id: "pier", spot: () => ({ x: (PIER.x0 + PIER.x1) / 2 - 0.8, z: PIER.z1 - 20, out: [0, -1] }),
+    chars: [["npc0", 0, 0, 0.45, "hips", 0.8]], cam: { dist: 2.5, h: 0.75, fov: 28, at: 1.3, az: 2.75, shift: -0.36 } },
+  { id: "downtown", spot: () => curb("downtown", 1, "n", 0.45),
+    chars: [["npc1", -0.2, 0, 0.15, "agree", 0.7], ["npc2", 0.85, -0.75, -0.4, "idle", 1.7]], cam: { dist: 3.4, h: 0.4, fov: 32, at: 1.45, az: 0.85, shift: -0.18 } },
+  { id: "tideline", spot: () => curb("tideline", 2, "n", 0.3),
+    chars: [["npc3", 0, 0, 0.4, "crossed", 0.95]], cam: { dist: 2.4, h: 0.55, fov: 32, at: 1.55, az: 0.9, shift: 0.34 } },
+  { id: "port", spot: () => curb("port", 0, "n", 0.35),
+    chars: [["npc4", -0.5, 0, 0.35, "hips", 0.4], ["npc5", 0.6, -0.7, -0.45, "idle", 1.2]], cam: { dist: 3.5, h: 0.6, fov: 32, at: 1.3, az: 0.8, shift: 0.0 } },
+  { id: "bellwether", spot: () => curb("bellwether", 0, "n", 0.5),
+    chars: [["npc6", 0, 0, -0.35, "headShake", 1.6]], cam: { dist: 2.3, h: 0.95, fov: 28, at: 1.35, az: 0.7, shift: 0.34 } },
+  { id: "midtown", spot: () => curb("midtown", 1, "n", 0.55),
+    chars: [["npc7", -0.5, 0, 0.3, "crossed", 1.3], ["npc8", 0.55, -0.4, -0.5, "agree", 1.6]], cam: { dist: 3.3, h: 0.5, fov: 33, at: 1.5, az: 0.8, shift: 0.05 } },
+  { id: "marina", spot: () => curb("marina", 0, "n", 0.5),
+    chars: [["npc9", 0, 0, 1.1, "idle", 0.4]], cam: { dist: 2.6, h: 1.2, fov: 28, at: 1.4, az: 0.95, shift: -0.3 } }
 ];
 
 /* ---------- ink and paint ---------- */

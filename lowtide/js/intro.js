@@ -296,14 +296,14 @@
     "Press Esc for the map. Marlowe Keys is smaller than it acts."
   ];
   /* ---- the loading screen: the cast, pre-rendered in two layers (tools/loading) ---- */
-  var LD = [
-    { id: "hollis", name: "Hollis Vane", role: "Former Marlowe bar pilot", line: "I'm not a criminal. I'm between licenses." },
-    { id: "dez", name: "Dez Ruelas", role: "Ruelas Bait & Ice, Tideline Pier", line: "Take this. It's for showing people." },
-    { id: "ashby", name: "Calvin and June Ashby", role: "Ashby Tidewater", line: "Port Salt gave this city its name. We're going to give it a future." },
-    { id: "odette", name: "Det. Odette Pruitt", role: "Marine Recovery, Marlowe Keys Public Safety", line: "Bring me something that floats." },
-    { id: "docks", name: "Bernie Szabo and Wade Purcell", role: "Longshore Hall · Purcell Salvage & Tow", line: "I lift what comes. I don't read labels." },
-    { id: "seagrape", name: "Rafi Castellan and Lionel Pike", role: "Ashby Tidewater · The Seagrape Motor Inn", line: "I'll be honest with you, which I don't usually do." },
-    { id: "showdown", name: "Hollis Vane", role: "Port Salt", line: "I say yes. It's a problem." }
+  var LD = [   // placeholder locals until the cast is re-shot
+    { id: "pier", name: "Some Guy", role: "Tideline Pier", line: "I've been banned from three Applebee's. Two of them were the same one." },
+    { id: "downtown", name: "Two Randos", role: "Downtown", line: "We're not lost. We're on a side quest the city didn't approve." },
+    { id: "tideline", name: "A Local", role: "Tideline", line: "My therapist told me to stop feeding the seagulls. My therapist is a seagull." },
+    { id: "port", name: "Dock Guys", role: "Port Salt", line: "If the cops ask, the container was already on fire." },
+    { id: "bellwether", name: "Concerned Resident", role: "Bellwether Bluff", line: "I put my HOA president in a timeshare. Legally." },
+    { id: "midtown", name: "Midtown Couple", role: "Midtown", line: "We met at a tow yard. Romance is whatever doesn't get impounded." },
+    { id: "marina", name: "Boat Lady", role: "Marlowe Marina", line: "I don't own a boat. I just stand here and judge yours." }
   ];
   var ldImg = {}, SHOW = { t: 0, i: -1, order: [] };
   function preloadSlides() {
@@ -321,9 +321,13 @@
     SHOW.i = (SHOW.i + 1) % SHOW.order.length;
     var s = LD[SHOW.order[SHOW.i]], box = $(".ld-slides"), d = document.createElement("div"), dir = SHOW.i % 2 ? 1 : -1;
     d.className = "ld-slide";
-    var bg = ldImg[s.id + "bg"].cloneNode(), fg = ldImg[s.id + "fg"].cloneNode(); d.appendChild(bg); d.appendChild(fg); box.appendChild(d);
+    var bg = ldImg[s.id + "bg"].cloneNode(), fg = ldImg[s.id + "fg"].cloneNode(); d.appendChild(bg);
+    // letterbox: two parallel bars, tilted per slide, between the city and the cast
+    var tilt = ((Math.random() * 2 - 1) * 3.5).toFixed(2), bars = document.createElement("div"); bars.className = "ld-bars"; bars.style.transform = "rotate(" + tilt + "deg)";
+    bars.innerHTML = "<i></i><i></i>"; d.appendChild(bars); d.appendChild(fg); box.appendChild(d);
     if (!RM) {   // parallax: the cast drifts further than the city behind them
       bg.animate([{ transform: "translateX(" + (-1.1 * dir) + "%) scale(1.02)" }, { transform: "translateX(" + (1.1 * dir) + "%) scale(1.05)" }], { duration: 9000, easing: "linear", fill: "both" });
+      bars.animate([{ transform: "rotate(" + tilt + "deg) translateX(" + (-1.8 * dir) + "%)" }, { transform: "rotate(" + tilt + "deg) translateX(" + (1.8 * dir) + "%)" }], { duration: 9000, easing: "linear", fill: "both" });
       fg.animate([{ transform: "translateX(" + (-2.8 * dir) + "%) scale(1.03)" }, { transform: "translateX(" + (2.8 * dir) + "%) scale(1.08)" }], { duration: 9000, easing: "linear", fill: "both" });
     }
     d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: RM ? 300 : 1100, easing: "ease-out", fill: "forwards" });
@@ -358,7 +362,7 @@
     character = character || savedChar();
     if (!character && !fromCreator) return openCreatorScene(true);   // first time: make Hollis yours
     state = "loading-game"; LT.ui.select(); LT.bed(0, 0.5); if (LT.music && LT.music.stop) LT.music.stop(); if (LT.amb && LT.amb.stop) LT.amb.stop(); LT.song.play(1.2);
-    if (!ldImg.hollisbg) preloadSlides();
+    if (!ldImg[LD[0].id + "bg"]) preloadSlides();
     slideStart();
     var tip = $(".ld-tip"), bar = $(".ld-bar i"), k = 0;
     tip.textContent = TIPS[(Math.random() * TIPS.length) | 0];
