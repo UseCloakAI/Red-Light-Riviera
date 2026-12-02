@@ -153,11 +153,15 @@ export function makeBlit() {
         else {
           vec2 mb = uBlurVec + dc * uBlurRad;
           if (dot(mb, mb) > 1e-8) {
-            vec3 acc = c.rgb * 0.30;
-            acc += texture2D(tSrc, clamp(vUv + mb * 0.5, 0.001, 0.999)).rgb * 0.22;
-            acc += texture2D(tSrc, clamp(vUv - mb * 0.5, 0.001, 0.999)).rgb * 0.22;
-            acc += texture2D(tSrc, clamp(vUv + mb, 0.001, 0.999)).rgb * 0.13;
-            acc += texture2D(tSrc, clamp(vUv - mb, 0.001, 0.999)).rgb * 0.13;
+            // Keep the foreground player model (lower-center / slight-left of over-the-shoulder view) crisp
+            vec2 pOff = (vUv - vec2(0.45, 0.44)) * vec2(res.x / max(res.y, 1.0), 1.0);
+            float pMask = mix(0.10, 1.0, smoothstep(0.18, 0.56, length(pOff)));
+            mb *= pMask;
+            vec3 acc = c.rgb * 0.36;
+            acc += texture2D(tSrc, clamp(vUv + mb * 0.5, 0.001, 0.999)).rgb * 0.21;
+            acc += texture2D(tSrc, clamp(vUv - mb * 0.5, 0.001, 0.999)).rgb * 0.21;
+            acc += texture2D(tSrc, clamp(vUv + mb, 0.001, 0.999)).rgb * 0.11;
+            acc += texture2D(tSrc, clamp(vUv - mb, 0.001, 0.999)).rgb * 0.11;
             c.rgb = acc;
           }
           if (uAb > 0.001) {
