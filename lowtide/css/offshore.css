@@ -182,7 +182,18 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 .stars.search i.on{animation:starflash .5s steps(1) infinite}
 @keyframes starflash{50%{color:rgba(247,242,234,.35)}}
 .wasted.busted b{color:#3C6EFF}
-.cash{font:italic 900 30px/1 var(--fd);color:#7CE3A1;text-shadow:0 2px 0 rgba(0,0,0,.6),0 0 12px rgba(0,0,0,.35)}
+.cash-wrap{position:relative;display:inline-flex;flex-direction:column;align-items:flex-end}
+.cash{display:inline-flex;align-items:baseline;justify-content:flex-end;font:italic 900 30px/1 var(--fd);font-variant-numeric:tabular-nums;color:#7CE3A1;text-shadow:0 2px 0 rgba(0,0,0,.6),0 0 12px rgba(0,0,0,.35);transform-origin:right center;transition:transform .28s cubic-bezier(.22,1.28,.36,1),color .22s ease,text-shadow .28s ease;will-change:transform}
+.cash.bump-add{transform:scale(1.14);color:#A8FFCA;text-shadow:0 2px 0 rgba(0,0,0,.65),0 0 18px rgba(124,227,161,.6),0 0 34px rgba(124,227,161,.26)}
+.cash.bump-sub{transform:scale(1.12);color:#FF9494;text-shadow:0 2px 0 rgba(0,0,0,.65),0 0 18px rgba(255,107,107,.55),0 0 30px rgba(255,107,107,.24)}
+.c-sym{display:inline-block;height:1.18em;line-height:1.18em;vertical-align:bottom}
+.c-slot{display:inline-block;position:relative;height:1.18em;line-height:1.18em;overflow:hidden;vertical-align:bottom;padding:0 .07em;margin:0 -.07em}
+.c-slot.rolling{-webkit-mask-image:linear-gradient(to bottom,transparent 0%,#000 16%,#000 84%,transparent 100%);mask-image:linear-gradient(to bottom,transparent 0%,#000 16%,#000 84%,transparent 100%)}
+.c-strip{display:flex;flex-direction:column;will-change:transform}
+.c-strip span{display:block;height:1.18em;line-height:1.18em;text-align:center}
+.cash-delta{position:absolute;right:0;top:100%;margin-top:2px;font:italic 800 19px/1 var(--fd);font-variant-numeric:tabular-nums;letter-spacing:.01em;white-space:nowrap;pointer-events:none;will-change:transform,opacity}
+.cash-delta.add{color:#A8FFCA;text-shadow:0 2px 0 rgba(0,0,0,.75),0 0 14px rgba(124,227,161,.55)}
+.cash-delta.sub{color:#FF7A7A;text-shadow:0 2px 0 rgba(0,0,0,.75),0 0 14px rgba(255,107,107,.5)}
 .area{position:absolute;right:36px;bottom:36px;text-align:right;opacity:0}
 .area b{display:block;font:italic 900 34px/1 var(--fd);text-transform:uppercase;color:#FFF5EA;text-shadow:0 3px 0 rgba(0,0,0,.5)}
 .area span{font-size:12px;letter-spacing:.3em;text-transform:uppercase;opacity:.8}

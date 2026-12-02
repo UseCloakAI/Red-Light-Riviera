@@ -406,5 +406,7 @@ export class CamRig {
       this.blurVec.multiplyScalar(1 - mbOff);
       this.blurRad *= 1 - mbOff;
     }
+    if (this.blurVec.lengthSq() < 2.5e-7) this.blurVec.set(0, 0);
+    if (this.blurRad < 0.0004) this.blurRad = 0;
   }
 }

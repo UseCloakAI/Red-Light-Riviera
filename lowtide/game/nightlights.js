@@ -12,7 +12,7 @@
    in them), so filling them here reaches every shader with no per-material work. */
 import * as THREE from "three";
 
-const NL = 28;
+const NL = 20;
 const P = Array.from({ length: NL }, () => new THREE.Vector4()), D = Array.from({ length: NL }, () => new THREE.Vector4()), C = Array.from({ length: NL }, () => new THREE.Vector4());
 
 // teach the built-in lit shaders the extra lights
@@ -25,16 +25,18 @@ THREE.ShaderChunk.lights_pars_begin += `
 uniform vec4 nlP[NL_N]; uniform vec4 nlD[NL_N]; uniform vec4 nlC[NL_N];
 `;
 THREE.ShaderChunk.lights_fragment_end = `
-{
+if (nlP[0].w > 0.0) {
   vec3 nlAcc = vec3(0.0);
   for (int i = 0; i < NL_N; i++) {
     vec4 Lp = nlP[i]; if (Lp.w <= 0.0) break;
-    vec3 lv = (viewMatrix * vec4(Lp.xyz, 1.0)).xyz - geometryPosition; float dist = length(lv); if (dist >= Lp.w) continue;
-    vec3 l = lv / max(dist, 1e-3); float x = dist / Lp.w; float att = 1.0 - x * x; att *= att;
+    vec3 lv = Lp.xyz - geometryPosition;
+    float d2 = dot(lv, lv); if (d2 >= Lp.w) continue;
+    vec3 l = lv * inversesqrt(max(d2, 1e-6));
+    float att = 1.0 - d2 / Lp.w; att *= att;
     float sp = 1.0; vec4 Ld = nlD[i];
-    if (Ld.w > -1.0) { vec3 dv = normalize((viewMatrix * vec4(Ld.xyz, 0.0)).xyz); sp = smoothstep(Ld.w, Ld.w + (1.0 - Ld.w) * 0.45 + 0.01, dot(-l, dv)); }
+    if (Ld.w > -1.0) { sp = smoothstep(Ld.w, Ld.w + (1.0 - Ld.w) * 0.45 + 0.01, dot(-l, Ld.xyz)); }
     float ndl = saturate(dot(geometryNormal, l) * 0.9 + 0.1);
-    nlAcc += nlC[i].rgb * (nlC[i].a * att * sp * ndl);
+    nlAcc += nlC[i].rgb * (att * sp * ndl);
   }
   reflectedLight.directDiffuse += nlAcc * BRDF_Lambert(material.diffuseColor);
 }
@@ -42,7 +44,7 @@ THREE.ShaderChunk.lights_fragment_end = `
 
 const SODIUM = [1.0, 0.72, 0.42], HEAD = [1.0, 0.94, 0.82], SEARCH = [0.95, 0.97, 1.0];
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const _f = new THREE.Vector3();
+const _f = new THREE.Vector3(), _v = new THREE.Vector3(), _d = new THREE.Vector3();
 
 export const NIGHT = {
   night: 0, indoors: false, lamps: [], cars: [], searchlights: new Set(), _sel: [], _t: 0,
@@ -55,8 +57,19 @@ export const NIGHT = {
   // fill the light list for this frame (call after the cars are drawn, before the scene renders)
   update(cam, heightAt) {
     let n = 0;
-    const put = (x, y, z, r, dx, dy, dz, cos, col, k) => { if (n >= NL || k <= 0.002) return; P[n].set(x, y, z, r); D[n].set(dx, dy, dz, cos); C[n].set(col[0], col[1], col[2], k); n++; };
     if (!this.indoors && cam) {
+      cam.updateMatrixWorld(false);
+      cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+      const inv = cam.matrixWorldInverse;
+      const put = (x, y, z, r, dx, dy, dz, cos, col, k) => {
+        if (n >= NL || k <= 0.002) return;
+        _v.set(x, y, z).applyMatrix4(inv);
+        P[n].set(_v.x, _v.y, _v.z, r * r);
+        if (cos > -1) { _d.set(dx, dy, dz).transformDirection(inv); D[n].set(_d.x, _d.y, _d.z, cos); }
+        else D[n].set(0, 0, 0, -2);
+        C[n].set(col[0] * k, col[1] * k, col[2] * k, 1);
+        n++;
+      };
       // where you're looking: lights near a point a little ahead of the camera matter most
       cam.getWorldDirection(_f); _f.y = 0; _f.normalize();
       const fx = cam.position.x + _f.x * 18, fz = cam.position.z + _f.z * 18, lit = smooth(0.28, 0.7, this.night);
@@ -69,7 +82,7 @@ export const NIGHT = {
       }
       if (lit > 0) {
         const cars = this.cars.sort((a, b) => a.d2 - b.d2);
-        for (let i = 0; i < cars.length && i < 10; i++) { const h = cars[i]; put(h.x, h.y, h.z, 28, h.dx, h.dy, h.dz, 0.84, HEAD, 3.4 * lit * h.k); }
+        for (let i = 0; i < cars.length && i < 8; i++) { const h = cars[i]; put(h.x, h.y, h.z, 28, h.dx, h.dy, h.dz, 0.84, HEAD, 3.4 * lit * h.k); }
         // the street: re-chosen a few times a second (they don't move), faded out toward the edge of the chosen set
         if ((this._t -= 1) <= 0 || !this._sel.length) {
           this._t = 6; const sel = this._sel; sel.length = 0;

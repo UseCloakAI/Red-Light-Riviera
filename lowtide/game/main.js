@@ -58,8 +58,8 @@ export async function start(o) {
   const gritLoad = ps1Load ? (SET.get("ps1Grit") || "classic") : "off";
   const weakGPU = (() => { try { const c = document.createElement("canvas"), gl = c.getContext("webgl2") || c.getContext("webgl"); const ext = gl && gl.getExtension("WEBGL_debug_renderer_info"); const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ""; gl && gl.getExtension("WEBGL_lose_context") && gl.getExtension("WEBGL_lose_context").loseContext();
     return /Intel|Iris|HD Graphics|Radeon (HD|R[579] M|Pro [45]\d\d)|GeForce (GT|9\d\d|[3-7]\d\dM)|Mali|Adreno|PowerVR|SwiftShader|llvmpipe/i.test(name) && !/Apple M|Radeon Pro [5-9]\d{3}/i.test(name) || (navigator.hardwareConcurrency || 8) <= 2; } catch (e) { return false; } })();
-  let slowSeen = false; try { slowSeen = localStorage.getItem("lowtide_slow") === "1"; } catch (e) { /* private window */ }
-  const lowLoad = SET.get("quality") === "low" || (SET.get("quality") !== "high" && (weakGPU || slowSeen));
+  try { localStorage.removeItem("lowtide_slow"); } catch (e) { /* private window */ }
+  const lowLoad = SET.get("quality") === "low" || (SET.get("quality") !== "high" && weakGPU);
   configure(innerWidth / innerHeight, gritLoad);
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", logarithmicDepthBuffer: !lowLoad, stencil: false });
   const ratio = 1;
@@ -83,7 +83,7 @@ export async function start(o) {
   const charM = await charP, player = new Player(scene, world, charM); player.human = charM && charM.human;
   const input = new Input(renderer.domElement);
   const rig = new CamRig(camera, world, player.yaw);
-  const hud = new Hud(o.hud, world);
+  const hud = new Hud(o.hud, world, o.sfx);
   player.onStep = (n, surface) => o.sfx && o.sfx.step && o.sfx.step(0.45 + n * 0.55, surface);
   player.onLand = (v) => o.sfx && o.sfx.step && o.sfx.step(Math.min(1.4, v / 6), player.surface);
   await step(0.82);
@@ -358,7 +358,7 @@ export async function start(o) {
   };
   let fpsCap = 0, viewR = Infinity, cullT = 0;
   const lowKit = (on) => {
-    fpsCap = on ? 30 : 0; viewR = on ? 300 : Infinity;
+    fpsCap = 0; viewR = on ? 300 : Infinity;
     FOG0 = sky.fogDensity * (on ? 1.45 : 1); setFog(0);
     camera.far = on ? 900 : 2800; camera.updateProjectionMatrix(); if (sky.sky) sky.sky.scale.setScalar(on ? 0.36 : 1);
     ROOMS_ON.value = on ? 45 : 1e6;
@@ -432,9 +432,8 @@ export async function start(o) {
     perf.n++; if (perf.n < 45) return;
     perf.sum += dt; if (perf.n < 135) return;
     const avg = perf.sum / 90; perf.n = 0; perf.sum = 0;
-    if (avg < 0.022) return;
+    if (avg < 0.036) return;
     perf.stage++; applyQuality();
-    if (perf.stage === 2) try { localStorage.setItem("lowtide_slow", "1"); } catch (e) { /* not kept */ }
     if (perf.stage === 2) hud.tip("The game was running slow, so it switched to low quality. You can change that in Settings.");
     console.info("Offshore quality step", perf.stage, "avg frame", (avg * 1000).toFixed(1), "ms");
   }

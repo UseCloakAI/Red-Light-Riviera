@@ -162,25 +162,27 @@ export function makeBlit() {
         vec4 c = texture2D(tSrc, uv);
         if (uTravel > 0.5) c.rgb = switchLens(dc);
         else {
-          vec2 mb = uBlurVec + dc * uBlurRad;
-          if (dot(mb, mb) > 1e-8) {
-            // Exact live projected player capsule: 0.0 blur on the player model!
-            float pMask = 1.0;
-            if (uPlayerRad > 0.001) {
-              vec2 asp = vec2(res.x / max(res.y, 1.0), 1.0);
-              vec2 pa = (vUv - uPlayerBot) * asp, ba = (uPlayerTop - uPlayerBot) * asp;
-              float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
-              float d = length(pa - ba * h);
-              pMask = smoothstep(uPlayerRad, uPlayerRad * 2.15, d);
-            }
-            mb *= pMask;
-            if (dot(mb, mb) > 1e-8) {
-              vec3 acc = c.rgb * 0.34;
-              acc += texture2D(tSrc, clamp(uv + mb * 0.5, 0.001, 0.999)).rgb * 0.21;
-              acc += texture2D(tSrc, clamp(uv - mb * 0.5, 0.001, 0.999)).rgb * 0.21;
-              acc += texture2D(tSrc, clamp(uv + mb, 0.001, 0.999)).rgb * 0.12;
-              acc += texture2D(tSrc, clamp(uv - mb, 0.001, 0.999)).rgb * 0.12;
-              c.rgb = acc;
+          if (dot(uBlurVec, uBlurVec) + uBlurRad * uBlurRad > 2.5e-7) {
+            vec2 mb = uBlurVec + dc * uBlurRad;
+            if (dot(mb, mb) > 2.5e-7) {
+              // Exact live projected player capsule: 0.0 blur on the player model!
+              float pMask = 1.0;
+              if (uPlayerRad > 0.001) {
+                vec2 asp = vec2(res.x / max(res.y, 1.0), 1.0);
+                vec2 pa = (vUv - uPlayerBot) * asp, ba = (uPlayerTop - uPlayerBot) * asp;
+                float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+                float d = length(pa - ba * h);
+                pMask = smoothstep(uPlayerRad, uPlayerRad * 2.15, d);
+              }
+              mb *= pMask;
+              if (dot(mb, mb) > 2.5e-7) {
+                vec3 acc = c.rgb * 0.34;
+                acc += texture2D(tSrc, clamp(uv + mb * 0.5, 0.001, 0.999)).rgb * 0.21;
+                acc += texture2D(tSrc, clamp(uv - mb * 0.5, 0.001, 0.999)).rgb * 0.21;
+                acc += texture2D(tSrc, clamp(uv + mb, 0.001, 0.999)).rgb * 0.12;
+                acc += texture2D(tSrc, clamp(uv - mb, 0.001, 0.999)).rgb * 0.12;
+                c.rgb = acc;
+              }
             }
           }
           if (uAb > 0.001) {

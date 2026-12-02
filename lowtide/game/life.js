@@ -155,8 +155,7 @@ export class Life {
     // when arrested, animate from the arrest spot to the police station using the fast-travel switch!
     if (jail && this.travel && this.travel.start({ ok: true, x: H.x, z: H.z, name: STATION.name }, () => {
       if (this.hud) {
-        this.hud.cash = Math.max(0, this.hud.cash - BAIL);
-        this.hud.cashEl.textContent = "$" + this.hud.cash.toLocaleString("en-US");
+        this.hud.addCash(-BAIL);
         if (this.hud.notify) this.hud.notify(STATION.name + " — Bail deducted: -$" + BAIL, 4500);
       }
     }, true)) {
@@ -167,7 +166,7 @@ export class Life {
 
     P.pos.set(H.x, this.world.heightAt(H.x, H.z), H.z); if (this.world.grid) this.world.grid.resolve(P.pos, 0.45); P.pos.y = this.world.heightAt(P.pos.x, P.pos.z); P.vel.set(0, 0, 0); P.yaw = H.yaw;
     if (this.rig) { this.rig.yaw = H.yaw + Math.PI; this.rig.cur = null; }
-    if (this.hud && jail) { this.hud.cash = Math.max(0, this.hud.cash - BAIL); this.hud.cashEl.textContent = "$" + this.hud.cash.toLocaleString("en-US"); if (this.hud.notify) this.hud.notify(STATION.name + " — Bail deducted: -$" + BAIL, 4500); }
-    else if (this.hud) { this.hud.cash = Math.max(0, this.hud.cash - BILL); this.hud.cashEl.textContent = "$" + this.hud.cash.toLocaleString("en-US"); this.hud.subtitle(`Marlowe General. The bill was $${BILL}. They kept your watch.`); }
+    if (this.hud && jail) { this.hud.addCash(-BAIL); if (this.hud.notify) this.hud.notify(STATION.name + " — Bail deducted: -$" + BAIL, 4500); }
+    else if (this.hud) { this.hud.addCash(-BILL); this.hud.subtitle(`Marlowe General. The bill was $${BILL}. They kept your watch.`); }
   }
 }

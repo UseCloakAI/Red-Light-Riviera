@@ -52,14 +52,24 @@ function house(g, s) {
   g.fillStyle = "#0A0A0A"; g.fillRect(-s * 0.22, s * 0.3, s * 0.44, s * 0.7);
 }
 export class Hud {
-  constructor(root, world) {
-    this.root = root; this.world = world; this.map = drawMap(world);
+  constructor(root, world, sfx) {
+    this.root = root; this.world = world; this.sfx = sfx || null; this.map = drawMap(world);
     this.radar = root.querySelector(".radar"); this.g = this.radar.getContext("2d");
     this.areaEl = root.querySelector(".area"); this.area = null;
     this.cashEl = root.querySelector(".cash"); this.starsEl = root.querySelector(".stars");
-    this.cash = 4820; this.wanted = 0;
-    try { const saved = +localStorage.getItem("lowtide_cash"); if (Number.isFinite(saved) && saved >= 0) this.cash = saved; } catch (e) { /* */ }
-    this.cashEl.textContent = "$" + this.cash.toLocaleString("en-US");
+    this._cash = 4820; this._cashReady = false; this.wanted = 0;
+    try { const saved = +localStorage.getItem("lowtide_cash"); if (Number.isFinite(saved) && saved >= 0) this._cash = Math.round(saved); } catch (e) { /* */ }
+    if (this.cashEl && this.cashEl.parentElement && !this.cashEl.parentElement.classList.contains("cash-wrap")) {
+      const wrap = document.createElement("div"); wrap.className = "cash-wrap";
+      this.cashEl.parentElement.insertBefore(wrap, this.cashEl);
+      wrap.appendChild(this.cashEl);
+      this.cashWrap = wrap;
+    } else if (this.cashEl) {
+      this.cashWrap = this.cashEl.parentElement;
+    }
+    this._cashShown = this._cash;
+    this._renderCashStatic(this._cash);
+    this._cashReady = true;
     this.setWanted(0);
     // Kevlar armor bar right next to health bar
     const hp = root.querySelector(".health");
@@ -70,11 +80,220 @@ export class Hud {
     }
     this.setArmor(0);
   }
+  get cash() { return this._cash; }
+  set cash(val) { this.setCash(val); }
+  setCash(val, silent = false) {
+    const prev = this._cash;
+    const next = Math.max(0, Math.round(Number(val) || 0));
+    const actual = next - prev;
+    this._cash = next;
+    try { localStorage.setItem("lowtide_cash", String(this._cash)); } catch (e) { /* */ }
+    if (!this.cashEl || !this._cashReady) return this._cash;
+    if (silent || actual === 0) {
+      this._cashShown = next;
+      if (silent) this._renderCashStatic(next);
+      return this._cash;
+    }
+    const from = this._cashShown ?? prev;
+    this._cashShown = next;
+    this._animateCash(from, next, actual);
+    return this._cash;
+  }
+  _renderCashStatic(val) {
+    if (!this.cashEl) return;
+    const str = "$" + Math.max(0, Math.round(val)).toLocaleString("en-US");
+    this.cashEl.innerHTML = "";
+    for (let i = 0; i < str.length; i++) {
+      const s = document.createElement("span");
+      s.className = "c-sym";
+      s.textContent = str[i];
+      this.cashEl.appendChild(s);
+    }
+  }
   addCash(delta) {
-    this.cash = Math.max(0, Math.round(this.cash + delta));
-    if (this.cashEl) this.cashEl.textContent = "$" + this.cash.toLocaleString("en-US");
-    try { localStorage.setItem("lowtide_cash", String(this.cash)); } catch (e) { /* */ }
-    return this.cash;
+    return this.setCash(this._cash + delta);
+  }
+  _animateCash(from, to, delta) {
+    if (this._cashRaf) { cancelAnimationFrame(this._cashRaf); this._cashRaf = 0; }
+    if (this._cashBumpT) { clearTimeout(this._cashBumpT); this._cashBumpT = 0; }
+    if (this._cashDeltaEl) { this._cashDeltaEl.remove(); this._cashDeltaEl = null; }
+    const el = this.cashEl, wrap = this.cashWrap, add = delta > 0;
+    el.classList.remove("bump-add", "bump-sub");
+
+    // Build per-digit odometer columns aligned by place value (ones = 0, tens = 1, hundreds = 2, ...)
+    const s0 = String(Math.max(0, Math.round(from)));
+    const s1 = String(Math.max(0, Math.round(to)));
+    const maxLen = Math.max(s0.length, s1.length);
+    el.innerHTML = "";
+    const dollar = document.createElement("span"); dollar.className = "c-sym"; dollar.textContent = "$";
+    el.appendChild(dollar);
+
+    const reels = [], fades = [];
+    for (let p = maxLen - 1; p >= 0; p--) {
+      const c0 = p < s0.length ? +s0[s0.length - 1 - p] : null;
+      const c1 = p < s1.length ? +s1[s1.length - 1 - p] : null;
+
+      if (c0 !== null && c0 === c1) {
+        const s = document.createElement("span"); s.className = "c-sym"; s.textContent = String(c1);
+        el.appendChild(s);
+      } else {
+        const slot = document.createElement("span"); slot.className = "c-slot rolling";
+        const strip = document.createElement("span"); strip.className = "c-strip";
+        let seq, fromIdx, toIdx, steps;
+        if (c0 !== null && c1 !== null) {
+          if (add) {
+            seq = [c0]; let cur = c0;
+            while (cur !== c1) { cur = (cur + 1) % 10; seq.push(cur); }
+            fromIdx = 0; toIdx = seq.length - 1; steps = seq.length - 1;
+          } else {
+            const down = [c0]; let cur = c0;
+            while (cur !== c1) { cur = (cur + 9) % 10; down.push(cur); }
+            seq = down.reverse();
+            fromIdx = seq.length - 1; toIdx = 0; steps = seq.length - 1;
+          }
+        } else if (c0 === null && c1 !== null) {
+          // New leading digit rolls up from below
+          seq = ["\u00A0", c1]; fromIdx = 0; toIdx = 1; steps = 1;
+        } else {
+          // Disappearing leading digit rolls down out of view
+          seq = ["\u00A0", c0]; fromIdx = 1; toIdx = 0; steps = 1;
+        }
+        for (let k = 0; k < seq.length; k++) {
+          const sp = document.createElement("span"); sp.textContent = String(seq[k]);
+          strip.appendChild(sp);
+        }
+        slot.appendChild(strip); el.appendChild(slot);
+        strip.style.transform = `translate3d(0,${-fromIdx * 1.18}em,0)`;
+        reels.push({ p, slot, strip, fromIdx, toIdx, steps, lastStep: 0, appearing: c0 === null, disappearing: c1 === null });
+      }
+
+      if (p > 0 && p % 3 === 0) {
+        const has0 = s0.length > p, has1 = s1.length > p;
+        const cm = document.createElement("span"); cm.className = "c-sym"; cm.textContent = ",";
+        if (has0 !== has1) { cm.style.opacity = has0 ? "1" : "0"; fades.push({ el: cm, show: has1 }); }
+        el.appendChild(cm);
+      }
+    }
+
+    // Stagger reels right-to-left (smallest changed digit starts first, higher places follow smoothly)
+    reels.sort((a, b) => a.p - b.p);
+    const rollStart = add ? 270 : 0;
+    let totalSteps = 0, rollEnd = rollStart;
+    reels.forEach((r, idx) => {
+      r.delay = rollStart + idx * 46;
+      r.dur = Math.min(620, 320 + r.steps * 55);
+      totalSteps += r.steps;
+      rollEnd = Math.max(rollEnd, r.delay + r.dur);
+    });
+
+    // Floating delta badge below the balance
+    let deltaEl = null;
+    if (wrap) {
+      deltaEl = document.createElement("div");
+      deltaEl.className = "cash-delta " + (add ? "add" : "sub");
+      deltaEl.textContent = (add ? "+$" : "-$") + Math.abs(delta).toLocaleString("en-US");
+      deltaEl.style.opacity = "0";
+      wrap.appendChild(deltaEl);
+      this._cashDeltaEl = deltaEl;
+    }
+
+    const easeOut = (t) => 1 - Math.pow(1 - t, 3.4);
+    const easeIn = (t) => t * t * t;
+    const totalDur = add ? Math.max(rollEnd + 220, 760) : Math.max(rollEnd + 460, 1280);
+    const t0 = performance.now();
+    let bumped = false, unbumped = false, doneSfx = false, lastTick = 0, tickIdx = 0;
+
+    const frame = (now) => {
+      const elapsed = now - t0;
+
+      // Highlight balance size + glow while rolling
+      if (!bumped && elapsed >= rollStart) {
+        bumped = true;
+        el.classList.add(add ? "bump-add" : "bump-sub");
+      }
+      if (!unbumped && elapsed >= rollEnd + 140) {
+        unbumped = true;
+        el.classList.remove("bump-add", "bump-sub");
+      }
+
+      // Animate floating delta badge: rises INTO balance on add, emerges OUT OF balance on deduct
+      if (deltaEl) {
+        if (add) {
+          if (elapsed < 190) {
+            const k = easeOut(elapsed / 190);
+            deltaEl.style.opacity = String(k);
+            deltaEl.style.transform = `translate3d(0,${(16 - 14 * k).toFixed(2)}px,0) scale(${(0.84 + 0.19 * k).toFixed(3)})`;
+          } else if (elapsed < 265) {
+            const k = (elapsed - 190) / 75;
+            deltaEl.style.opacity = "1";
+            deltaEl.style.transform = `translate3d(0,2px,0) scale(${(1.03 - 0.03 * k).toFixed(3)})`;
+          } else if (elapsed < 485) {
+            const k = easeIn((elapsed - 265) / 220);
+            deltaEl.style.opacity = String(Math.max(0, 1 - k * 1.05));
+            deltaEl.style.transform = `translate3d(0,${(2 - 24 * k).toFixed(2)}px,0) scale(${(1 - 0.28 * k).toFixed(3)})`;
+          } else {
+            deltaEl.style.opacity = "0";
+          }
+        } else {
+          if (elapsed < 290) {
+            const k = easeOut(elapsed / 290);
+            deltaEl.style.opacity = String(k);
+            deltaEl.style.transform = `translate3d(0,${(-20 + 24 * k).toFixed(2)}px,0) scale(${(0.76 + 0.27 * k).toFixed(3)})`;
+          } else if (elapsed < 920) {
+            const k = (elapsed - 290) / 630;
+            deltaEl.style.opacity = "1";
+            deltaEl.style.transform = `translate3d(0,${(4 + 2 * k).toFixed(2)}px,0) scale(${(1.03 - 0.03 * k).toFixed(3)})`;
+          } else if (elapsed < 1260) {
+            const k = easeIn((elapsed - 920) / 340);
+            deltaEl.style.opacity = String(Math.max(0, 1 - k));
+            deltaEl.style.transform = `translate3d(0,${(6 + 13 * k).toFixed(2)}px,0) scale(${(1 - 0.08 * k).toFixed(3)})`;
+          } else {
+            deltaEl.style.opacity = "0";
+          }
+        }
+      }
+
+      // Animate each changed digit reel + trigger tick SFX on digit crossings
+      for (let i = 0; i < reels.length; i++) {
+        const r = reels[i];
+        const raw = Math.max(0, Math.min(1, (elapsed - r.delay) / r.dur));
+        const k = easeOut(raw);
+        const pos = r.fromIdx + (r.toIdx - r.fromIdx) * k;
+        r.strip.style.transform = `translate3d(0,${(-pos * 1.18).toFixed(4)}em,0)`;
+        if (r.appearing) r.slot.style.opacity = String(Math.min(1, raw * 2.2));
+        else if (r.disappearing) r.slot.style.opacity = String(Math.max(0, 1 - raw * 1.4));
+        if (raw >= 1 && r.slot.classList.contains("rolling")) r.slot.classList.remove("rolling");
+
+        const curStep = Math.floor(k * r.steps + 0.001);
+        if (curStep > r.lastStep) {
+          r.lastStep = curStep;
+          if (this.sfx && this.sfx.cashTick && now - lastTick >= 36) {
+            lastTick = now;
+            this.sfx.cashTick(add ? 1 : -1, tickIdx++, Math.max(1, totalSteps));
+          }
+        }
+      }
+
+      for (let i = 0; i < fades.length; i++) {
+        const f = fades[i], raw = Math.max(0, Math.min(1, (elapsed - rollStart) / 260));
+        f.el.style.opacity = String(f.show ? raw : 1 - raw);
+      }
+
+      if (!doneSfx && elapsed >= rollEnd) {
+        doneSfx = true;
+        if (this.sfx && this.sfx.cashDone) this.sfx.cashDone(add ? 1 : -1, Math.abs(delta));
+      }
+
+      if (elapsed < totalDur) {
+        this._cashRaf = requestAnimationFrame(frame);
+      } else {
+        this._cashRaf = 0;
+        el.classList.remove("bump-add", "bump-sub");
+        if (this._cashDeltaEl === deltaEl && deltaEl) { deltaEl.remove(); this._cashDeltaEl = null; }
+        this._renderCashStatic(to);
+      }
+    };
+    this._cashRaf = requestAnimationFrame(frame);
   }
   setArmor(val) {
     const a = Math.max(0, Math.min(100, val || 0));

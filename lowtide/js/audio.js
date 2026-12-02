@@ -856,6 +856,35 @@
       if (!ctx) return; var t = now();
       for (var i = 0; i < 4; i++) { var t2 = t + i * 0.055, n = noise("white", t2, 0.05), b = F("bandpass", 3800 + rnd() * 1500, 1.5), g = G(0); perc(g, t2, 0.002, 0.12, 0.04); chain(n, b, g, B.sfx); }
     },
+    /* balance counter digit roll tick: crisp mechanical click + subtle pitched chime */
+    cashTick: function (dir, step, total) {
+      if (!ctx) return; var t = now(), up = dir >= 0, p = total > 0 ? Math.min(1, step / total) : 0;
+      var n = noise("white", t, 0.018), bp = F("bandpass", up ? 3400 + p * 900 : 2200 - p * 450, 2.2), ng = G(0);
+      perc(ng, t, 0.001, 0.09, 0.016); chain(n, bp, ng, B.sfx);
+      var f = up ? 988 * Math.pow(1.48, p) : 640 * Math.pow(0.76, p);
+      var o = O("sine", f, t), g = G(0); perc(g, t, 0.0015, up ? 0.075 : 0.06, 0.055); chain(o, g, B.sfx); send(g, plate, 0.12); o.start(t); o.stop(t + 0.08);
+      var o2 = O("triangle", f * 2, t), g2 = G(0); perc(g2, t, 0.001, up ? 0.032 : 0.02, 0.03); chain(o2, g2, B.sfx); o2.start(t); o2.stop(t + 0.05);
+    },
+    /* balance counter settle: warm harmonic shimmer on gain, crisp muted latch on deduction */
+    cashDone: function (dir, amount) {
+      if (!ctx) return; var t = now(), up = dir >= 0, mag = Math.min(1, Math.log10(Math.max(10, Math.abs(amount || 100))) / 4);
+      if (up) {
+        var notes = [1174.66, 1760.0];
+        notes.forEach(function (f, i) {
+          var t2 = t + i * 0.045, o = O("sine", f, t2), g = G(0);
+          perc(g, t2, 0.003, (0.09 + mag * 0.04) * (i ? 0.85 : 1), 0.24 + mag * 0.12);
+          chain(o, g, B.sfx); send(g, plate, 0.24); o.start(t2); o.stop(t2 + 0.45);
+          var h = O("triangle", f * 2, t2), hg = G(0);
+          perc(hg, t2, 0.002, 0.025 + mag * 0.015, 0.1); chain(h, hg, B.sfx); h.start(t2); h.stop(t2 + 0.18);
+        });
+        for (var i = 0; i < 2; i++) { var tn = t + i * 0.035, n = noise("white", tn, 0.035), b = F("bandpass", 4200 + i * 700, 1.8), ng = G(0); perc(ng, tn, 0.002, 0.055, 0.028); chain(n, b, ng, B.sfx); }
+      } else {
+        var o1 = O("sine", 330, t), g1 = G(0); o1.frequency.exponentialRampToValueAtTime(220, t + 0.09);
+        perc(g1, t, 0.002, 0.095, 0.12); chain(o1, g1, B.sfx); send(g1, plate, 0.12); o1.start(t); o1.stop(t + 0.16);
+        var cl = noise("white", t, 0.022), cb = F("bandpass", 1500, 2.0), cg = G(0);
+        perc(cg, t, 0.001, 0.09, 0.022); chain(cl, cb, cg, B.sfx);
+      }
+    },
     roomTone: function (kind) {
       if (!ctx) return { stop: function () {} };
       var t = now(), bus = G(0), nodes = [], timers = []; bus.connect(B.under); send(bus, plate, 0.2);
