@@ -372,10 +372,11 @@ export async function start(o) {
   const cull = (dt) => {
     if ((cullT -= dt) > 0) return; cullT = 0.25;
     if ((viewR !== Infinity || ps1) && (cull.k = (cull.k || 0) + 1) % 4 === 0) liteHumans(low || ps1);
-    const cx = camera.position.x, cz = camera.position.z, R = viewR;
+    // fast travel: nothing culled while up in the air (the cull ring is centred under the camera, so it pops at the frame edges)
+    const cx = camera.position.x, cz = camera.position.z, R = travel.active ? Infinity : viewR;
     if (R === Infinity) {
       if (cull.on) {
-        cull.on = false;
+        cull.on = false; for (const m of world.chunks) m.visible = true;
         for (const S of statics) {
           S.o.instanceMatrix.array.set(S.all);
           if (S.col && S.o.instanceColor) { S.o.instanceColor.array.set(S.col); S.o.instanceColor.needsUpdate = true; }

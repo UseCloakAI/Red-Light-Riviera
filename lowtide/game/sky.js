@@ -211,6 +211,10 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
     void main(){${LOGD}
       if(land(vW.xz))discard;
       vec3 N=normalize(cross(dFdx(vW),dFdy(vW)));if(N.y<0.)N=-N;
+      // pixel footprint: from the air a sparkle/foam cell is smaller than a pixel and crawls as static, so those terms
+      // (and the facet normals) fade to their average once a pixel covers more water than a cell
+      float fp=length(fwidth(vW.xz)),fk=1.-smoothstep(.18,.7,fp);
+      N=normalize(mix(vec3(0.,1.,0.),N,.35+.65*fk));
       vec3 V=normalize(cameraPosition-vW);float dist=length(cameraPosition-vW);
       vec3 R=reflect(-V,N);R.y=abs(R.y)+.01;
       float F=.04+.96*pow(1.-max(dot(N,V),0.),5.);
@@ -219,9 +223,9 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       vec3 col=mix(body,skyCol(normalize(R),false),F);
       float s=max(dot(R,uSunDir),0.);
       float glint=(1.-uCloudCov*.75);
-      col+=uSun*(step(.99,s)*step(hash(floor(vW.xz*1.5)+floor(uTime*5.)),.45)*2.0+pow(s,40.)*.35)*glint;
+      col+=uSun*(mix(smoothstep(.985,.996,s)*.45,step(.99,s)*step(hash(floor(vW.xz*1.5)+floor(uTime*5.)),.45),fk)*2.0+pow(s,40.)*.35)*glint;
       vec2 q=floor(vW.xz*3.)/3.;float crest=smoothstep(.20,.30,vW.y-(${SEA.toFixed(2)}))*smoothstep(1.5,3.,depth);
-      col=mix(col,vec3(.90,.90,.88),step(hash(q+floor(uTime*2.)),crest*.34));
+      col=mix(col,vec3(.90,.90,.88),mix(crest*.34,step(hash(q+floor(uTime*2.)),crest*.34),fk));
       float a=smoothstep(.03,.25,depth);
       float f=1.-exp(-uFogD*uFogD*dist*dist);col=mix(col,uFogC,f*.88);
       gl_FragColor=vec4(col,a);
