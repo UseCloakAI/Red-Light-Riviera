@@ -174,13 +174,13 @@ export class Travel {
       const sx = (vx * m[0] + vy * m[1] + vz * m[2]) / dist;
       const sy = (vx * m[4] + vy * m[5] + vz * m[6]) / dist;
       const sz = (vx * m[8] + vy * m[9] + vz * m[10]) / dist;
-      const tx = Math.max(-0.055, Math.min(0.055, -sx * 0.048));
-      const ty = Math.max(-0.055, Math.min(0.055, -sy * 0.048));
+      const tx = Math.max(-0.032, Math.min(0.032, -sx * 0.032));
+      const ty = Math.max(-0.032, Math.min(0.032, -sy * 0.032));
       const sm = Math.min(1, dt * 18);
       F.bx = (F.bx || 0) + (tx - (F.bx || 0)) * sm;
       F.by = (F.by || 0) + (ty - (F.by || 0)) * sm;
       // radial zoom blur only when actually moving along the view axis (climbing/diving)
-      const zVel = Math.min(0.55, Math.abs(sz) * 0.22);
+      const zVel = Math.min(0.4, Math.abs(sz) * 0.16);
       if (zVel > F.zoom) F.zoom = zVel;
     }
     // the city at night, from up here: a light layer and an exposure lift so it reads

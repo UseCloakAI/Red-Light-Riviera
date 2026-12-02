@@ -139,14 +139,20 @@ export function makeBlit() {
         vec2 q0 = dc * (1.0 + uLens * r2) / (1.0 + max(uLens, 0.0) * 1.05);
         float ca = uAb * 0.014 + abs(uLens) * 0.018 + uZoom * 0.01 + 0.004 * uGrade;
         float tb = uTilt * 0.0075 * smoothstep(0.06, 0.46, abs(dc.y) + 0.25 * abs(dc.x));
+        float mbMag = length(uBlurVec);
+        tb *= 1.0 - clamp(mbMag * 28.0, 0.0, 0.85);
+        float jit = grain(vUv * res, uTime) / 11.0;
         vec3 acc = vec3(0.0); float wsum = 0.0;
         for (int i = 0; i < 12; i++) {
-          float f = float(i) / 11.0, w = 1.0 - 0.55 * f, ang = float(i) * 2.39996;
-          vec2 q = q0 * (1.0 - uZoom * 0.16 * f) + vec2(0.0, uStreak * 0.08 * f) + uBlurVec * (f - 0.5);
+          float f = clamp(float(i) / 11.0 + jit, 0.0, 1.0);
+          float t = f - 0.5;
+          float w = 1.0 - 1.1 * abs(t);
+          float ang = float(i) * 2.39996;
+          vec2 q = q0 * (1.0 - uZoom * 0.14 * f) + vec2(0.0, uStreak * 0.06 * f) + uBlurVec * t;
           q += vec2(cos(ang) / a.x, sin(ang)) * sqrt(f + 0.05) * tb;
-          acc.r += texture2D(tSrc, 0.5 + q * (1.0 + ca)).r * w;
-          acc.g += texture2D(tSrc, 0.5 + q).g * w;
-          acc.b += texture2D(tSrc, 0.5 + q * (1.0 - ca)).b * w;
+          acc.r += texture2D(tSrc, clamp(0.5 + q * (1.0 + ca), 0.001, 0.999)).r * w;
+          acc.g += texture2D(tSrc, clamp(0.5 + q, 0.001, 0.999)).g * w;
+          acc.b += texture2D(tSrc, clamp(0.5 + q * (1.0 - ca), 0.001, 0.999)).b * w;
           wsum += w;
         }
         return acc / wsum;
