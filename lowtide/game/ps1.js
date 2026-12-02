@@ -97,7 +97,12 @@ export function makeBlit() {
       uAb: { value: 0 },
       uDesat: { value: 0 },
       uVig: { value: 0 },
-      uMoodVig: { value: 0.22 },
+      uMoodVig: { value: 0.24 },
+      uBlurVec: { value: new THREE.Vector2(0, 0) },
+      uBlurRad: { value: 0 },
+      uPlayerBot: { value: new THREE.Vector2(0.45, 0.25) },
+      uPlayerTop: { value: new THREE.Vector2(0.45, 0.62) },
+      uPlayerRad: { value: 0 },
       // fast-travel "switch" lens: barrel/pincushion, zoom + vertical streak blur,
       // tilt-shift at altitude, cold switch grade, exposure kick, frame tear
       uTravel: { value: 0 }, uLens: { value: 0 }, uZoom: { value: 0 }, uStreak: { value: 0 },
@@ -107,7 +112,8 @@ export function makeBlit() {
     vertexShader: "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader: `
       uniform sampler2D tSrc; uniform vec2 res;
-      uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig;
+      uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig, uBlurRad, uPlayerRad;
+      uniform vec2 uBlurVec, uPlayerBot, uPlayerTop;
       uniform float uTravel, uLens, uZoom, uStreak, uTilt, uGrade, uExpo, uTear, uLift;
       uniform vec3 uMoodTint;
       varying vec2 vUv;
@@ -147,10 +153,33 @@ export function makeBlit() {
         vec4 c = texture2D(tSrc, vUv);
         vec2 dc = vUv - 0.5;
         if (uTravel > 0.5) c.rgb = switchLens(dc);
-        else if (uAb > 0.001) {
-          vec2 o = dc * uAb * 0.018;
-          c.r = texture2D(tSrc, vUv + o).r;
-          c.b = texture2D(tSrc, vUv - o).b;
+        else {
+          vec2 mb = uBlurVec + dc * uBlurRad;
+          if (dot(mb, mb) > 1e-8) {
+            // Exact live projected player capsule: 0.0 blur on the player model!
+            float pMask = 1.0;
+            if (uPlayerRad > 0.001) {
+              vec2 asp = vec2(res.x / max(res.y, 1.0), 1.0);
+              vec2 pa = (vUv - uPlayerBot) * asp, ba = (uPlayerTop - uPlayerBot) * asp;
+              float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+              float d = length(pa - ba * h);
+              pMask = smoothstep(uPlayerRad, uPlayerRad * 2.15, d);
+            }
+            mb *= pMask;
+            if (dot(mb, mb) > 1e-8) {
+              vec3 acc = c.rgb * 0.34;
+              acc += texture2D(tSrc, clamp(vUv + mb * 0.5, 0.001, 0.999)).rgb * 0.21;
+              acc += texture2D(tSrc, clamp(vUv - mb * 0.5, 0.001, 0.999)).rgb * 0.21;
+              acc += texture2D(tSrc, clamp(vUv + mb, 0.001, 0.999)).rgb * 0.12;
+              acc += texture2D(tSrc, clamp(vUv - mb, 0.001, 0.999)).rgb * 0.12;
+              c.rgb = acc;
+            }
+          }
+          if (uAb > 0.001) {
+            vec2 o = dc * uAb * 0.018;
+            c.r = texture2D(tSrc, vUv + o).r;
+            c.b = texture2D(tSrc, vUv - o).b;
+          }
         }
         float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
         // subtle atmospheric tint & desaturation (no screen gridlines)
@@ -158,7 +187,7 @@ export function makeBlit() {
         c.rgb = mix(c.rgb, vec3(l) * vec3(1.0, 0.97, 0.93) * 0.8, uGrey);
         c.rgb = mix(c.rgb, vec3(l) * vec3(0.94, 0.97, 1.04), uDesat);
         float vig = max(uVig, uMoodVig);
-        c.rgb *= 1.0 - vig * smoothstep(0.18, 0.85, dot(dc, dc) * 2.1);
+        c.rgb *= 1.0 - vig * smoothstep(0.22, 0.92, dot(dc, dc) * 2.15);
         if (uTravel > 0.5) {
           // the switch grade: steel-blue shadows, warm-white highlights, crushed contrast
           float gl = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));

@@ -203,18 +203,18 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
     void main(){
       vec4 w=modelMatrix*vec4(position,1.);
       float depth=w.z>promenade(w.x)?(${SEA.toFixed(2)})-beachY(w.xz):8.;
-      float amp=clamp(depth/1.4,.12,1.)*(1.-smoothstep(550.,1750.,distance(w.xz,cameraPosition.xz)));
+      float altK=1.-smoothstep(22.,95.,cameraPosition.y);
+      float amp=clamp(depth/1.4,.12,1.)*(1.-smoothstep(550.,1750.,distance(w.xz,cameraPosition.xz)))*altK;
       w.y=(${SEA.toFixed(2)})+swell(w.xz,uTime)*amp;
-      if(land(w.xz))w.y-=4.;
+      if(land(w.xz))w.y-=4.*altK;
       vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;${LOGW}}`,
     fragmentShader: LOGF + SKY_FN + BEACH_GLSL + PS1_SEA + `uniform vec3 uDeep,uFogC;uniform float uFogD;varying vec3 vW;
     void main(){${LOGD}
       if(land(vW.xz))discard;
       vec3 N=normalize(cross(dFdx(vW),dFdy(vW)));if(N.y<0.)N=-N;
-      // pixel footprint: from the air a sparkle/foam cell is smaller than a pixel and crawls as static, so those terms
-      // (and the facet normals) fade to their average once a pixel covers more water than a cell
-      float fp=length(fwidth(vW.xz)),fk=1.-smoothstep(.18,.7,fp);
-      N=normalize(mix(vec3(0.,1.,0.),N,.35+.65*fk));
+      // pixel footprint + altitude: from the air a sparkle/foam cell or facet normal crawls & flickers, so fade smoothly to flat
+      float fp=length(fwidth(vW.xz)),altK=1.-smoothstep(22.,95.,cameraPosition.y),fk=(1.-smoothstep(.18,.7,fp))*altK;
+      N=normalize(mix(vec3(0.,1.,0.),N,.04+.96*fk));
       vec3 V=normalize(cameraPosition-vW);float dist=length(cameraPosition-vW);
       vec3 R=reflect(-V,N);R.y=abs(R.y)+.01;
       float F=.04+.96*pow(1.-max(dot(N,V),0.),5.);
@@ -261,6 +261,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
         a=mix(.45,.95,foam)*(p<.3?1.:1.-.6*smoothstep(.6,1.,p));
       }else if(h<peak&&p>.3){col=vec3(.28,.2,.14);a=.38*(1.-(p-.3)/.7);}
       else discard;
+      a*=1.-smoothstep(18.,46.,cameraPosition.y);
       float dist=length(cameraPosition-vW),f=1.-exp(-uFogD*uFogD*dist*dist);col=mix(col,uFogC,f*.85);
       if(a<.02)discard;
       gl_FragColor=vec4(col,a);
@@ -552,9 +553,11 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       }
 
       sky.position.copy(camPos);
-      swash.visible = !api.low || camPos.z > promenade(0) - 90;
-      water.position.x = Math.round(camPos.x / 8) * 8;
-      water.position.z = Math.round(camPos.z / 8) * 8;
+      swash.visible = camPos.y < 46 && (!api.low || camPos.z > promenade(0) - 90);
+      if (camPos.y < 28) {
+        water.position.x = Math.round(camPos.x / 8) * 8;
+        water.position.z = Math.round(camPos.z / 8) * 8;
+      }
       sun.target.position.copy(focus);
       fill.target.position.copy(focus);
       if (indoor) {

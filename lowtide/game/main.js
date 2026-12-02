@@ -193,7 +193,7 @@ export async function start(o) {
   const sub0 = hud.subtitle.bind(hud); hud.subtitle = (t) => { note("said", t); if (subsOn) sub0(t); };
   const tip0 = hud.tip.bind(hud); hud.tip = (t, ms) => { note("tip", t); tip0(t, ms); };
   SET.on((k, v, S) => {
-    rig.sens = (S.sens || 100) / 100; rig.invert = !!S.invert; rig.baseFov = S.fov || 70; rig.shakeMul = S.shake === false ? 0 : 1; subsOn = S.subtitles !== false;
+    rig.sens = (S.sens || 100) / 100; rig.invert = !!S.invert; rig.baseFov = S.fov || 70; rig.shakeMul = S.shake === false ? 0 : 1; rig.motionBlur = S.motionBlur !== false; subsOn = S.subtitles !== false;
     arsenal.aimMode = S.aimMode || "partial";
     arsenal.aimStrength = (S.aimStrength ?? 80) / 100;
     arsenal.aimZone = S.aimZone || "chest";
@@ -447,9 +447,23 @@ export async function start(o) {
     FOG0 = sky.fogDensity * (low ? 1.45 : 1);
     setFog(travel.active ? travel.alt : 0);   // after sky.update, which resets the fog every frame
     blit.mat.uniforms.uTime.value = t;
-    blit.mat.uniforms.uMoodVig.value = indoors ? 0.24 : sky.moodVig;
+    const baseVig = indoors ? 0.28 : Math.max(0.24, sky.moodVig);
+    blit.mat.uniforms.uMoodVig.value = Math.min(0.62, baseVig + (rig.dynVig || 0));
+    blit.mat.uniforms.uBlurVec.value.copy(rig.blurVec);
+    blit.mat.uniforms.uBlurRad.value = rig.blurRad || 0;
+    if (!vehicles.driving && !travel.active) {
+      camera.updateMatrixWorld(false);
+      const pDist = Math.max(0.8, camera.position.distanceTo(player.pos));
+      const pBot = _flashDir.set(player.pos.x, player.pos.y + 0.28, player.pos.z).project(camera);
+      blit.mat.uniforms.uPlayerBot.value.set(pBot.x * 0.5 + 0.5, pBot.y * 0.5 + 0.5);
+      const pTop = _flashDir.set(player.pos.x, player.pos.y + 1.78, player.pos.z).project(camera);
+      blit.mat.uniforms.uPlayerTop.value.set(pTop.x * 0.5 + 0.5, pTop.y * 0.5 + 0.5);
+      blit.mat.uniforms.uPlayerRad.value = Math.min(0.28, Math.max(0.06, 0.42 / (pDist * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)))));
+    } else {
+      blit.mat.uniforms.uPlayerRad.value = 0;
+    }
     blit.mat.uniforms.uMoodTint.value.copy(indoors ? _white : sky.moodTint);
-    if (travel.active && travel.alt > 0) { blit.mat.uniforms.uMoodTint.value.lerp(_white, travel.alt); blit.mat.uniforms.uMoodVig.value *= 1 - 0.6 * travel.alt; }
+    if (travel.active && travel.alt > 0) { blit.mat.uniforms.uMoodTint.value.lerp(_white, travel.alt); blit.mat.uniforms.uMoodVig.value *= 1 - 0.6 * travel.alt; blit.mat.uniforms.uBlurVec.value.set(0, 0); blit.mat.uniforms.uBlurRad.value = 0; }
     vehicles.env.wetness = sky.wetness;
     if (vehicles.fleet && vehicles.fleet.setNight) vehicles.fleet.setNight(sky.nightFactor);
     NIGHT.night = sky.nightFactor; NIGHT.indoors = !!(interiors && interiors.inside);   // street lamps and headlights (nightlights.js)

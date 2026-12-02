@@ -253,51 +253,65 @@ function raySphere(o, d, max, c, r, outN) {
   return t;
 }
 
-// 11-part skeletal hitbox test against live bones (works standing, limping, writhing, or ragdolled)
+// 12-part skeletal hitbox test against live bones (works standing, limping, writhing, or ragdolled)
+const _hDir = new THREE.Vector3(), _hTop = new THREE.Vector3();
 export function tracePed(o, d, max, pd) {
   const g = pd.h.group;
   const bp = pd.rag ? pd.rag.p[0] : g.position;
-  if (Math.abs(bp.x - o.x) > max + 2.4 || Math.abs(bp.z - o.z) > max + 2.4) return null;
+  if (Math.abs(bp.x - o.x) > max + 2.6 || Math.abs(bp.z - o.z) > max + 2.6) return null;
   // broadphase bounding sphere around hips/body center
-  _pA.set(bp.x, bp.y + (pd.rag ? 0.12 : 0.92), bp.z);
-  if (raySphere(o, d, max, _pA, 1.38) === Infinity) {
+  _pA.set(bp.x, bp.y + (pd.rag ? 0.2 : 0.95), bp.z);
+  if (raySphere(o, d, max, _pA, 1.65) === Infinity) {
     // if ray origin is inside the broadphase sphere, still test bones!
-    if (o.distanceToSquared(_pA) > 1.38 * 1.38) return null;
+    if (o.distanceToSquared(_pA) > 1.65 * 1.65) return null;
   }
   const B = pd.B || (pd.B = findBones(g));
   if (!B) return null;
+  // ensure bone world matrices are 100% up-to-date (zero 1-frame lag on moving/sprinting/ragdolled peds)
+  g.updateMatrixWorld(true);
 
   let best = max, zone = null, bone = null, head = false;
   const bestN = _pD.set(0, 1, 0);
+  let headT = Infinity;
+  const headN = new THREE.Vector3(0, 1, 0);
+
   const testCap = (bA, bB, r, z, hitBone) => {
     wpos(bA, _pA); wpos(bB, _pB);
     const t = rayCapsule(o, d, best, _pA, _pB, r, _nrm);
     if (t < best) { best = t; zone = z; bone = hitBone; head = false; bestN.copy(_nrm); }
   };
 
-  // 1. Head sphere aligned along neck -> head axis (tracks accurately even when lying flat!)
+  // 1. Head capsule from jaw (B.head + 0.03) to crown (B.head + 0.18), r = 0.135m:
+  // covers full chin, face, forehead, temples & skull cleanly whether standing, crouching, or lying flat!
   if (!pd.headless && B.head && B.neck) {
     wpos(B.neck, _pA); wpos(B.head, _pB);
-    _pC.copy(_pB).sub(_pA);
-    if (_pC.lengthSq() < 1e-6) _pC.set(0, 0.08, 0);
-    _pB.addScaledVector(_pC, 0.55);
-    const th = raySphere(o, d, best, _pB, 0.118, _nrm);
-    if (th < best) { best = th; zone = "head"; bone = B.head; head = true; bestN.copy(_nrm); }
+    _hDir.copy(_pB).sub(_pA);
+    if (_hDir.lengthSq() < 1e-6) _hDir.set(0, 1, 0); else _hDir.normalize();
+    _pA.copy(_pB).addScaledVector(_hDir, 0.025);
+    _hTop.copy(_pB).addScaledVector(_hDir, 0.165);
+    const th = rayCapsule(o, d, best, _pA, _hTop, 0.135, _nrm);
+    if (th < best) { headT = th; headN.copy(_nrm); best = th; zone = "head"; bone = B.head; head = true; bestN.copy(_nrm); }
   }
-  // 2. Neck, chest, pelvis
-  testCap(B.chest, B.neck, 0.095, "neck", B.neck);
-  testCap(B.spine, B.neck, 0.175, "chest", B.chest);
-  testCap(B.hips, B.spine, 0.165, "pelvis", B.hips);
+  // 2. Neck, chest (spine->chest so top cap stops at collarbone & NEVER steals jaw/face headshots!), shoulders, pelvis
+  testCap(B.chest, B.neck, 0.088, "neck", B.neck);
+  testCap(B.spine, B.chest, 0.185, "chest", B.chest);
+  testCap(B.armL[0], B.armR[0], 0.115, "chest", B.chest);
+  testCap(B.hips, B.spine, 0.175, "pelvis", B.hips);
   // 3. Arms (upper + forearm each side)
-  testCap(B.armL[0], B.armL[1], 0.075, "armL", B.armL[0]);
-  testCap(B.armL[1], B.armL[2], 0.065, "armL", B.armL[1]);
-  testCap(B.armR[0], B.armR[1], 0.075, "armR", B.armR[0]);
-  testCap(B.armR[1], B.armR[2], 0.065, "armR", B.armR[1]);
+  testCap(B.armL[0], B.armL[1], 0.095, "armL", B.armL[0]);
+  testCap(B.armL[1], B.armL[2], 0.082, "armL", B.armL[1]);
+  testCap(B.armR[0], B.armR[1], 0.095, "armR", B.armR[0]);
+  testCap(B.armR[1], B.armR[2], 0.082, "armR", B.armR[1]);
   // 4. Legs (thigh + shin each side)
-  testCap(B.legL[0], B.legL[1], 0.105, "legL", B.legL[0]);
-  testCap(B.legL[1], B.legL[2], 0.085, "legL", B.legL[1]);
-  testCap(B.legR[0], B.legR[1], 0.105, "legR", B.legR[0]);
-  testCap(B.legR[1], B.legR[2], 0.085, "legR", B.legR[1]);
+  testCap(B.legL[0], B.legL[1], 0.125, "legL", B.legL[0]);
+  testCap(B.legL[1], B.legL[2], 0.105, "legL", B.legL[1]);
+  testCap(B.legR[0], B.legR[1], 0.125, "legR", B.legR[0]);
+  testCap(B.legR[1], B.legR[2], 0.105, "legR", B.legR[1]);
+
+  // Headshot priority: if the ray hit the head AND grazed a shoulder/collar/arm within 0.22m in front, head wins!
+  if (headT < Infinity && !head && headT - best < 0.22) {
+    best = headT; zone = "head"; bone = B.head; head = true; bestN.copy(headN);
+  }
 
   if (!zone) return null;
   return { t: best, zone, bone, head, normal: bestN.clone() };
@@ -576,8 +590,8 @@ export class Arsenal {
     if (this.aimZone === "head" && !pd.headless && B.head && B.neck) {
       wpos(B.neck, _pA); wpos(B.head, out);
       _pC.copy(out).sub(_pA);
-      if (_pC.lengthSq() < 1e-6) _pC.set(0, 0.08, 0);
-      return out.addScaledVector(_pC, 0.55);
+      if (_pC.lengthSq() < 1e-6) _pC.set(0, 1, 0); else _pC.normalize();
+      return out.addScaledVector(_pC, 0.105);
     }
     if (this.aimZone === "limb" && B.legL && B.legR) {
       const knee = pd.limp === "L" ? B.legR[1] : B.legL[1];
@@ -754,8 +768,20 @@ export class Arsenal {
       const side = _u.set(base.z, 0, -base.x).normalize(), upv = _w.crossVectors(side, base);
       const d = base.clone().addScaledVector(side, Math.cos(a) * r).addScaledVector(upv, Math.sin(a) * r).normalize();
       const aimed = this.trace(this.camera.position, d, w.range, true);
-      const to = aimed.point.clone().sub(muzzle), len = to.length(); to.normalize();
-      shots.push([len > 0.05 ? this.trace(muzzle, to, len + 0.05, true) : aimed, to]);
+      const to = aimed.point.clone().sub(muzzle), len = to.length();
+      if (len > 0.05) to.divideScalar(len); else to.copy(d);
+      // WYSIWYG: if crosshair hit a ped/target, only block if solid world geometry is between muzzle and target
+      // (prevents upward muzzle angle from hitting the enemy's own chest/arm or whiffing past the edge of their head!)
+      if (aimed.ped || aimed.obj) {
+        const wall = len > 0.25 ? this.world.grid.hit(muzzle, aimed.point) : { t: 1 };
+        if (wall.t < 0.96) {
+          shots.push([{ t: wall.t * len, point: muzzle.clone().addScaledVector(to, wall.t * len), normal: new THREE.Vector3(wall.nx, wall.ny, wall.nz), kind: "hard", ped: null, head: false, zone: null, bone: null, obj: null }, to]);
+        } else {
+          shots.push([aimed, to]);
+        }
+      } else {
+        shots.push([len > 0.05 ? this.trace(muzzle, to, len + 0.05, true) : aimed, to]);
+      }
     }
 
     // the gun goes off
