@@ -30,7 +30,7 @@
 
 export const G = 9.81;
 const RATIOS = [3.3, 2.05, 1.45, 1.08, 0.85], REV_RATIO = 3.1, IDLE = 850, REDLINE = 6500, UP = 5900, DOWN = 2600;
-const B_F = 11, B_R = 14.5, C_LAT = 1.42, CRR = 0.013;   // the rear tyres stiffer: a car that understeers a little, like a road car
+const B_F = 13.5, B_R = 14.8, C_LAT = 1.42, CRR = 0.013;   // the rear tyres slightly stiffer: crisp turn-in with stable road-car balance
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -64,7 +64,7 @@ export function spec(m) {
   const tq = P / (5600 * 2 * Math.PI / 60) / curve(5600);
   const soft = (1.35 / hd.fz) ** 2;   // softer springs, more lean
   s = { mass, L, cz, af, br, R, final, kd, tq, fwd: hd.drive === "fwd", drive: hd.drive, h: p.cg, Iz: mass * ((m.L ** 2) + (m.W ** 2)) / 12 * 0.95,
-    mu: 1.14 * p.grip, brake: p.brake, hw: m.W / 2, hl: m.L / 2, track: m.track,
+    mu: 1.52 * p.grip, brake: p.brake, hw: m.W / 2, hl: m.L / 2, track: m.track,
     tcs: hd.tcs, esc: hd.esc, driftA: hd.drift, rd: hd.rd, lsd: hd.lsd, down: hd.down * kd, fz: hd.fz, zeta: hd.zeta,
     pitchK: 0.0058 * (p.cg / 0.52) * soft, rollK: 0.009 * (p.cg / 0.52) * soft,
     // the wheels: FL, FR, RL, RR at (x, z), and the share of drive each axle takes
@@ -140,7 +140,7 @@ export function step(c, ctl, h, env) {
         const ss = Math.hypot(wl, wf), k = Math.min(mu * 0.82 * Fzi, mi * ss / h) / Math.max(ss, 0.05);
         fl = -wl * k; ff = -wf * k; slipR = 1; c.spin[i] = 0;
       } else {
-        const muI = mu * (1 - 0.1 * (Fzi / (W / 4) - 1)) * (front ? 1 : 1.06);
+        const muI = mu * (1 - 0.1 * (Fzi / (W / 4) - 1)) * (front ? 1.04 : 1.06);
         const cap = Math.max(1, muI * Fzi);
         // drive to this wheel (half the axle; the diff shifts some to the side with more grip)
         const ax = front ? dFront : dRear, other = _Fz[i ^ 1];
@@ -156,17 +156,28 @@ export function step(c, ctl, h, env) {
         const spinning = Math.abs(dr) > cap * 0.98 && Math.abs(wf) < 32 && dr * wf >= -0.5;
         c.spin[i] = spinning ? Math.min(1, c.spin[i] + h * 5) : Math.max(0, c.spin[i] - h * 3);
         if (c.spin[i] > spinMax) spinMax = c.spin[i];
-        // brakes: shared by load (EBD), ABS holds each wheel just under lock; and never more than stops it this step
+        // brakes: shared by load (EBD), ABS backs off front brake pressure when steered so the nose still turns
         let bq = 0;
+        const absK = front ? Math.max(0.35, 0.9 - 0.72 * Math.abs(sd)) : 0.78;
         if (Breq > 0 && Math.abs(wf) > 0.02) {
-          bq = Breq * Fzi / sumFz; const absK = front ? 0.94 : 0.8;
+          bq = Breq * Fzi / sumFz;
           if (bq > cap * absK) { bq = cap * absK; absOn = 1; }
           bq = Math.min(bq, mi * Math.abs(wf) / h);
         }
         ff = clamp(dr - Math.sign(wf) * bq, -cap, cap);
-        if (spinning) ff = Math.sign(ff) * cap * (0.9 - 0.08 * c.spin[i]);
-        const a = Math.atan2(wl, Math.max(Math.abs(wf), 0.5));
-        fl = -cap * mf(a, front ? B_F : B_R) * Math.sqrt(Math.max(0, 1 - (ff / cap) ** 2)) * (spinning ? 0.8 : 1) * (front ? 1 : latMulR);
+        // keep engine braking from pushing a braking wheel past the ABS limit
+        if (bq > 0 && ff * wf < 0 && Math.abs(ff) > cap * absK) { ff = -Math.sign(wf) * cap * absK; absOn = 1; }
+        const a = Math.atan2(wl, Math.max(Math.abs(wf), 0.2));
+        const capLat = cap * 1.18;
+        fl = -capLat * mf(a, front ? B_F : B_R) * (front ? 1 : latMulR);
+        if (spinning) {
+          ff = Math.sign(ff) * cap * (0.9 - 0.08 * c.spin[i]);
+          fl *= Math.sqrt(Math.max(0, 1 - (ff / cap) ** 2)) * 0.8;
+        } else {
+          // shared friction ellipse: braking and steering split available grip instead of braking starving lateral force
+          const e = Math.hypot(ff / cap, fl / capLat);
+          if (e > 1) { ff /= e; fl /= e; }
+        }
         // never more than it takes to stop the patch sliding this step (no jitter when slow)
         const lim = mi * Math.abs(wl) / h; fl = clamp(fl, -lim, lim);
         if (front) slipF = Math.max(slipF, Math.abs(a)); else slipR = Math.max(slipR, Math.abs(a));
@@ -187,7 +198,7 @@ export function step(c, ctl, h, env) {
       (Math.abs(beta) > 0.2 + 0.3 * S.esc && sp > 7 && thr > 0.3 && c.bp < 0.3);
     c.drift = trig ? Math.min(1, c.drift + h * 5) : Math.max(0, c.drift - h * (Math.abs(beta) < 0.12 ? 3.5 : c.bp > 0.3 ? 2 : 0.7));
     // stability: trim over-rotation back toward what the steering asks (strong under hard braking)
-    const rT0 = u * Math.tan(ctl.steer) / S.L / (1 + 0.0016 * u * u), rMax = mu * G / Math.max(u, 1) * 1.08, rT = clamp(rT0, -rMax, rMax);
+    const rT0 = u * Math.tan(ctl.steer) / S.L / (1 + 0.0005 * u * u), rMax = mu * G / Math.max(u, 1) * 1.18, rT = clamp(rT0, -rMax, rMax);
     const err = c.om - rT, over = err * (Math.sign(rT) || Math.sign(c.om)) > 0 || Math.sign(beta) === Math.sign(err) * -1;
     const escK = (S.esc + 0.55 * c.bp) * (1 - c.drift) * Math.min(1, sp / 8);
     if (over) tau += -escK * S.Iz * err * 4.5;

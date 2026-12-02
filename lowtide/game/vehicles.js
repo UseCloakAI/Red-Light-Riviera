@@ -629,13 +629,16 @@ export class Vehicles {
     ctl.thr = thr > ctl.thr ? Math.min(thr, ctl.thr + dt * 5) : Math.max(thr, ctl.thr - dt * 9);
     if (ctl.thr < 0.02 && !thr) ctl.thr = 0;
     ctl.hand = input.down("Space"); c.brake = ctl.brk > 0.05 || (ctl.hand && Math.abs(u) > 1);
-    // steering: full lock at a crawl, less as it goes faster; a touch of counter-steer when the tail steps out
+    // steering: tight lock at low speed, smoothly tapering as speed builds so turn radius varies with speed
     const want = (input.down("KeyA", "ArrowLeft") ? 1 : 0) - (input.down("KeyD", "ArrowRight") ? 1 : 0); ctl.want = want;
-    const lock = Math.min(0.62, c.S.L * 9.8 * c.S.mu / (u * u + 1) * 1.15 + 0.07), beta = Math.abs(u) > 4 ? Math.atan2(c.vx * Math.cos(c.a) - c.vz * Math.sin(c.a), Math.abs(u)) : 0;
+    const v = Math.abs(u), maxLock = 0.82;
+    const lock = maxLock / (1 + v * 0.05 + v * v * 0.0022);
+    const beta = Math.abs(u) > 4 ? Math.atan2(c.vx * Math.cos(c.a) - c.vz * Math.sin(c.a), Math.abs(u)) : 0;
     // sideways in a drift the hands catch it: more opposite lock the further the tail is out
     const dr = c.drift || 0, cs = want === 0 ? 0.55 + 0.25 * dr : 0.25 + 0.45 * dr;
-    const target = Math.max(-0.62, Math.min(0.62, want * lock * (1 - 0.35 * dr) + beta * cs * Math.sign(u || 1)));
-    const rate = (want !== 0 && Math.sign(target) === Math.sign(ctl.steer) ? 2.6 : 4.2);
+    const csTerm = beta * cs * Math.sign(u || 1);
+    const target = Math.max(-maxLock, Math.min(maxLock, want * lock * (1 - 0.35 * dr) + (want === 0 || want * csTerm < 0 ? csTerm : 0)));
+    const rate = (want !== 0 && Math.sign(target) === Math.sign(ctl.steer) ? 3.8 : 5.2);
     ctl.steer += Math.max(-rate * dt, Math.min(rate * dt, target - ctl.steer));
     if (c.flats) ctl.steer += Math.sin(performance.now() / 160) * 0.04 * Math.min(1, Math.abs(u) / 8);
     if (c.camber) ctl.steer += (c.bent ? c.bent.reduce((x, y) => x + y, 0) : 0) * 0.15 * Math.min(1, Math.abs(u) / 6);
