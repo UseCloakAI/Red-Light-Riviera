@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { suburbHouse } from "./ext_suburb.js?v=dev";
 import * as XP from "./ext_port.js?v=dev";
 import * as XT from "./ext_tideline.js?v=dev";
+import * as XD from "./ext_downtown.js?v=dev";
 
 const C = (h, k = 0) => new THREE.Color(h).multiplyScalar(1 - k);
 const pick = (R, a) => a[(R() * a.length) | 0];
@@ -352,57 +353,15 @@ export function gasStation(kit, F, W, D, R, o = {}) {
 
 /* ---------- Downtown ---------- */
 export function tower(kit, F, W, D, R, o = {}) {
-  const B = kit.B, H = o.h || 40 + R() * 90;
-  const glass = C(pick(R, PALETTES.office)), stone = C(pick(R, ["#B8B0A0", "#A9A296", "#C4BEB2", "#9A9288"]));
-  const offB = R() < 0.45 ? B.office_dark : B.office;
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
-  F.wall(B.shop, 0, 0, W, 0, 0, 3.8, stone, 16, 3.8);
-  F.wall(B.concrete_wall, 0, 0, W, 0, 3.8, 8.2, stone);
-  F.wall(B.concrete_wall, W, 0, W, D, 0, 8.2, stone);
-  F.wall(B.concrete_wall, W, D, 0, D, 0, 8.2, stone);
-  F.wall(B.concrete_wall, 0, D, 0, 0, 0, 8.2, stone);
-  F.top(B.roof, 0, W, 0, D, 8.2, C("#6a6660"));
-  const s = 2 + R() * 2, step = H > 75 ? H * (0.55 + R() * 0.15) : H;
-  F.box(offB, B.roof, s, W - s, s, D - s, 8.2, step, glass, C("#5c5e62"));
-  let topSet = s;
-  if (step < H) {
-    const s2 = s + 2.5 + R() * 2; topSet = s2;
-    F.box(offB, B.roof, s2, W - s2, s2, D - s2, step, H, glass, C("#5c5e62"));
-    clutter(kit, F, R, s2, W - s2, s2, D - s2, H);
-  } else clutter(kit, F, R, s, W - s, s, D - s, H);
-  const ci = topSet + 2.2;
-  if (R() < 0.5) F.box(B.glass || B.plain, B.roof, ci, W - ci, ci, D - ci, H, H + 4, C("#ffffff"), C("#7a848c"), 8, 8);
-  else F.box(B.plain, B.plain, W / 2 - 0.3, W / 2 + 0.3, D / 2 - 0.3, D / 2 + 0.3, H, H + 10 + R() * 12, C("#b2b4b8"), C("#b2b4b8"), 8, 8);
-  // FIXED: anchor tower roof sign flush against the ACTUAL upper setback topSet (never floating in mid-air!)
-  if (o.name) F.sign3D(B.signs, B.plain, kit, sign(kit, o.name), topSet + 1.5, W - topSet - 1.5, topSet - 0.25, H - 5.2, H - 1.5, C("#ffffff"));
-  return { h: H, doors: [{ u: W / 2, v: 0, kind: "office", name: o.name ? title(o.name) : "Lobby", u0: 0, u1: W, depth: D, face: "shop", ws: 0 }] };
+  return XD.tower(kit, F, W, D, R, o);
 }
 
 export function office(kit, F, W, D, R, o = {}) {
-  const B = kit.B, fl = 6 + ((R() * 9) | 0), H = fl * 3.5;
-  const pickKind = R();
-  const facB = pickKind < 0.35 ? B.brick : pickKind < 0.65 ? B.office : pickKind < 0.85 ? B.office_dark : B.concrete_wall;
-  const wall = C(facB === B.brick ? pick(R, ["#A86854", "#986450", "#B48670", "#C0B6A6"]) : pick(R, PALETTES.office));
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
-  F.wall(B.shop, 0, 0, W, 0, 0, 3.5, wall, 16, 3.5);
-  F.wall(facB, 0, 0, W, 0, 3.5, H, wall);
-  for (const [a, b, c, d] of [[W, 0, W, D], [W, D, 0, D], [0, D, 0, 0]]) F.wall(facB, a, b, c, d, 0, H, wall);
-  F.top(B.roof, 0, W, 0, D, H, C("#6a6660"));
-  F.slab(B.plain, B.plain, -0.4, W + 0.4, -0.8, D + 0.4, H, H + 0.9, C("#C8C2B6"));
-  clutter(kit, F, R, 0, W, 0, D, H + 0.9);
-  return { h: H + 0.9, doors: [{ u: W / 2, v: 0, kind: "office", name: "Lobby", u0: 0, u1: W, depth: D, face: "shop", ws: 0 }] };
+  return XD.office(kit, F, W, D, R, o);
 }
 
 export function garage(kit, F, W, D, R, o = {}) {
-  const B = kit.B, lv = 4, col = C("#9E9A90");
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
-  for (let k = 0; k <= lv; k++) F.slab(B.concrete, B.concrete, 0, W, 0, D, k * 3, k * 3 + 0.42, col);
-  for (let u = 0; u <= W; u += W / 5) for (const v of [0, D]) {
-    F.box(B.concrete, null, Math.min(u, W - 0.5), Math.min(u, W - 0.5) + 0.5, Math.min(v, D - 0.5), Math.min(v, D - 0.5) + 0.5, 0, lv * 3, col, null, 4, 4);
-  }
-  for (let k = 1; k <= lv; k++) F.slab(B.concrete, null, 0, W, -0.05, 0.2, k * 3 + 0.42, k * 3 + 1.25, col);
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "PIER 9"), 1, 6.5, -0.32, 1.2, 2.5, C("#ffffff"));
-  return { h: lv * 3 + 1.2, doors: [{ u: W / 2, v: 0, kind: "garage", name: "Pier 9 Garage", u0: 0, u1: W, depth: D, face: "none", ws: 0 }] };
+  return XD.garage(kit, F, W, D, R, o);
 }
 
 /* ---------- Port Salt ---------- */
@@ -674,45 +633,7 @@ export function hospital(kit, F, W, D, R, o = {}) {
 }
 
 export function precinct(kit, F, W, D, R, o = {}) {
-  const B = kit.B, H = 11.5, stone = C("#B8B2A4"), navy = C("#1E324C");
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
-  F.box(B.concrete_wall, B.roof, 0, W, 0, D, 0, H, stone, C("#5c5e62"));
-  F.wall(B.shop, 3, -0.02, W - 3, -0.02, 0, 3.6, stone, 16, 3.6);
-  // civic portico platform, broad front step, flanking cheek curbs & columns
-  const du = W / 2;
-  F.skirt(B.concrete, du - 5.5, du + 5.5, -3.35, 0, o.skirt || 0);
-  F.slab(B.concrete, B.concrete, du - 5.5, du + 5.5, -2.8, 0, 0, 0.32, C("#9c968c"));
-  F.slab(B.concrete, B.concrete, du - 3.6, du + 3.6, -3.35, -2.8, 0, 0.16, C("#a8a298"));
-  // low stone cheek walls flanking the front steps
-  F.slab(B.concrete, B.concrete, du - 5.5, du - 3.6, -2.8, -2.4, 0.32, 0.62, stone);
-  F.slab(B.concrete, B.concrete, du + 3.6, du + 5.5, -2.8, -2.4, 0.32, 0.62, stone);
-  F.slab(B.plain, B.plain, du - 5.5, du + 5.5, -2.8, 0, 3.6, 4.3, navy);
-  const cols = [du - 5.0, du - 2.4, du + 2.1, du + 4.7];
-  for (const pu of cols) F.box(B.concrete, null, pu, pu + 0.35, -2.5, -2.15, 0.32, 3.6, stone, null, 4, 4);
-  // twin blue police precinct globes flanking the doors
-  const globes = [du - 1.7, du + 1.4];
-  for (const gu of globes) {
-    F.box(B.plain, null, gu, gu + 0.25, -2.2, -1.95, 0.32, 2.2, C("#242830"), null, 4, 4);
-    F.box(B.lamp, B.lamp, gu - 0.08, gu + 0.33, -2.28, -1.87, 2.2, 2.65, C("#3b88ff"), C("#3b88ff"), 4, 4);
-  }
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "MARLOWE KEYS POLICE DEPT"), du - 5.2, du + 5.2, -2.9, 4.35, 5.5, C("#ffffff"));
-  parapet(kit, F, 0, W, 0, D, H, navy);
-  const solid = [
-    [0, W, 0, D, H + 1.0],
-    // low vehicle-blocking platform slab (h=0.18 lets pedestrians step up onto the platform cleanly)
-    [du - 5.5, du + 5.5, -2.8, 0, 0.18],
-    // flanking cheek walls on left/right of the steps
-    [du - 5.5, du - 3.6, -2.8, -2.4, 0.62],
-    [du + 3.6, du + 5.5, -2.8, -2.4, 0.62],
-    // 4 portico columns + 2 blue precinct lamp pedestals
-    ...cols.map((pu) => [pu, pu + 0.35, -2.5, -2.15, 4.3]),
-    ...globes.map((gu) => [gu, gu + 0.25, -2.2, -1.95, 2.7])
-  ];
-  const platforms = [
-    [du - 5.5, du + 5.5, -2.8, 0.1, 0.32],
-    [du - 3.6, du + 3.6, -3.35, -2.75, 0.16]
-  ];
-  return { h: H + 1.0, solid, platforms, doors: [{ u: du, v: 0, kind: "precinct", name: "Marlowe Keys PD", u0: 0, u1: W, depth: D, face: "shop", ws: 3 }] };
+  return XD.precinct(kit, F, W, D, R, o);
 }
 
 export function club(kit, F, W, D, R, o = {}) {
