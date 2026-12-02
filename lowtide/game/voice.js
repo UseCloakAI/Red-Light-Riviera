@@ -148,6 +148,29 @@ export function makeVoice(sfx) {
         { variant: b.variant, pitch: clamp(85 + R() * 14, 0, 99), speed: clamp(230 + R() * 90, 80, 380), amplitude: 185 },
         0, dist,
         (pcm, rate) => sfx.pcm(pcm, rate * (b.female ? 1.12 : 1.05) * (0.96 + R() * 0.08), 0.85, dist, pan, { scream: true }));
+    },
+    // Hospital overhead PA system: stark metallic announcer voice, cached so repeats play instantly
+    speakHospitalPa(text, opt) {
+      const onPlay = opt && typeof opt.onPlay === "function" ? opt.onPlay : null;
+      const line = clean(text);
+      if (!line) return;
+      if (!sfx || !sfx.pcm) { if (onPlay) onPlay(); return; }
+      const paCache = this._paCache || (this._paCache = new Map());
+      const cached = paCache.get(line);
+      if (cached) {
+        const played = sfx.pcm(cached.pcm, cached.rate, 1.0, 0, 0, { hospitalPa: true });
+        if (played && onPlay) onPlay();
+        return;
+      }
+      enqueue("speech", line,
+        { variant: "klatt2", pitch: 44, speed: 126, amplitude: 175, wordgap: 3 },
+        4, 0,
+        (pcm, rate) => {
+          paCache.set(line, { pcm, rate });
+          if (opt && typeof opt.stillActive === "function" && !opt.stillActive()) return;
+          const played = sfx.pcm(pcm, rate, 1.0, 0, 0, { hospitalPa: true });
+          if (played && onPlay) onPlay();
+        });
     }
   };
 }

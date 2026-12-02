@@ -32,7 +32,7 @@
     g.gain.exponentialRampToValueAtTime(peak, t + a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
   }
-  var slowRate = 1, beatT = 0, voices = [], activeSpeech = null, activeScreams = [], paUntil = 0, paused = false, pausedSpeech = null;
+  var slowRate = 1, beatT = 0, voices = [], activeSpeech = null, activeScreams = [], hospPaNodes = [], paUntil = 0, paused = false, pausedSpeech = null;
   function noise(kind, t, dur, loop) {
     var s = ctx.createBufferSource(); s.buffer = NZ[kind]; s.loop = !!loop; if (slowRate !== 1 && !loop) s.playbackRate.value = slowRate;
     if (loop) s.start(t, rnd() * 4); else s.start(t, rnd() * 2, dur);
@@ -679,6 +679,28 @@
         src.onended = function () { var idx = voices.indexOf(paRec); if (idx >= 0) voices.splice(idx, 1); if (activeSpeech === paRec) activeSpeech = null; };
         duck(paLen + 0.25, 0.35); src.start(t, startOff); return true;
       }
+      // Hospital ceiling PA broadcast: heavily distorted, band-limited, corridor slapback echo; plays on its own PA layer
+      if (opt && opt.hospitalPa) {
+        if (sfx.stopHospitalPa) sfx.stopHospitalPa();
+        var drv = G(2.2), hpH = F("highpass", 540, 0.9), pkH = F("peaking", 1950, 2.2), lpH = F("lowpass", 2850, 1.1);
+        pkH.gain.value = 9.5;
+        var shpH = ctx.createWaveShaper(); shpH.curve = SAT4 || (SAT4 = sat(4.8));
+        var pgH = G(0.78 * (gain || 1.0));
+        chain(src, hpH, pkH, drv, shpH, lpH, pgH, B.vox);
+        send(pgH, plate, 0.58);
+        var d1 = ctx.createDelay(0.8); d1.delayTime.value = 0.21; var dg1 = G(0.32);
+        var d2 = ctx.createDelay(1.0); d2.delayTime.value = 0.46; var dg2 = G(0.18);
+        chain(pgH, d1, dg1, B.vox); send(dg1, plate, 0.4);
+        chain(pgH, d2, dg2, B.vox);
+        // Subtle PA speaker static hiss underneath the announcement
+        var stN = noise("white", t, dur + 0.15), stBp = F("bandpass", 2100, 1.8), stG = G(0.022);
+        chain(stN, stBp, stG, B.vox);
+        var hRec = { src: src, g: pgH, stN: stN, stG: stG };
+        hospPaNodes.push(hRec);
+        src.onended = function () { var idx = hospPaNodes.indexOf(hRec); if (idx >= 0) hospPaNodes.splice(idx, 1); };
+        src.start(t, startOff);
+        return true;
+      }
       if (t < paUntil) return false;
 
       // Clean up expired scream slots
@@ -842,6 +864,56 @@
       os.forEach(function (o, i) { var g = G(vs[i]); chain(o, g, am); o.start(t); });
       lfo.start(t);
       return { stop: function () { var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.05); os.concat([lfo]).forEach(function (o) { try { o.stop(t2 + 0.4); } catch (e) { /* */ } }); if (dc) try { dc.stop(t2 + 0.4); } catch (e) { /* */ } } };
+    },
+    stopHospitalPa: function () {
+      if (!ctx || !hospPaNodes.length) return;
+      var t2 = now();
+      for (var i = 0; i < hospPaNodes.length; i++) {
+        var r = hospPaNodes[i];
+        try { r.g.gain.cancelScheduledValues(t2); r.g.gain.setTargetAtTime(0, t2, 0.02); r.src.stop(t2 + 0.08); } catch (e) {}
+        try { r.stG.gain.cancelScheduledValues(t2); r.stG.gain.setTargetAtTime(0, t2, 0.02); r.stN.stop(t2 + 0.08); } catch (e) {}
+      }
+      hospPaNodes = [];
+    },
+    /* hospital PA pre-announcement chime: metallic 2-note ding-dong through corridor speakers */
+    paChime: function () {
+      if (!ctx) return;
+      var t = now(), notes = [880, 659.25];
+      notes.forEach(function (f, i) {
+        var at = t + i * 0.22;
+        var o = O("sine", f, at), o2 = O("triangle", f * 2.01, at), bp = F("bandpass", 1450, 1.1), g = G(0), g2 = G(0);
+        perc(g, at, 0.004, 0.14, 0.42); perc(g2, at, 0.003, 0.05, 0.18);
+        chain(o, g, bp, B.sfx); chain(o2, g2, bp); send(bp, plate, 0.45);
+        o.start(at); o.stop(at + 0.52); o2.start(at); o2.stop(at + 0.25);
+      });
+    },
+    /* hospital Code Silver lockdown alarm: urgent pulsing emergency tone synced with red strobe lights */
+    hospitalAlarm: function () {
+      if (!ctx) return { stop: function () {} };
+      var t = now(), bus = G(0), bp = F("bandpass", 1150, 1.2);
+      chain(bus, bp, B.sfx); send(bp, plate, 0.35);
+      bus.gain.setValueAtTime(0, t); bus.gain.linearRampToValueAtTime(0.095, t + 0.08);
+      var am = G(0), lfo = O("sine", 0.92, t), lg = G(0.48), dc = ctx.createConstantSource ? ctx.createConstantSource() : null;
+      chain(lfo, lg, am.gain); if (dc) { dc.offset.value = 0.52; dc.connect(am.gain); dc.start(t); }
+      am.connect(bus);
+      var o1 = O("sawtooth", 587.3, t), o2 = O("triangle", 880, t), g1 = G(0.45), g2 = G(0.32);
+      chain(o1, g1, am); chain(o2, g2, am);
+      o1.start(t); o2.start(t); lfo.start(t);
+      return { stop: function () { var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.06); [o1, o2, lfo].forEach(function (o) { try { o.stop(t2 + 0.4); } catch (e) {} }); if (dc) try { dc.stop(t2 + 0.4); } catch (e) {} } };
+    },
+    /* commercial building security klaxon (precinct, hotel, office, club, bar, warehouse) */
+    securityAlarm: function () {
+      if (!ctx) return { stop: function () {} };
+      var t = now(), bus = G(0), lp = F("lowpass", 3600, 0.8);
+      chain(bus, lp, B.sfx); send(lp, plate, 0.32);
+      bus.gain.setValueAtTime(0, t); bus.gain.linearRampToValueAtTime(0.14, t + 0.05);
+      var o = O("sawtooth", 740, t), o2 = O("square", 1480, t), g1 = G(0.5), g2 = G(0.18);
+      var lfo = O("square", 1.85, t), lg = G(220), am = G(0.65), aLfo = O("square", 3.7, t), aLg = G(0.35);
+      chain(lfo, lg, o.frequency);
+      chain(aLfo, aLg, am.gain);
+      chain(o, g1, am, bus); chain(o2, g2, am);
+      o.start(t); o2.start(t); lfo.start(t); aLfo.start(t);
+      return { stop: function () { var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.05); [o, o2, lfo, aLfo].forEach(function (x) { try { x.stop(t2 + 0.4); } catch (e) {} }); } };
     },
     /* cash drawer: the bell ding, then the drawer rolling out and hitting its stop */
     till: function () {
@@ -1299,6 +1371,7 @@
         try { voices[i].src.onended = null; voices[i].src.stop(t + 0.25); } catch (_) {}
       }
       voices = []; activeSpeech = null; activeScreams = []; paUntil = 0;
+      if (sfx.stopHospitalPa) sfx.stopHospitalPa();
 
       // After world audio finishes fading out, slowly fade in pause.mp3
       pauseMusicStart(0.38);

@@ -224,7 +224,7 @@ export async function start(o) {
     return bulletcam.start({ from: muzzle, to: hit.point, dir, apply, body: () => (pd.rag ? pd.rag.p[0] : pd.h.group.position) });
   };
   // interiors: nearly every building's door opens (plus shop menus, robberies, breach squads)
-  interiors = new Interiors({ scene, world, player, rig, hud, sfx: o.sfx || {}, npcs, peds, police, vehicles, arsenal, playerLife: life, advanceTime, root: o.hud, gore, fx: arsenal.fx,
+  interiors = new Interiors({ scene, world, player, rig, hud, sfx: o.sfx || {}, voice, npcs, peds, police, vehicles, arsenal, playerLife: life, advanceTime, root: o.hud, gore, fx: arsenal.fx,
     say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), pd.surrender ? "scared" : "calm", { pan: panOf(pd), priority: true, onPlay: () => hud.subtitle(t) }); else hud.subtitle(t); } });
   interiors.on = (e) => { if (e === "near-door") hud.tipOnce("door", "{E} goes in. Nearly every door on the island opens."); };
   // safehouse routines + bed/fridge/stash/caseboard
@@ -471,6 +471,9 @@ export async function start(o) {
       blit.mat.uniforms.uPlayerRad.value = 0;
     }
     blit.mat.uniforms.uMoodTint.value.copy(indoors ? _white : sky.moodTint);
+    if (indoors && interiors && interiors.inside && interiors.inside.alarmFlash > 0 && interiors.inside.alarmTint) {
+      blit.mat.uniforms.uMoodTint.value.lerp(interiors.inside.alarmTint, Math.min(0.65, interiors.inside.alarmFlash * 0.52));
+    }
     if (travel.active && travel.alt > 0) { blit.mat.uniforms.uMoodTint.value.lerp(_white, travel.alt); blit.mat.uniforms.uMoodVig.value *= 1 - 0.6 * travel.alt; blit.mat.uniforms.uBlurVec.value.set(0, 0); blit.mat.uniforms.uBlurRad.value = 0; }
     vehicles.env.wetness = sky.wetness;
     if (vehicles.fleet && vehicles.fleet.setNight) vehicles.fleet.setNight(sky.nightFactor);
