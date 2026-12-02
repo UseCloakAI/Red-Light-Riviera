@@ -1444,7 +1444,21 @@
       var n = noise("white", t, 0.03), bp = F("bandpass", 3000, 2), g = G(0); perc(g, t, 0.0008, 0.13, 0.02); chain(n, bp, g, B.ui);
     },
     select: function () { if (!ctx) return; var t = now(); rhodes(81, t, 0.42, 0.22, B.ui, -0.1); rhodes(86, t + 0.055, 0.38, 0.32, B.ui, 0.1); },
-    back: function () { if (!ctx) return; var t = now(); rhodes(86, t, 0.36, 0.2, B.ui, 0.1); rhodes(81, t + 0.055, 0.34, 0.3, B.ui, -0.1); }
+    back: function () { if (!ctx) return; var t = now(); rhodes(86, t, 0.36, 0.2, B.ui, 0.1); rhodes(81, t + 0.055, 0.34, 0.3, B.ui, -0.1); },
+    error: function () {
+      if (!ctx) return; var t = now();
+      // descending two-tone low buzzer + sub thud
+      [[196, 0, 0.16], [146.8, 0.13, 0.32]].forEach(function (q) {
+        var t0 = t + q[1], d = q[2];
+        var o1 = O("sawtooth", q[0], t0), o2 = O("triangle", q[0] * 0.5, t0), lp = F("lowpass", 920, 1.4), g = G(0);
+        g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.24, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+        chain(o1, lp, g, B.ui); chain(o2, lp);
+        o1.start(t0); o1.stop(t0 + d + 0.03); o2.start(t0); o2.stop(t0 + d + 0.03);
+      });
+      var n = noise("white", t, 0.045), bp = F("bandpass", 1800, 1.8), ng = G(0);
+      perc(ng, t, 0.002, 0.12, 0.035); chain(n, bp, ng, B.ui);
+    }
   };
 
   /* ---------------- cue sheets ---------------- */

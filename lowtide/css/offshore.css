@@ -171,6 +171,16 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 @keyframes ldspin{to{rotate:360deg}}
 .ld-bar{position:relative;width:220px;height:3px;background:rgba(247,242,234,.18)}
 .ld-bar i{position:absolute;left:0;top:0;bottom:0;width:100%;background:var(--gold);transform-origin:0 0;transform:scaleX(0);transition:transform .4s var(--e-out)}
+.ld-err{position:absolute;inset:0;z-index:12;display:grid;place-items:center;padding:24px;background:rgba(5,6,9,.88);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .25s var(--e-out)}
+.ld-err.on{opacity:1;visibility:visible;pointer-events:auto}
+.ld-err-box{width:min(540px,92vw);padding:32px 34px 28px;background:linear-gradient(180deg,rgba(18,13,26,.96),rgba(9,10,15,.98));border-top:4px solid #E5484D;box-shadow:0 20px 60px rgba(0,0,0,.75);display:flex;flex-direction:column;gap:14px}
+.ld-err-title{font:italic 900 clamp(40px,5vw,60px)/.9 var(--fd);letter-spacing:.03em;text-transform:uppercase;color:#FF5B61;text-shadow:0 3px 0 rgba(0,0,0,.6)}
+.ld-err-msg{font:500 16px/1.5 var(--fu);color:rgba(255,245,234,.9)}
+.ld-err-detail{font:600 12px/1.45 ui-monospace,Menlo,monospace;color:rgba(255,211,110,.82);background:rgba(0,0,0,.35);padding:10px 12px;border-left:2px solid rgba(229,72,77,.65);word-break:break-word}
+.ld-err-detail:empty{display:none}
+.ld-err-btn{align-self:flex-start;margin-top:6px;background:var(--gold);color:var(--ink);border:0;cursor:pointer;font:italic 900 16px/1 var(--fd);letter-spacing:.1em;text-transform:uppercase;padding:13px 20px 11px;transition:transform .14s var(--e-ui),background .14s linear}
+.ld-err-btn:hover{transform:translateX(4px);background:#FFE08F}
+.ld-err-btn kbd{color:var(--ink);margin-left:8px}
 @media (prefers-reduced-motion:reduce){.ld-spin i{animation:none}}
 
 /* ── in game ──────────────────────────── */

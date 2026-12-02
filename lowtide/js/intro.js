@@ -369,16 +369,36 @@
     var tipT = setInterval(function () { tip.textContent = TIPS[(++k + (Math.random() * 3 | 0)) % TIPS.length]; }, 4200);
     play(el.loading, [{ opacity: 0 }, { opacity: 1 }], 600, cueNow(), E.out);
     show("loading");
+    var errEl = $(".ld-err"), errDetail = $(".ld-err-detail"), errBtn = $(".ld-err-btn");
+    if (errEl) errEl.classList.remove("on");
     // the screen stays up 15 to 25 s whatever the real load takes; the bar follows the slower of the two
-    var t0 = performance.now(), hold = 15000 + Math.random() * 10000, real = 0;
-    var barT = setInterval(function () { bar.style.transform = "scaleX(" + Math.min(real, (performance.now() - t0) / hold) + ")"; }, 200);
-    import(new URL("game/main.js?v=dev", document.baseURI).href).then(function (m) {
-      return m.start({
-        mount: $("#gl"), hud: $("#game .hud"),
-        progress: function (p) { real = p; },
-        sfx: LT.sfx, onLock: onLock, character: character
+    var t0 = performance.now(), hold = 15000 + Math.random() * 10000, real = 0, barShown = 0, fails = 0;
+    var barT = setInterval(function () {
+      var target = Math.min(real, (performance.now() - t0) / hold);
+      if (target > barShown) barShown = target;
+      bar.style.transform = "scaleX(" + barShown + ")";
+    }, 200);
+    function attemptLoad() {
+      var gl = $("#gl");
+      while (gl && gl.firstChild) gl.removeChild(gl.firstChild);
+      real = 0;
+      var q = fails ? "game/main.js?v=dev&retry=" + fails + "_" + Date.now() : "game/main.js?v=dev";
+      return import(new URL(q, document.baseURI).href).then(function (m) {
+        return m.start({
+          mount: gl, hud: $("#game .hud"),
+          progress: function (p) { real = p; },
+          sfx: LT.sfx, onLock: onLock, character: character
+        });
+      }).catch(function (e) {
+        console.warn("Vela Keys load attempt " + (fails + 1) + " failed:", e);
+        fails++;
+        if (fails <= 3) {
+          return new Promise(function (r) { setTimeout(r, 900 * fails); }).then(attemptLoad);
+        }
+        throw e;
       });
-    }).then(function (g) {
+    }
+    attemptLoad().then(function (g) {
       GAME = g;
       real = 1;
       return new Promise(function (r) { setTimeout(r, Math.max(0, hold - (performance.now() - t0))); });
@@ -394,7 +414,22 @@
       clickToPlay(true);
     }).catch(function (e) {
       clearInterval(tipT); clearInterval(barT); slideStop(); console.error(e);
-      tip.textContent = "Vela Keys didn't load. Refresh to try again.";
+      state = "load-error";
+      // stop all music and play the error SFX
+      if (LT.song && LT.song.stop) LT.song.stop(0.2);
+      if (LT.music && LT.music.stop) LT.music.stop();
+      if (LT.amb && LT.amb.stop) LT.amb.stop();
+      if (LT.bed) LT.bed(0, 0.2);
+      if (LT.ui && LT.ui.error) LT.ui.error();
+      if (errDetail) {
+        var msg = (e && (e.message || String(e))) || "Unknown error";
+        errDetail.textContent = "Details: " + msg;
+      }
+      if (errEl) errEl.classList.add("on");
+      if (errBtn && !errBtn._wired) {
+        errBtn._wired = true;
+        errBtn.addEventListener("click", function () { location.reload(); });
+      }
     });
   }
   function clickToPlay(on) { $(".clickplay").classList.toggle("on", on); }
@@ -660,6 +695,7 @@
       else if ((k === "m" || k === "M") && !e.repeat && GAME && !GAME.traveling) openPause(0);   // the map
       return;
     }
+    if (state === "load-error") { if (k === "Enter" || k === " " || k === "r" || k === "R") location.reload(); return; }
     if (state === "creator" || state === "loading-game") return;
     if (state === "pause") {
       var nav = k === "ArrowUp" || k === "ArrowDown" || k === "ArrowLeft" || k === "ArrowRight" || k === "Enter" || k === " " || k === "w" || k === "W" || k === "s" || k === "S" || k === "a" || k === "A" || k === "d" || k === "D";
