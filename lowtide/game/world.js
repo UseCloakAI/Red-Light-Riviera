@@ -737,6 +737,7 @@ export async function buildWorld(scene, opts = {}) {
     for (let t = e.s0 + 6 + (s > 0 ? 0 : 13); t < e.s1 - 4; t += 26) {
       const p = at(e.pl, t), o = e.w / 2 + 0.6, x = p.x + p.nx * s * o, z = p.z + p.nz * s * o;
       if (inMarina(x, z) || (z > promenade(x) - 0.5 && e.name !== "Tideline Avenue")) continue;
+      { const ix = x + p.nx * s * 1.8, iz = z + p.nz * s * 1.8; if (bocc.get(x, z) || bocc.get(ix, iz)) continue; }   // not in front of a canopy, an entrance or a sign a building hangs over the pavement
       lamps.push([x, z, -p.nx * s, -p.nz * s]);
     }
   }
@@ -972,8 +973,9 @@ export async function buildWorld(scene, opts = {}) {
   instanced(scene, new THREE.DodecahedronGeometry(1.3, 0), L({ color: 0x6c6860, flatShading: true }), rocks);
 
   for (const z of [-240, -140, -20, 120]) {
-    const F = new Frame(-408, z, 1, 0, 0); TY.crane(kit, F, R);
-    for (const [u, v] of [[0, 0], [16, 0], [0, 12], [16, 12]]) grid.circle(-408 + v + 0.45, z + u + 0.45, 0.75, 26);
+    // set back off the quay road: the landward legs used to stand on the kerb and the road (x ~ -396)
+    const CX0 = -415, F = new Frame(CX0, z, 1, 0, 0); TY.crane(kit, F, R);
+    for (const [u, v] of [[0, 0], [16, 0], [0, 12], [16, 12]]) grid.circle(CX0 + v + 0.45, z + u + 0.45, 0.75, 26);
   }
   for (const [x, z, r] of [[-370, -295, 8], [-348, -295, 6], [-370, 185, 7], [-345, 185, 5]]) {
     if (occ.get(x, z) || mask.get(x, z)) continue;
