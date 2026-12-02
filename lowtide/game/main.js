@@ -71,7 +71,7 @@ export async function start(o) {
   const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: lowLoad ? THREE.UnsignedByteType : THREE.HalfFloatType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });
   const blit = makeBlit(); blit.mat.uniforms.tSrc.value = rt.texture;
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, lowLoad ? 0.5 : 0.3, 2800);
+  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, lowLoad ? 0.18 : 0.12, 2800);
   await step(0.12);
 
   const charP = loadCharacter(o.character);   // download while the city builds

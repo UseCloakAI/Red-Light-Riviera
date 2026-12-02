@@ -183,11 +183,11 @@ export class CamRig {
     this.blurVec = new THREE.Vector2(); this.blurRad = 0; this.dynVig = 0;
   }
   // 5-ray frustum cone from safe origin `from` to `to ± camera radius`: prevents near-plane clipping into buildings & alley corners
-  _probe(from, to, rx, rz) {
+  _probe(from, to, rx, rz, rad = 0.4) {
     let best = this.w.grid.ray(from, to);
-    const R = 0.28, U = 0.2;
-    _tmpB.set(to.x + rx * R, to.y, to.z + rz * R); best = Math.min(best, this.w.grid.ray(from, _tmpB));
-    _tmpB.set(to.x - rx * R, to.y, to.z - rz * R); best = Math.min(best, this.w.grid.ray(from, _tmpB));
+    const U = rad * 0.65;
+    _tmpB.set(to.x + rx * rad, to.y, to.z + rz * rad); best = Math.min(best, this.w.grid.ray(from, _tmpB));
+    _tmpB.set(to.x - rx * rad, to.y, to.z - rz * rad); best = Math.min(best, this.w.grid.ray(from, _tmpB));
     _tmpB.set(to.x, to.y + U, to.z); best = Math.min(best, this.w.grid.ray(from, _tmpB));
     _tmpB.set(to.x, to.y - U * 0.85, to.z); best = Math.min(best, this.w.grid.ray(from, _tmpB));
     return best;
@@ -282,11 +282,16 @@ export class CamRig {
     // vehicle-scaled pivot height (low & sleek on coupes/sedans, clear over roof on vans/trucks)
     const carH = this.car ? ((this.car.m && this.car.m.cab ? this.car.m.cab.roof * 0.86 : 1.3) + 0.18) : 0;
     const carVib = this.car && this.shakeMul > 0 ? Math.sin(this.carVibT) * Math.min(0.012, Math.max(0, (Math.abs(this.car.speed || 0) - 20) * 0.0005)) : 0;
-    const target = _tmpC.set(
-      (this.car ? this.car.x : player.pos.x) + this.lookAhead.x,
-      (this.car ? (this.car.y || player.pos.y) + carH + carVib : player.pos.y + 1.54 - this.aim * 0.05 + bobY),
-      (this.car ? this.car.z : player.pos.z) + this.lookAhead.z
-    );
+    const ax = this.car ? this.car.x : player.pos.x;
+    const ay = this.car ? (this.car.y || player.pos.y) + carH + carVib : player.pos.y + 1.54 - this.aim * 0.05 + bobY;
+    const az = this.car ? this.car.z : player.pos.z;
+    // clamp lookAhead against walls so pushing into a building NEVER pushes the pivot inside the wall!
+    _tmpB.set(ax, ay, az);
+    const target = _tmpC.set(ax + this.lookAhead.x, ay, az + this.lookAhead.z);
+    if (!this.car) {
+      const tLA = this.w.grid.ray(_tmpB, target);
+      if (tLA < 1) target.copy(_tmpB).lerp(target, Math.max(0, tLA - 0.18));
+    }
     const pivRate = this.aim > 0.05 ? 24 : (this.car ? 20 : 13.5);
     if (!this.cur) {
       this.pivot.copy(target); this.curDist = this.car ? 5.0 : this.dist; this.curSh = this.car ? 0 : (this.bounds ? 0.34 : 0.52);
@@ -294,20 +299,23 @@ export class CamRig {
     } else {
       this.pivot.lerp(target, 1 - Math.exp(-dt * pivRate));
     }
+    if (!this.car && !this.bounds) this.w.grid.resolve(this.pivot, 0.34, this.pivot.y - 0.2, 0.4);
 
     // centered behind car (with subtle apex look-into-turn shift); alley-aware right-shoulder on foot
+    const wallPad = this.bounds ? 0.32 : 0.42;
     const wantSh = this.car ? -this.carLead * 1.65 : ((this.bounds ? 0.32 : 0.52) + this.aim * 0.22);
     let safeSh = wantSh;
     if (!this.car) {
-      _tmpB.set(this.pivot.x + rx * (wantSh + 0.34), this.pivot.y, this.pivot.z + rz * (wantSh + 0.34));
+      _tmpB.set(this.pivot.x + rx * (wantSh + wallPad), this.pivot.y, this.pivot.z + rz * (wantSh + wallPad));
       const tsR = this.w.grid.ray(this.pivot, _tmpB);
-      safeSh = tsR < 1 ? Math.max(0, tsR * (wantSh + 0.34) - 0.32) : wantSh;
+      safeSh = tsR < 1 ? Math.max(0, tsR * (wantSh + wallPad) - wallPad) : wantSh;
     }
-    this.curSh += (safeSh - this.curSh) * (1 - Math.exp(-dt * (this.car ? 7 : safeSh < this.curSh ? 20 : 6)));
+    this.curSh += (safeSh - this.curSh) * (1 - Math.exp(-dt * (this.car ? 7 : safeSh < this.curSh ? 24 : 6)));
     const look = this.pivot.clone().add(new THREE.Vector3(rx * (this.curSh + bobX), 0, rz * (this.curSh + bobX)));
-    // extra safety: verify pivot->look is never obstructed
+    // extra safety: verify pivot->look is never obstructed & resolve outside exterior walls
     const ts = this.w.grid.ray(this.pivot, look);
-    if (ts < 1) look.copy(this.pivot).lerp(look, Math.max(0, ts - 0.14));
+    if (ts < 1) look.copy(this.pivot).lerp(look, Math.max(0, ts - 0.16));
+    if (!this.car && !this.bounds) this.w.grid.resolve(look, 0.32, look.y - 0.2, 0.4);
 
     const cp = Math.cos(this.pitch);
     const back = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
@@ -318,18 +326,18 @@ export class CamRig {
     const wantPos = look.clone().addScaledVector(back, idealDist);
 
     // 5-ray cone probe + asymmetric distance smoothing (fast pull-in, gentle ease-out = ZERO alley strobing!)
-    const tHit = this._probe(look, wantPos, rx, rz);
-    const clearDist = tHit < 1 ? Math.max(0.28, tHit * idealDist - 0.26) : idealDist;
+    const tHit = this._probe(look, wantPos, rx, rz, wallPad);
+    const clearDist = tHit < 1 ? Math.max(0.14, tHit * idealDist - wallPad) : idealDist;
     if (clearDist < this.curDist) {
-      this.curDist += (clearDist - this.curDist) * (1 - Math.exp(-dt * 26));
+      this.curDist += (clearDist - this.curDist) * (1 - Math.exp(-dt * 28));
       // hard cap so camera never penetrates a wall even for a single frame
-      if (tHit < 1) this.curDist = Math.min(this.curDist, Math.max(0.26, tHit * idealDist - 0.18));
+      if (tHit < 1) this.curDist = Math.min(this.curDist, Math.max(0.14, tHit * idealDist - wallPad * 0.85));
     } else {
       this.curDist += (clearDist - this.curDist) * (1 - Math.exp(-dt * 5.2));
     }
     const pos = look.clone().addScaledVector(back, this.curDist);
-    // sphere-radius wall resolve so grazing building corners or narrow alleys NEVER clips the near plane
-    this.w.grid.resolve(pos, 0.3, pos.y - 0.16, 0.32);
+    // sphere-radius wall resolve so grazing building corners or pushing against walls NEVER clips the near plane
+    this.w.grid.resolve(pos, wallPad, pos.y - 0.18, 0.36);
     pos.y = Math.max(pos.y, this.w.heightAt(pos.x, pos.z) + 0.32);
     if (this.bounds) {
       const b = this.bounds;
@@ -337,13 +345,28 @@ export class CamRig {
       pos.z = Math.max(b.z0, Math.min(b.z1, pos.z));
       pos.y = Math.min(pos.y, b.y1);
     }
-    if (!this.cur) this.cur = pos.clone();
-    else this.cur.lerp(pos, 1 - Math.exp(-dt * (tHit < 1 ? 30 : 22)));
+    if (!this.cur) {
+      this.cur = pos.clone();
+    } else {
+      // If wall-blocked or if lerping from old position would cut through a wall corner, snap cleanly to safe `pos`
+      const cutWall = tHit < 1 || this.w.grid.ray(look, this.cur) < 0.99 || this.w.grid.ray(this.cur, pos) < 0.99;
+      if (cutWall) this.cur.copy(pos);
+      else this.cur.lerp(pos, 1 - Math.exp(-dt * 22));
+    }
+    // final post-lerp guarantee: camera can NEVER sit inside an exterior building
+    this.w.grid.resolve(this.cur, wallPad, this.cur.y - 0.18, 0.36);
+    if (this.bounds) {
+      const b = this.bounds;
+      this.cur.x = Math.max(b.x0, Math.min(b.x1, this.cur.x));
+      this.cur.z = Math.max(b.z0, Math.min(b.z1, this.cur.z));
+      this.cur.y = Math.min(this.cur.y, b.y1);
+    }
     this.cam.position.copy(this.cur);
 
     if (this.shake > 0 && this.shakeMul > 0) {
       const k = this.shake * this.shakeMul * 0.28;
       this.cam.position.add(new THREE.Vector3((Math.random() - 0.5) * k, (Math.random() - 0.5) * k, 0));
+      if (!this.bounds) this.w.grid.resolve(this.cam.position, wallPad * 0.85, this.cam.position.y - 0.18, 0.36);
     }
     this.cam.lookAt(look);
 
