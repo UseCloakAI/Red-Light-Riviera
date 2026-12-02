@@ -26,11 +26,12 @@ function author() {
   };
 
   // Tideline Avenue along the south coast (stops at Marina Basin west lip, resumes east of Marina)
-  for (const [id, x] of [["TW", -270], ["T1", -175], ["T2", 42], ["T3", 162]]) node(id, x, zT(x));
+  for (const [id, x] of [["TW", -270], ["T1", -175], ["TM", -40], ["T2", 42], ["T3", 162]]) node(id, x, zT(x));
   node("PW", -390, zT(-390));
   road("PW", "TW", 11, "Tideline Avenue", along(-390, -270, zT), "avenue");
   road("TW", "T1", 14, "Tideline Avenue", along(-270, -175, zT), "avenue");
-  road("T1", "T2", 14, "Tideline Avenue", along(-175, 42, zT), "avenue");
+  road("T1", "TM", 14, "Tideline Avenue", along(-175, -40, zT), "avenue");
+  road("TM", "T2", 14, "Tideline Avenue", along(-40, 42, zT), "avenue");
   road("T2", "T3", 14, "Tideline Avenue", along(42, 162, zT), "avenue");
 
   // Marina Quay Drive wrapping the carved southeast Marina Basin (x in [188..342], z in [205..promenade])
@@ -72,8 +73,10 @@ function author() {
 
   node("E1", 374, -150);  // Causeway / Mainland Viaduct Bridge junction
   node("E2", 378, 35);
+  node("EO", 383, -62);   // where Overlook Way comes up from the bluff
   road("NE", "E1", 11, "East Shore Road", [[368, -245]]);
-  road("E1", "E2", 11, "East Shore Road", [[384, -55]]);
+  road("E1", "EO", 11, "East Shore Road", [[381, -106]]);
+  road("EO", "E2", 11, "East Shore Road", [[384, -14]]);
   road("E2", "MQ3", 10, "East Shore Road", [[376, 118]]);
 
   // Palm Square: central roundabout with five spokes
@@ -94,9 +97,12 @@ function author() {
   road("PN", "G0_48", 14, "Ashby Boulevard", [[12, -78]], "avenue");
   road("G0_48", "G0_-76", 14, "Ashby Boulevard", [], "avenue");
   road("G0_-76", "N2", 14, "Ashby Boulevard", [], "avenue");
+  // Tin Alley meets both streets square, as proper T-junctions (it used to run along Exchange and dead-end on Commission)
+  node("AL1", ...G(-74, 48)); node("AL2", ...G(-74, -76));
   for (const v of [-76, 48]) {
-    road(`G-145_${v}`, `G0_${v}`, 12, v < 0 ? "Commission Street" : "Exchange Street");
-    road(`G0_${v}`, `G145_${v}`, 12, v < 0 ? "Commission Street" : "Exchange Street");
+    const al = v < 0 ? "AL2" : "AL1", nm = v < 0 ? "Commission Street" : "Exchange Street";
+    road(`G-145_${v}`, al, 12, nm); road(al, `G0_${v}`, 12, nm);
+    road(`G0_${v}`, `G145_${v}`, 12, nm);
   }
   road("G-145_48", "G-145_-76", 11, "Lighthouse Street");
   road("G145_48", "G145_-76", 11, "Bay Street");
@@ -104,16 +110,15 @@ function author() {
   road("G145_-76", "N3", 10, "Bay Street");
   road("G-145_48", "H3", 11, "Exchange Street", [[-205, -142]]);
 
-  // Downtown service alley (adds gritty horror escape cut-through between Exchange & Commission)
-  node("AL1", -68, -162);
-  node("AL2", -76, -280);
-  road("AL1", "AL2", 6, "Tin Alley", [[-72, -220]], "port");
-  road("AL1", "G0_48", 6, "Tin Alley", [], "port");
+  // Downtown service alley: a straight cut-through between Exchange & Commission
+  road("AL1", "AL2", 6, "Tin Alley", [], "port");
 
   // Causeway Road cutting east from Palm Square straight to the Mainland Viaduct Bridge
   node("CX", 195, -96);
   road("PNE", "CX", 14, "Causeway Road", [[105, -52]], "avenue");
-  road("CX", "E1", 14, "Causeway Road", [[285, -126]], "avenue");
+  node("CB", 248, -114);
+  road("CX", "CB", 14, "Causeway Road", [[220, -105]], "avenue");
+  road("CB", "E1", 14, "Causeway Road", [[310, -133]], "avenue");
   // short approach east of the East Shore junction; the viaduct deck (world.js BRIDGE.x0) starts at its end
   node("BR", 398, -150); N.BR.open = true;
   road("E1", "BR", 14, "Causeway Road", [], "avenue");
@@ -135,7 +140,7 @@ function author() {
   // Midtown Back Alley cutting behind Salt Street / Coral Way shops
   node("MAL1", -52, 144);
   road("SL", "MAL1", 6, "Rusted Cut", [], "port");
-  road("MAL1", "T2", 6, "Rusted Cut", [[-6, 215]], "port");
+  road("MAL1", "TM", 6, "Rusted Cut", [[-46, 222]], "port");
 
   // Pier Street down to Tideline Pier + Bellwether Bluff residential network
   node("P1", 34, 150);
@@ -151,8 +156,8 @@ function author() {
   road("R2", "CX", 9, "Bellwether Road", [[184, -44]]);
   road("R2", "R4", 8, "Bluff Crest Drive", [[222, 46]]);
   road("R4", "R3", 8, "Bluff Crest Drive", [[286, 22]]);
-  road("R3", "CX", 8, "Bluff Crest Drive", [[244, -68]]);
-  road("R3", "E1", 8, "Overlook Way", [[330, -90]]);
+  road("R3", "CB", 8, "Bluff Crest Drive", [[262, -72]]);
+  road("R3", "EO", 8, "Overlook Way", [[332, -48]]);
   road("R4", "E2", 8, "Heron Court", [[326, 56]]);
   road("R4", "MQ2", 8, "Marina Overlook", [[270, 128]]);
 
@@ -342,7 +347,8 @@ export function buildRoads(mask) {
     });
   }
   const zebras = [];
-  for (const n of nodes) if (n.deg > 2) for (const d of n.ends) zebras.push({ x: d.p.x, z: d.p.z, ang: Math.atan2(d.dir.x, d.dir.z), w: d.e.w });
+  // crossings on every arm of a real junction; on the roundabout, only across the spokes (never across the ring itself)
+  for (const n of nodes) if (n.deg > 2) for (const d of n.ends) if (d.e.kind !== "ring") zebras.push({ x: d.p.x, z: d.p.z, ang: Math.atan2(d.dir.x, d.dir.z), w: d.e.w });
   return { nodes, edges: E, lanes, corners, caps, zebras };
 }
 

@@ -605,7 +605,8 @@ export async function start(o) {
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
     info() { return { calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage }; },
-    rig, world, arsenal, vehicles, traffic, life, gore, carry, get peds() { return peds; }
+    rig, world, arsenal, vehicles, traffic, life, gore, carry, get peds() { return peds; },
+    __gfx: { renderer, scene, camera, THREE },   // for tests and map shots
   };
   window.__offshore = window.__lowtide = api;   // __lowtide kept for older scripts   // handy in the console; tests drive the player through it
   input.onLock = (locked) => { if (o.onLock) o.onLock(locked); };

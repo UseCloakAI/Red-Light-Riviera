@@ -181,7 +181,7 @@ export class Traffic {
   // signals: two groups of roads take turns, with a moment of all-red between. The through road (the two arms that
   // most nearly face each other, the avenue if there's a choice) goes together and gets the longer green; the rest go
   // together after it.
-  signalled(node) { return node.deg >= 3 && node.ends.some((d) => d.e.kind === "avenue"); }
+  signalled(node) { return node.deg >= 3 && node.ends.some((d) => d.e.kind === "avenue") && !node.ends.some((d) => d.e.kind === "ring"); }   // Palm Square gives way, no lights
   phase(node) {
     if (node.phase) return node.phase;
     let bi = 0, bj = 1, best = Infinity; const E = node.ends;

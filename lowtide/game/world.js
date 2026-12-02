@@ -330,11 +330,32 @@ export async function buildWorld(scene, opts = {}) {
       ring.push([A.p.x - A.n.x * wa + ox, A.p.z - A.n.z * wa + oz], [A.p.x + A.n.x * wa + ox, A.p.z + A.n.z * wa + oz]);
       const c = cs[k]; if (c) for (const q of c.inner) ring.push([q.x, q.z]);
     });
-    const pos = [];
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i], b = ring[(i + 1) % ring.length];
-      pos.push(n.x, ny, n.z, b[0], terrainY(b[0], b[1]) + DISC_Y, b[1], a[0], terrainY(a[0], a[1]) + DISC_Y, a[1]);
+    // the junction's own outline, triangulated (a fan from the middle threw dark spikes past the kerbs wherever the
+    // outline wasn't convex: sharp corners, skewed arms)
+    const pts = [];
+    for (const q of ring) { const l = pts[pts.length - 1]; if (!l || Math.hypot(l.x - q[0], l.y - q[1]) > 0.05) pts.push(new THREE.Vector2(q[0], q[1])); }
+    if (pts.length > 2 && pts[0].distanceTo(pts[pts.length - 1]) < 0.05) pts.pop();
+    let tris = pts.length > 2 ? THREE.ShapeUtils.triangulateShape(pts, []) : [];
+    // a tangled outline (it shouldn't be): fall back to its hull, which stays inside the kerbs' reach
+    const area = (P) => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p.x * q.y - q.x * p.y; } return Math.abs(a) / 2; };
+    const triA = tris.reduce((t, [i, j, k]) => t + Math.abs((pts[j].x - pts[i].x) * (pts[k].y - pts[i].y) - (pts[k].x - pts[i].x) * (pts[j].y - pts[i].y)) / 2, 0);
+    let P2 = pts;
+    if (!tris.length || Math.abs(triA - area(pts)) > area(pts) * 0.02) {
+      const H = pts.slice().sort((a, b) => a.x - b.x || a.y - b.y), cr = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x), lo = [], hi = [];
+      for (const p of H) { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+      for (const p of H.slice().reverse()) { while (hi.length > 1 && cr(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+      P2 = lo.slice(0, -1).concat(hi.slice(0, -1)); tris = THREE.ShapeUtils.triangulateShape(P2, []);
     }
+    const pos = [];
+    // split each triangle a couple of times so the surface follows the ground (the bluff's junctions sit on a slope)
+    const put = (a, b, c, lv) => {
+      if (lv > 0 && Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) > 4) {
+        const ab = a.clone().lerp(b, 0.5), bc = b.clone().lerp(c, 0.5), ca = c.clone().lerp(a, 0.5);
+        put(a, ab, ca, lv - 1); put(ab, b, bc, lv - 1); put(ca, bc, c, lv - 1); put(ab, bc, ca, lv - 1); return;
+      }
+      for (const q of [a, c, b]) pos.push(q.x, terrainY(q.x, q.y) + DISC_Y, q.y);
+    };
+    for (const [i, j, k] of tris) put(P2[i], P2[j], P2[k], 3);
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute("normal", new THREE.Float32BufferAttribute(pos.map((v, i) => (i % 3 === 1 ? 1 : 0)), 3));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(new Array(pos.length / 3 * 2).fill(0), 2));
@@ -743,15 +764,21 @@ export async function buildWorld(scene, opts = {}) {
       }
     }
   }
-  for (const n of roads.nodes) if (n.deg >= 3 && n.ends.some((d) => d.e.kind === "avenue")) for (const d of n.ends) {
-    let opp = null, bestDot = -0.65;
-    for (const q of n.ends) { if (q === d) continue; const dot = d.dir.x * q.dir.x + d.dir.z * q.dir.z; if (dot < bestDot) { bestDot = dot; opp = q; } }
-    const farDist = opp ? Math.hypot(opp.p.x - n.x, opp.p.z - n.z) + 0.6 : n.r + 0.8;
-    const o = (opp ? Math.max(d.e.w, opp.e.w) : d.e.w) / 2 + 0.85;
-    const x = n.x - d.dir.x * farDist + d.n.x * o, z = n.z - d.dir.z * farDist + d.n.z * o;
-    signals.push({ x, z, a: Math.atan2(-d.n.x, -d.n.z), go: (n.ends.indexOf(d) % 2) === 0, node: n, end: n.ends.indexOf(d) });
+  /* signals: one per approach, on the near side: a pole on the driver's right-hand kerb just behind the crossing, the
+     mast arm out over their lane, the lights facing them. (They used to stand on the far side of the box, worked out
+     from the opposite arm, which put them in the road or on the beach wherever a junction was a T or skewed.)
+     Not on the roundabout: Palm Square gives way. */
+  const ringNode = (n) => n.ends.some((d) => d.e.kind === "ring");
+  for (const n of roads.nodes) if (n.deg >= 3 && !ringNode(n) && n.ends.some((d) => d.e.kind === "avenue")) for (const d of n.ends) {
+    const back = 2.3;   // the zebra is 2.6 m deep, centred on the arm's mouth
+    let o = d.e.w / 2 + 0.9, x = d.p.x + d.dir.x * back - d.n.x * o, z = d.p.z + d.dir.z * back - d.n.z * o;
+    for (let k = 0; k < 10 && mask.get(x, z) !== 1; k++) { o += 0.3; x = d.p.x + d.dir.x * back - d.n.x * o; z = d.p.z + d.dir.z * back - d.n.z * o; }
+    signals.push({ x, z, a: Math.atan2(d.n.x, d.n.z), go: (n.ends.indexOf(d) % 2) === 0, node: n, end: n.ends.indexOf(d) });
     grid.circle(x, z, 0.15, terrainY(x, z) + 6);
   }
+  // nothing else standing where a signal pole goes
+  for (let i = lamps.length - 1; i >= 0; i--) if (signals.some((q) => Math.hypot(q.x - lamps[i][0], q.z - lamps[i][1]) < 1.6)) lamps.splice(i, 1);
+  for (let i = hydrants.length - 1; i >= 0; i--) if (signals.some((q) => Math.hypot(q.x - hydrants[i].x, q.z - hydrants[i].z) < 1.2)) { grid.remove && grid.remove(hydrants[i].obj); hydrants.splice(i, 1); }
   for (const c of cars) c.obb = grid.obb(c.x, c.z, 0.95, 2.2, -c.a, terrainY(c.x, c.z) + 1.6);
   for (const t of trees) grid.circle(t.x, t.z, 0.35, terrainY(t.x, t.z) + 8);
   for (const [x, z] of palms) grid.circle(x, z, 0.3, terrainY(x, z) + 9);
@@ -810,14 +837,14 @@ export async function buildWorld(scene, opts = {}) {
     if (pts.length) { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3)); scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x16161a }))); }
   }
 
-  const SH = { y: [5.24, 4.92, 4.6], z: 4.1, x: -0.16 };
+  const SH = { y: [5.24, 4.92, 4.6], z: 4.1, x: 0.16 };   // lights on the +x face: faces the approach (see the placement)
   const sigGeo = [
     new THREE.CylinderGeometry(0.085, 0.12, 5.9, 8).translate(0, 2.95, 0), new THREE.BoxGeometry(0.34, 0.35, 0.34).translate(0, 0.17, 0),
     new THREE.CylinderGeometry(0.05, 0.075, 4.6, 6).rotateX(Math.PI / 2).translate(0, 5.72, 2.3), new THREE.CylinderGeometry(0.025, 0.025, 1.6, 4).rotateX(-0.62).translate(0, 5.25, 0.65),
-    new THREE.BoxGeometry(0.05, 0.25, 0.05).translate(0, 5.62, SH.z), new THREE.BoxGeometry(0.28, 1.04, 0.36).translate(0, 4.92, SH.z), new THREE.BoxGeometry(0.03, 1.3, 0.62).translate(0.15, 4.92, SH.z),
-    new THREE.BoxGeometry(0.26, 0.68, 0.26).translate(0.03, 2.7, 0.25)
+    new THREE.BoxGeometry(0.05, 0.25, 0.05).translate(0, 5.62, SH.z), new THREE.BoxGeometry(0.28, 1.04, 0.36).translate(0, 4.92, SH.z), new THREE.BoxGeometry(0.03, 1.3, 0.62).translate(-0.15, 4.92, SH.z),
+    new THREE.BoxGeometry(0.26, 0.68, 0.26).translate(-0.03, 2.7, 0.25)
   ];
-  for (const y of SH.y) sigGeo.push(new THREE.BoxGeometry(0.16, 0.03, 0.27).translate(SH.x - 0.07, y + 0.13, SH.z), new THREE.BoxGeometry(0.16, 0.16, 0.02).translate(SH.x - 0.07, y + 0.05, SH.z - 0.135), new THREE.BoxGeometry(0.16, 0.16, 0.02).translate(SH.x - 0.07, y + 0.05, SH.z + 0.135));
+  for (const y of SH.y) sigGeo.push(new THREE.BoxGeometry(0.16, 0.03, 0.27).translate(SH.x + 0.07, y + 0.13, SH.z), new THREE.BoxGeometry(0.16, 0.16, 0.02).translate(SH.x + 0.07, y + 0.05, SH.z - 0.135), new THREE.BoxGeometry(0.16, 0.16, 0.02).translate(SH.x + 0.07, y + 0.05, SH.z + 0.135));
   instanced(scene, mergeGeometries(sigGeo.map((g) => g.index ? g.toNonIndexed() : g)), dark, signals);
   const redMesh = instanced(scene, new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[0], SH.z), new THREE.MeshBasicMaterial({ color: 0xff3b2a }), signals);
   const amberMesh = instanced(scene, new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[1], SH.z), new THREE.MeshBasicMaterial({ color: 0xffb830 }), signals);
