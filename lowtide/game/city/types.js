@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { suburbHouse } from "./ext_suburb.js?v=dev";
 import * as XP from "./ext_port.js?v=dev";
+import * as XT from "./ext_tideline.js?v=dev";
 
 const C = (h, k = 0) => new THREE.Color(h).multiplyScalar(1 - k);
 const pick = (R, a) => a[(R() * a.length) | 0];
@@ -68,89 +69,168 @@ function fireEscape(kit, F, u, v, floors) {
 
 /* ---------- Tideline ---------- */
 export function decoHotel(kit, F, W, D, R, o = {}) {
-  const B = kit.B, fl = o.floors || 3 + ((R() * 4) | 0), H = fl * 3.5;
-  const wall = C(pick(R, PALETTES.deco)), trim = C(pick(R, PALETTES.trim));
+  const B = kit.B, fl = o.floors || 3 + ((R() * 4) | 0), H = fl * 3.5, sk = o.skirt || 0;
+  // coherent per-building pastel scheme (same two world-RNG rolls the old palette picks used)
+  const S = XT.decoScheme(R(), R()), wall = S.wall, acc = S.accent, trim = S.trim, roofC = C("#6e6a64");
   const rc = R() < 0.55 ? Math.min(5, W * 0.25) : 0;
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
+  R(); if (!rc) R(); // old door / blade position rolls, kept so the city's RNG stream is unchanged
+  F.skirt(B.concrete, 0, W, 0, D, sk);
   F.wall(B.shop, rc, 0, W, 0, 0, 3.5, wall, 16, 3.5);
   F.wall(B.deco, rc, 0, W, 0, 3.5, H, wall);
   F.wall(B.deco, W, 0, W, D, 0, H, wall); F.wall(B.deco, W, D, 0, D, 0, H, wall); F.wall(B.deco, 0, D, 0, rc, 0, H, wall);
-  if (rc) { F.arc(B.deco, rc, rc, rc, Math.PI, Math.PI * 1.5, 0, H, wall, B.roof, C("#6e6a64"), 6); F.top(B.roof, 0, rc, rc, D, H, C("#6e6a64")); }
-  F.top(B.roof, rc, W, 0, D, H, C("#6e6a64"));
-  const du = rc + (W - rc) * (0.32 + R() * 0.36);
-  const fu = rc ? rc + 1.2 : W * (0.15 + R() * 0.2);
-  // floor ledges, split around the vertical blade so the blade never passes through them
-  for (let f = 1; f < fl; f++) for (const [a, b] of [[rc, fu - 0.3], [fu + 0.3, W]]) if (b - a > 0.2) F.slab(B.plain, B.plain, a, b, -0.58, 0, f * 3.5 + 2.72, f * 3.5 + 2.9, trim);
-  const sk = o.skirt || 0;
-  F.slab(B.plain, B.plain, du - 2.6, du + 2.6, -2.3, 0, 3.1, 3.38, trim);
-  // canopy support posts
-  const posts = [du - 2.35, du + 2.2];
-  for (const pu of posts) F.box(B.plain, null, pu, pu + 0.16, -2.15, -1.98, -sk, 3.1, trim, null, 4, 4);
+  if (rc) { F.arc(B.deco, rc, rc, rc, Math.PI, Math.PI * 1.5, 0, H, wall, B.roof, roofC, 6); F.top(B.roof, 0, rc, rc, D, H, roofC); }
+  F.top(B.roof, rc, W, 0, D, H, roofC);
+  // central entrance tower: shallow accent bay rising through the roofline into a stepped crown
+  const pm = (rc + W) / 2, bw = Math.min(4.6, Math.max(2.6, (W - rc) * 0.2)), bd = 0.45, b0 = pm - bw / 2, b1 = pm + bw / 2;
+  const cw = Math.min(bw / 2 + 1.1, (W - rc) / 2 - 0.3), cv = -2.2;
+  // eyebrow ledges over every window row, wrapping the rounded corner, split only by the tower
+  for (let f = 1; f < fl; f++) {
+    const y0 = f * 3.5 + 2.72, y1 = y0 + 0.16;
+    XT.ledge(F, B.plain, rc, b0, 0.55, y0, y1, trim); XT.ledge(F, B.plain, b1, W, 0.55, y0, y1, trim);
+    if (rc) XT.ringLedge(F, B.plain, rc, rc, rc, Math.PI, Math.PI * 1.5, 3, 0.55, y0, y1, trim);
+  }
+  // accent belt course over the storefronts, stopping either side of the canopy
+  XT.ledge(F, B.plain, rc, pm - cw, 0.22, 3.5, 3.72, acc); XT.ledge(F, B.plain, pm + cw, W, 0.22, 3.5, 3.72, acc);
+  // cantilevered entrance canopy (accent fascia, neon lip); the tower stands on it
+  F.box(B.plain, null, pm - cw, pm + cw, cv, 0, 3.18, 3.5, acc, null, 4, 4, "flr"); F.top(B.plain, pm - cw, pm + cw, cv, 0, 3.5, trim);
+  F.wall(B.lamp, pm - cw, cv - 0.02, pm + cw, cv - 0.02, 3.2, 3.27, S.neon);
+  const tTop = H + 1.9, w2 = bw * 0.62, w3 = Math.max(0.5, bw * 0.22);
+  F.box(B.plain, B.plain, b0, b1, -bd, 1.2, 3.5, tTop, trim, trim, 4, 4);
+  // accent fins on the tower edges, running past the crown cornice
+  for (const fu of [b0, b1 - 0.3]) F.box(B.plain, B.plain, fu, fu + 0.3, -bd - 0.2, 1.2, 3.5, tTop + 0.6, acc, acc, 4, 4, "flrb");
+  F.box(B.plain, B.plain, pm - w2 / 2, pm + w2 / 2, -bd + 0.2, 1.0, tTop, tTop + 1.2, acc, trim, 4, 4);
+  F.box(B.plain, B.plain, pm - w3 / 2, pm + w3 / 2, -bd + 0.35, 0.8, tTop + 1.2, tTop + 3.0, trim, acc, 4, 4);
+  // low parapet ringing the roof: front with a coping lip, sides/back as thin double-sided walls
+  F.box(B.plain, null, rc, W, 0, 0.3, H, H + 0.8, wall, null, 4, 4, rc ? "fbr" : "fblr"); F.top(B.plain, rc, W, -0.06, 0.3, H + 0.8, trim);
+  F.wall(B.plain, W, 0.3, W, D, H, H + 0.8, wall); F.wall(B.plain, W, D, 0, D, H, H + 0.8, wall); F.wall(B.plain, 0, D, 0, rc || 0.3, H, H + 0.8, wall);
+  if (rc) F.arc(B.plain, rc, rc, rc, Math.PI, Math.PI * 1.5, H, H + 0.8, wall, null, null, 6);
   const hotel = o.name || pick(R, SIGNS.hotel);
-  const pm = (rc + W) / 2;
-  F.box(B.plain, B.plain, pm - W * 0.18, pm + W * 0.18, 0, 1.2, H, H + 2.2, wall, wall, 8, 8);
-  F.box(B.plain, B.plain, pm - W * 0.08, pm + W * 0.08, 0, 1.2, H + 2.2, H + 3.6, trim, trim, 8, 8);
-  // true 1:3 vertical neon blade sign (never squashed)
-  F.vblade(B.blades, B.plain, kit, hotel.includes("MARISOL") ? "MARISOL" : "HOTEL", fu, 0, Math.max(4.0, H - 5.2), H + 1.8, 1.35, C("#ffffff"));
-  F.sign3D(B.signs, B.plain, kit, sign(kit, hotel), du - 2.5, du + 2.5, -2.32, 3.4, 4.15, C("#ffffff"));
-  clutter(kit, F, R, rc + 1, W - 1, 3, D - 1, H);
-  const solid = [[0, W, 0, D, H + 3.6], ...posts.map((pu) => [pu, pu + 0.16, -2.15, -1.98, 3.1])];
-  return { h: H + 3.6, solid, doors: [{ u: du, v: 0, kind: "hotel", name: title(hotel), u0: rc, u1: W, depth: D, face: "shop", ws: rc }] };
+  // vertical neon blade on the tower face (1:6 atlas cell, so the letters keep their proportions)
+  const hb = Math.min(H + 1.5 - 5.3, 8.4), out = Math.max(0.95, Math.min(1.4, hb / 6)), by1 = H + 1.5, by0 = by1 - hb;
+  F.box(B.plain, B.plain, pm - 0.14, pm + 0.14, -bd - out - 0.05, -bd, by0, by1, S.dark, S.dark, 4, 4, "flr");
+  F.vblade(B.blades, null, kit, hotel.includes("MARISOL") ? "MARISOL" : "HOTEL", pm, -bd, by0, by1, out, C("#ffffff"));
+  // name lightbox standing on the canopy lip (4:1, like its atlas cell)
+  const sw = Math.min(2 * cw - 0.5, 4.4);
+  F.sign3D(B.signs, B.plain, kit, sign(kit, hotel), pm - sw / 2, pm + sw / 2, cv + 0.08, 3.6, 3.6 + sw / 4, C("#ffffff"));
+  // rooftop plant set back >= 2m from every edge and clear of the crown (same RNG draws as the old clutter)
+  const n = 1 + ((R() * 3) | 0), ru0 = rc + 2, ru1 = W - 2, rv0 = 2.6, rv1 = D - 2, placed = [];
+  for (let i = 0; i < n; i++) {
+    const a = R(), b = R(), cu = R(), cvv = R(), hh = R(), k = R();
+    const w = i ? 1.2 + a * 0.8 : Math.min(3.2, 2 + a * 1.4), d = i ? 1.0 + b * 0.6 : Math.min(3.2, 2 + b * 1.4), h = i ? 0.8 + hh * 0.4 : 2.0 + hh * 0.6;
+    if (ru1 - ru0 < w + 0.2 || rv1 - rv0 < d + 0.2) continue;
+    const u = ru0 + cu * (ru1 - ru0 - w), v = rv0 + cvv * (rv1 - rv0 - d);
+    if (placed.some(([pu, pv, pw, pd]) => u < pu + pw + 0.5 && u + w > pu - 0.5 && v < pv + pd + 0.5 && v + d > pv - 0.5)) continue;
+    placed.push([u, v, w, d]);
+    F.box(B.concrete, B.roof, u, u + w, v, v + d, H, H + h, i ? C("#a8a59e", k * 0.15) : wall.clone().multiplyScalar(0.86), C("#6a6660"), 4, 4);
+  }
+  const h = tTop + 3.0;
+  return { h, solid: [[0, W, 0, D, h]], doors: [{ u: pm, v: 0, kind: "hotel", name: title(hotel), u0: rc, u1: W, depth: D, face: "shop", ws: rc }] };
 }
 
 export function motel(kit, F, W, D, R, o = {}) {
-  const B = kit.B, wall = C("#CEC2AC"), trim = C("#255848"), v0 = D - 11, H = 7;
-  F.skirt(B.concrete, 0, W, v0, D, o.skirt || 0);
-  F.box(B.motel, B.roof, 0, W, v0, D, 0, H, wall, C("#6e6a64"), 16, 3.5);
-  F.slab(B.plain, B.plain, 0, W, v0 - 1.9, v0, 3.3, 3.5, C("#b8b0a2"));
-  F.slab(B.plain, B.plain, 0, W, v0 - 1.9, v0 - 1.78, 3.5, 4.5, trim);
-  const sk = o.skirt || 0, solid = [[0, W, v0, D, H + 1]];
-  for (let u = 1; u < W; u += 4) { F.box(B.plain, null, u, u + 0.22, v0 - 1.9, v0 - 1.66, -sk, 3.3, trim, null, 8, 8); solid.push([u, u + 0.22, v0 - 1.9, v0 - 1.66, 3.3]); }
-  F.skirt(B.concrete, W - 5.5, W - 0.95, v0 - 3.3, v0 - 2.0, sk);
-  solid.push([W - 5.5, W - 0.95, v0 - 3.3, v0 - 2.0, 3.4]);
-  // exterior steel staircase on the right end connecting ground lot to upper walkway
-  for (let st = 0; st < 8; st++) {
-    const su = W - 5.5 + st * 0.55, sy = st * 0.42;
-    F.box(B.concrete, B.concrete, su, su + 0.6, v0 - 3.3, v0 - 2.0, sy, sy + 0.16, C("#9c968c"), C("#9c968c"), 4, 4);
+  // two-storey MiMo motor court: units on a 4m rhythm (texture starts exactly at uS so posts,
+  // balusters and painted doors line up), cantilevered roof over the upper walkway, an end stair
+  // that lands on the walkway, and a twin-pylon roadside sign
+  const B = kit.B, sk = o.skirt || 0, v0 = D - 11, H = 7, FL = 3.5;
+  const wall = C("#E4D9C2"), acc = C("#2E7C74"), trim = C("#F1EBDD"), coral = C("#D27A5E"), roofC = C("#6e6a64"), deck = C("#bdb5a8");
+  const nU = Math.max(2, Math.floor((W - 2) / 4)), uS = (W - nU * 4) / 2, uE = uS + nU * 4;
+  F.skirt(B.concrete, 0, W, v0, D, sk);
+  F.wall(B.plain, 0, v0, uS, v0, 0, H, wall, 16, 16); F.wall(B.motel, uS, v0, uE, v0, 0, H, wall, 16, FL); F.wall(B.plain, uE, v0, W, v0, 0, H, wall, 16, 16);
+  F.wall(B.plain, W, v0, W, D, 0, H, wall, 16, 16); F.wall(B.plain, W, D, 0, D, 0, H, wall, 16, 16); F.wall(B.plain, 0, D, 0, v0, 0, H, wall, 16, 16);
+  // flat roof slab overhanging the walkway: teal fascia, cream soffit
+  const wv = v0 - 2.0, rv = wv - 0.3;
+  F.box(B.plain, null, -0.3, W + 0.3, rv, D + 0.3, H, H + 0.7, acc, null, 4, 4); F.top(B.roof, -0.3, W + 0.3, rv, D + 0.3, H + 0.7, roofC); F.under(B.plain, -0.3, W + 0.3, rv, v0, H, trim);
+  // upper walkway slab (concrete deck, teal edge)
+  F.box(B.plain, null, 0, W, wv, v0, FL - 0.22, FL, acc, null, 4, 4, "flr"); F.top(B.plain, 0, W, wv, v0, FL, deck);
+  // painted unit doors in alternating accent colours (ground floor unit 0 is the office: real door goes there)
+  for (let f = 0; f < 2; f++) for (let k = 0; k < nU; k++) {
+    if (!f && !k) continue;
+    F.wall(B.plain, uS + 4 * k + 0.5, v0 - 0.02, uS + 4 * k + 1.75, v0 - 0.02, f * FL + 0.02, f * FL + 2.6, k % 2 ? coral : acc, 4, 4);
   }
-  F.box(B.plain, null, W - 5.6, W - 1.1, v0 - 3.35, v0 - 3.25, -sk, 3.8, trim, null, 4, 4);
-  F.awning(B.tile, 0, W, v0, H + 0.6, 1.5, 0.9, C("#ffffff"));
-  // lit courtyard motel pool in the front lot
+  // columns every second unit boundary, ground to roof soffit
+  const solid = [[0, W, v0, D, H + 0.7]];
+  const sU0 = W - 5.6, sU1 = W - 1.6, sv0 = wv - 1.3, sv1 = wv - 0.08; // stair footprint (in front of the walkway)
+  for (let k = 0; k <= nU; k += 2) {
+    const pu = Math.min(W - 0.25, Math.max(0.05, uS + 4 * k - 0.1));
+    F.box(B.plain, null, pu, pu + 0.2, wv, wv + 0.2, -sk, H, trim, null, 4, 4); solid.push([pu, pu + 0.2, wv, wv + 0.2, H]);
+  }
+  // pipe railing: top + mid rails, balusters on every unit boundary (stops where the stair lands)
+  const rEnd = sU1;
+  for (const [y0, y1] of [[FL + 0.92, FL + 1.0], [FL + 0.46, FL + 0.52]]) { F.box(B.plain, null, 0, rEnd, wv, wv + 0.06, y0, y1, acc, null, 4, 4, "fb"); F.top(B.plain, 0, rEnd, wv, wv + 0.06, y1, acc); }
+  for (let k = 1; k < nU; k++) { const bu = uS + 4 * k; if (bu < rEnd - 0.3 && k % 2) F.wall(B.plain, bu - 0.03, wv + 0.03, bu + 0.03, wv + 0.03, FL, FL + 0.92, acc, 4, 4); }
+  F.wall(B.plain, 0.02, wv + 0.03, 0.08, wv + 0.03, FL, FL + 0.92, acc, 4, 4);
+  // end stair: ground at sU0 up to a landing that joins the walkway; landing on its own column
+  XT.stair(F, B.plain, B.plain, sU0, sU1, sv0, sv1, FL, 10, deck, wall, sk);
+  F.box(B.plain, null, sU1, W, sv0, wv, FL - 0.22, FL, acc, null, 4, 4, "flr"); F.top(B.plain, sU1, W, sv0, wv, FL, deck);
+  F.box(B.plain, null, W - 0.3, W - 0.1, sv0 + 0.05, sv0 + 0.25, -sk, FL - 0.22, trim, null, 4, 4);
+  for (const [y0, y1] of [[FL + 0.92, FL + 1.0], [FL + 0.46, FL + 0.52]]) {
+    F.box(B.plain, null, sU1, W, sv0, sv0 + 0.06, y0, y1, acc, null, 4, 4, "fb"); F.top(B.plain, sU1, W, sv0, sv0 + 0.06, y1, acc);
+    F.box(B.plain, null, W - 0.06, W, sv0, wv, y0, y1, acc, null, 4, 4, "lr"); F.top(B.plain, W - 0.06, W, sv0, wv, y1, acc);
+  }
+  solid.push([sU0, W, sv0, sv1, FL + 0.95]);
+  if (sk) F.skirt(B.concrete, sU0, sU1, sv0, sv1, sk);
+  // rooftop condensers, set back from the fascia
+  for (const au of [W * 0.3, W * 0.62]) F.box(B.concrete, B.roof, au, au + 1.6, v0 + 4, v0 + 5.2, H + 0.7, H + 1.6, C("#a8a59e"), C("#6a6660"), 4, 4);
+  // lit courtyard pool in the front lot, with coping and a diving board
   const pu0 = W * 0.52, pu1 = Math.min(W - 3, pu0 + 10), pv0 = 5, pv1 = Math.max(pv0 + 5, v0 - 6);
   const pool = (pu1 - pu0 > 5 && pv1 - pv0 > 4) ? { u0: pu0, u1: pu1, v0: pv0, v1: pv1 } : null;
   if (pool) {
     F.skirt(B.concrete, pool.u0 - 0.5, pool.u1 + 0.5, pool.v0 - 0.5, pool.v1 + 0.5, sk);
     F.slab(B.concrete, B.concrete, pool.u0 - 0.5, pool.u1 + 0.5, pool.v0 - 0.5, pool.v1 + 0.5, 0, 0.18, C("#c4bcb0"));
     F.top(B.water, pool.u0, pool.u1, pool.v0, pool.v1, 0.19, C("#ffffff"), 4);
+    const pm = (pool.v0 + pool.v1) / 2;
+    F.box(B.plain, B.plain, pool.u1 + 0.05, pool.u1 + 0.45, pm - 0.25, pm + 0.25, 0.18, 0.5, trim, trim, 4, 4);
+    F.box(B.plain, B.plain, pool.u1 - 1.4, pool.u1 + 0.45, pm - 0.22, pm + 0.22, 0.5, 0.58, C("#e8e2d4"), C("#e8e2d4"), 4, 4);
   }
-  // roadside neon totem pole
-  F.box(B.plain, B.plain, 2.5, 3.0, 1.4, 1.9, -sk, 9.2, trim, trim, 8, 8);
-  solid.push([2.5, 3.0, 1.4, 1.9, 9.2]);
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "SEAGRAPE MOTOR INN"), 0.4, 5.2, 1.1, 6.2, 8.6, C("#ffffff"));
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "MOTEL VACANCY"), 1.0, 4.6, 1.1, 4.8, 5.8, C("#ffffff"));
+  // twin-pylon roadside sign: name lightbox over the VACANCY box, teal cap with a neon lip
+  const pv = 1.38, pl = [0.75, 4.75];
+  for (const pu of pl) { F.box(B.plain, B.plain, pu, pu + 0.3, pv, pv + 0.3, -sk, 9.4, acc, acc, 4, 4); solid.push([pu, pu + 0.3, pv, pv + 0.3, 9.4]); }
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "SEAGRAPE MOTOR INN"), 0.55, 5.25, 1.1, 7.6, 8.78, C("#ffffff"));
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "MOTEL VACANCY"), 1.45, 4.05, 1.1, 6.0, 6.65, C("#ffffff"));
+  F.box(B.plain, B.plain, 0.3, 5.5, 1.0, 1.9, 9.4, 9.75, coral, trim, 4, 4);
+  F.wall(B.lamp, 0.3, 0.98, 5.5, 0.98, 9.42, 9.5, C("#48dce8"));
   return {
     h: H + 1, pool, solid,
-    lot: { u0: 0, u1: pool ? pool.u0 - 1.2 : W, v0: 0.5, v1: v0 - 2, avoid: [[2.3, 3.2, 1.2, 2.1]] },
-    doors: [{ u: 7, v: v0, kind: "motel", name: "Seagrape Motor Inn", u0: 4, u1: 12, depth: 11, face: "motel", ws: 0 }]
+    lot: { u0: 0, u1: pool ? pool.u0 - 1.2 : W, v0: 0.5, v1: v0 - 2, avoid: [[0.2, 5.6, 0.8, 2.0]] },
+    doors: [{ u: uS + 1.125, v: v0, kind: "motel", name: "Seagrape Motor Inn", u0: uS, u1: uS + 8, depth: 11, face: "motel", ws: uS }]
   };
 }
 
 export function diner(kit, F, W, D, R, o = {}) {
-  const B = kit.B, r = Math.min(3.8, D / 2), H = 4.3, wall = C("#BCC4C8");
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
-  F.wall(B.shop, r, 0, W - r, 0, 0, H - 0.9, wall, 16, 3.4);
-  F.wall(B.metal, r, 0, W - r, 0, H - 0.9, H, C("#962B20"), 8, 1);
-  // chrome fluted fascia trim
-  F.slab(B.plain, B.plain, r - 0.3, W - r + 0.3, -0.35, 0.1, H - 0.95, H - 0.78, C("#d8dee2"));
-  F.slab(B.plain, B.plain, r - 0.3, W - r + 0.3, -0.35, 0.1, H - 0.12, H + 0.08, C("#d8dee2"));
-  F.wall(B.metal, W - r, D, r, D, 0, H, wall, 8, 4);
-  F.arc(B.metal, W - r, r, r, -Math.PI / 2, Math.PI / 2, 0, H, wall, B.roof, C("#6e6a64"), 6, 8, 4);
-  F.arc(B.metal, r, r, r, Math.PI / 2, Math.PI * 1.5, 0, H, wall, B.roof, C("#6e6a64"), 6, 8, 4);
-  if (D > 2 * r) { F.wall(B.metal, W, r, W, D - r, 0, H, wall, 8, 4); F.wall(B.metal, 0, D - r, 0, r, 0, H, wall, 8, 4); }
-  F.top(B.roof, r, W - r, 0, D, H, C("#6e6a64"));
-  for (const su of [W / 2 - 3.2, W / 2 + 3.0]) F.box(B.plain, null, su, su + 0.22, 0.9, 1.15, H, H + 1.2, C("#303438"), null, 4, 4);
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "NITE OWL DINER"), W / 2 - 4.2, W / 2 + 4.2, 0.85, H + 1.0, H + 3.0, C("#ffffff"));
-  return { h: H + 3, doors: [{ u: W / 2, v: 0, kind: "diner", name: "Nite Owl Diner", u0: 0, u1: W, depth: D, face: "shop", ws: r }] };
+  // streamline roadside diner: glazed front wrapping two rounded corners, stainless skirt,
+  // red enamel fascia between chrome speed-lines, a flat entry hood and a rooftop neon on legs
+  const B = kit.B, H = 4.3, sk = o.skirt || 0, r = Math.min(2.6, D / 3, W / 6), G = H - 0.9;
+  const steel = C("#C4CACE"), red = C("#962B20"), chrome = C("#E2E8EC"), roofC = C("#6e6a64");
+  F.skirt(B.concrete, 0, W, 0, D, sk);
+  F.wall(B.shop, r, 0, W - r, 0, 0, G, steel, 16, 3.4);
+  F.wall(B.metal, r, 0, W - r, 0, G, H, red, 8, 1);
+  // rounded glazed corners (window bay of the shop strip) + red fascia, sharing the front's bands
+  for (const [cu, a0] of [[r, Math.PI], [W - r, Math.PI * 1.5]]) {
+    F.arc(B.shop, cu, r, r, a0, a0 + Math.PI / 2, 0, G, steel, null, null, 4, 16, 3.4);
+    F.arc(B.metal, cu, r, r, a0, a0 + Math.PI / 2, G, H, red, B.roof, roofC, 4, 8, 1);
+  }
+  // stainless sides & back, fascia band carried round the sides
+  F.wall(B.metal, 0, D, 0, r, 0, G, steel, 8, 4); F.wall(B.metal, 0, D, 0, r, G, H, red, 8, 1);
+  F.wall(B.metal, W, r, W, D, 0, G, steel, 8, 4); F.wall(B.metal, W, r, W, D, G, H, red, 8, 1);
+  F.wall(B.metal, W, D, 0, D, 0, H, steel, 8, 4);
+  F.top(B.roof, r, W - r, 0, D, H, roofC); F.top(B.roof, 0, r, r, D, H, roofC); F.top(B.roof, W - r, W, r, D, H, roofC);
+  // chrome speed-lines: window head + fascia cap, wrapping both rounded corners
+  for (const [y0, y1, wrap] of [[G - 0.06, G + 0.05, 1], [H - 0.04, H + 0.08, 0]]) {
+    XT.ledge(F, B.plain, wrap ? r : r - 0.4, wrap ? W - r : W - r + 0.4, 0.12, y0, y1, chrome);
+    if (wrap) XT.ringLedge(F, B.plain, r, r, r, Math.PI, Math.PI * 1.5, 3, 0.12, y0, y1, chrome);
+    if (wrap) XT.ringLedge(F, B.plain, W - r, r, r, Math.PI * 1.5, Math.PI * 2, 3, 0.12, y0, y1, chrome);
+  }
+  // fluted stainless kick plate below the glass (split around the door)
+  const du = W / 2;
+  F.wall(B.metal, r, -0.03, du - 1.0, -0.03, 0.02, 0.6, steel, 4, 2); F.wall(B.metal, du + 1.0, -0.03, W - r, -0.03, 0.02, 0.6, steel, 4, 2);
+  // entry hood with a neon lip, clear above the door lamp
+  F.box(B.plain, null, du - 1.4, du + 1.4, -1.0, 0, 2.95, 3.12, red, null, 4, 4, "flr"); F.top(B.plain, du - 1.4, du + 1.4, -1.0, 0, 3.12, chrome);
+  F.wall(B.lamp, du - 1.4, -1.02, du + 1.4, -1.02, 2.96, 3.02, C("#48dce8"));
+  // rooftop lightbox on two legs, set back from the fascia (4:1 like its atlas cell)
+  const sw = Math.min(7.2, W - 2 * r - 1), sh = sw / 4, sy = H + 0.8;
+  for (const su of [du - sw * 0.38, du + sw * 0.38 - 0.2]) F.box(B.plain, null, su, su + 0.2, 1.42, 1.62, H, sy, C("#303438"), null, 4, 4, "fblr");
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "NITE OWL DINER"), du - sw / 2, du + sw / 2, 1.12, sy, sy + sh, C("#ffffff"));
+  return { h: sy + sh + 0.1, doors: [{ u: du, v: 0, kind: "diner", name: "Nite Owl Diner", u0: 0, u1: W, depth: D, face: "shop", ws: r }] };
 }
 
 /* ---------- Midtown ---------- */
@@ -636,23 +716,37 @@ export function precinct(kit, F, W, D, R, o = {}) {
 }
 
 export function club(kit, F, W, D, R, o = {}) {
-  const B = kit.B, H = 8.4, wall = C("#262030");
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
+  // Club Velvet: dark deco box with a stepped crown, neon-lined portal pilasters framing a
+  // marquee canopy (glowing soffit), side blade, and a velvet-rope queue beside the door
+  const B = kit.B, H = 8.4, sk = o.skirt || 0, wall = C("#262030"), plum = C("#3a2440"), brass = C("#c4a038");
+  const pink = C("#ff38a4"), cyan = C("#30e0ff");
+  F.skirt(B.concrete, 0, W, 0, D, sk);
   F.box(B.club_neon, B.roof, 0, W, 0, D, 0, H, C("#ffffff"), C("#3a3840"));
-  // recessed dark marquee canopy + glowing magenta trim
-  const du = W / 2;
-  F.slab(B.plain, B.plain, du - 4.0, du + 4.0, -2.4, 0, 3.2, 3.7, wall);
-  F.slab(B.lamp, B.lamp, du - 4.05, du + 4.05, -2.46, -2.36, 3.25, 3.42, C("#ff38a4"));
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "CLUB VELVET"), du - 3.6, du + 3.6, -2.48, 3.75, 4.85, C("#ffffff"));
-  F.vblade(B.blades, B.plain, kit, "VELVET", Math.max(1.5, du - 4.8), 0, 3.4, H + 2.6, 1.45, C("#ffffff"));
-  // velvet rope stanchions flanking the entrance
-  const stans = [du - 1.8, du + 1.6];
-  for (const su of stans) F.box(B.plain, null, su, su + 0.14, -2.1, -1.96, -(o.skirt || 0), 1.05, C("#c4a038"), null, 4, 4);
-  const solid = [
-    [0, W, 0, D, H + 2.6],
-    ...stans.map((su) => [su, su + 0.14, -2.1, -1.96, 1.1])
-  ];
-  return { h: H + 2.6, solid, doors: [{ u: du, v: 0, kind: "club", name: "Club Velvet", u0: 0, u1: W, depth: D, face: "none", ws: 0 }] };
+  const du = W / 2, cw = Math.min(8, W - 4) / 2, ch = H + 1.6;
+  // stepped parapet crown over the entrance bay with a cyan neon coping line
+  F.box(B.plain, B.plain, du - cw, du + cw, 0, 1.0, H, ch, wall, plum, 4, 4);
+  F.box(B.plain, B.plain, du - cw * 0.5, du + cw * 0.5, 0.1, 0.9, ch, ch + 0.9, plum, plum, 4, 4);
+  F.wall(B.lamp, du - cw, -0.02, du + cw, -0.02, ch - 0.16, ch - 0.06, cyan);
+  // portal pilasters (rise into the crown) with vertical pink neon tubes
+  const pw = 0.38, pi = 2.0;
+  for (const [a, b] of [[du - pi - pw, du - pi], [du + pi, du + pi + pw]]) {
+    F.box(B.plain, null, a, b, -0.35, 0, 0, ch, plum, null, 4, 4, "flr");
+    F.wall(B.lamp, a + 0.14, -0.37, b - 0.14, -0.37, 0.4, ch - 0.3, pink);
+  }
+  // marquee canopy spanning between the pilasters, glowing soffit, lightbox on its lip
+  F.box(B.plain, null, du - pi, du + pi, -2.4, 0, 3.2, 3.6, wall, null, 4, 4, "flr"); F.top(B.plain, du - pi, du + pi, -2.4, 0, 3.6, wall);
+  F.under(B.lamp, du - pi, du + pi, -2.4, -0.35, 3.19, C("#ff9ad0"));
+  F.wall(B.lamp, du - pi, -2.42, du + pi, -2.42, 3.24, 3.32, pink);
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "CLUB VELVET"), du - 1.8, du + 1.8, -2.32, 3.7, 4.6, C("#ffffff"));
+  // vertical blade clear of the portal (1:6 cell)
+  const bu = Math.max(1.0, du - pi - pw - 3.4);
+  F.vblade(B.blades, B.plain, kit, "VELVET", bu, 0, 3.6, H + 2.4, 1.3, C("#ffffff"));
+  // velvet-rope queue line along the facade beside the door
+  const stans = [du - pi - pw - 2.6, du - pi - pw - 0.6];
+  for (const su of stans) F.box(B.plain, B.plain, su, su + 0.12, -1.66, -1.54, -sk, 1.0, brass, brass, 4, 4);
+  F.box(B.plain, null, stans[0] + 0.12, stans[1], -1.63, -1.57, 0.72, 0.8, C("#8a1030"), null, 4, 4, "fb"); F.top(B.plain, stans[0] + 0.12, stans[1], -1.63, -1.57, 0.8, C("#8a1030"));
+  const solid = [[0, W, 0, D, H + 2.5], ...stans.map((su) => [su, su + 0.12, -1.66, -1.54, 1.05])];
+  return { h: H + 2.5, solid, doors: [{ u: du, v: 0, kind: "club", name: "Club Velvet", u0: 0, u1: W, depth: D, face: "none", ws: 0 }] };
 }
 
 export function gunshop(kit, F, W, D, R, o = {}) {
