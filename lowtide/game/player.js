@@ -167,50 +167,197 @@ export class Player {
 }
 
 /* ---------- camera rig ---------- */
+const _tmpA = new THREE.Vector3(), _tmpB = new THREE.Vector3(), _tmpC = new THREE.Vector3();
 export class CamRig {
   constructor(camera, world, yaw) {
     this.cam = camera; this.w = world; this.yaw = yaw + Math.PI; this.pitch = 0.16; this.dist = 4.3;
     this.pivot = new THREE.Vector3(); this.cur = null; this.fov = 70; this.shake = 0; this.aim = 0; this.recoil = 0; this.slow = 1; this.car = null; this.idle = 0;
-    this.sens = 1; this.invert = false; this.baseFov = 70; this.shakeMul = 1;   // from the settings
+    this.sens = 1; this.invert = false; this.baseFov = 70; this.shakeMul = 1; this.motionBlur = true;   // from the settings
     this.lastDx = 0; this.lastDy = 0;
+    // dynamic GTA camera state: smooth arm length, shoulder offset, footstep bob, landing spring, banking roll, look-ahead, post FX
+    this.curDist = this.dist; this.curSh = 0.52;
+    this.bobPh = 0; this.bobAmp = 0;
+    this.landDip = 0; this.landVel = 0; this._wasGround = true; this._airVy = 0;
+    this.roll = 0; this.lookAhead = new THREE.Vector3();
+    this.blurVec = new THREE.Vector2(); this.blurRad = 0; this.dynVig = 0;
+  }
+  // 5-ray frustum cone from safe origin `from` to `to ± camera radius`: prevents near-plane clipping into buildings & alley corners
+  _probe(from, to, rx, rz) {
+    let best = this.w.grid.ray(from, to);
+    const R = 0.28, U = 0.2;
+    _tmpB.set(to.x + rx * R, to.y, to.z + rz * R); best = Math.min(best, this.w.grid.ray(from, _tmpB));
+    _tmpB.set(to.x - rx * R, to.y, to.z - rz * R); best = Math.min(best, this.w.grid.ray(from, _tmpB));
+    _tmpB.set(to.x, to.y + U, to.z); best = Math.min(best, this.w.grid.ray(from, _tmpB));
+    _tmpB.set(to.x, to.y - U * 0.85, to.z); best = Math.min(best, this.w.grid.ray(from, _tmpB));
+    return best;
   }
   update(dt, input, player) {
     const [dx, dy] = input.take(), sens = 0.0022 * this.sens * (1 - this.aim * 0.35) * this.slow;
     this.lastDx = dx; this.lastDy = dy;
+    const manualLook = Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01;
     // recoil kicks the view up; the player pulls it back down
     const kick = this.recoil * Math.min(1, dt * 30); this.recoil -= kick;
-    this.yaw -= dx * sens; this.pitch = THREE.MathUtils.clamp(this.pitch + dy * sens * (this.invert ? -1 : 1) - kick, -0.45 - this.aim * 0.4, 1.15);
-    // in a car: sit higher and further back, and swing round behind it once the mouse is left alone
-    this.idle = dx || dy ? 0 : this.idle + dt;
+    const dYawInput = -dx * sens, dPitchInput = dy * sens * (this.invert ? -1 : 1);
+    this.yaw += dYawInput;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dPitchInput - kick, -0.45 - this.aim * 0.4, 1.15);
+    this.idle = manualLook ? 0 : this.idle + dt;
+
+    // non-fighting GTA follow: mouse ALWAYS wins; gentle drift behind travel direction only after idle grace period
     if (this.car) {
       const c = this.car;
-      // behind the way it's actually going: a sliding car's camera swings toward its line, not its nose
-      const sp = Math.hypot(c.vx || 0, c.vz || 0), vh = sp > 4 && c.speed > 0 ? Math.atan2(c.vx, c.vz) : c.a, head = c.a + Math.atan2(Math.sin(vh - c.a), Math.cos(vh - c.a)) * 0.6;
-      if (this.idle > 0.8 && Math.abs(c.speed) > 2) { const want = head + (c.speed < 0 ? 0 : Math.PI); let d = want - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 2.5); this.pitch += (0.22 - this.pitch) * Math.min(1, dt * 2); }
+      const sp = Math.hypot(c.vx || 0, c.vz || 0), vh = sp > 4 && c.speed > 0 ? Math.atan2(c.vx, c.vz) : c.a;
+      const head = c.a + ang(vh - c.a) * 0.6;
+      if (this.idle > 0.85 && Math.abs(c.speed) > 2) {
+        const ramp = Math.min(1, (this.idle - 0.85) * 1.4);
+        const want = head + (c.speed < 0 ? 0 : Math.PI);
+        this.yaw += ang(want - this.yaw) * Math.min(1, dt * 2.4 * ramp);
+        this.pitch += (0.21 - this.pitch) * Math.min(1, dt * 1.8 * ramp);
+      }
+    } else if (this.idle > 1.35 && this.aim < 0.05 && player.speed > 1.3) {
+      // on foot: gently arc behind forward/diagonal travel, NEVER spin 180° when walking toward the camera!
+      const moveYaw = Math.atan2(player.vel.x, player.vel.z);
+      const wantYaw = moveYaw + Math.PI;
+      const d = ang(wantYaw - this.yaw);
+      if (Math.cos(d) > -0.25) {
+        const ramp = Math.min(1, (this.idle - 1.35) * 0.85);
+        const spK = Math.min(1, player.speed / SPRINT);
+        this.yaw += d * Math.min(1, dt * (0.65 + 0.75 * spK) * ramp);
+      }
+      if (this.idle > 1.75) {
+        const rampP = Math.min(1, (this.idle - 1.75) * 0.7);
+        this.pitch += (0.15 - this.pitch) * Math.min(1, dt * 0.9 * rampP);
+      }
     }
+
     this.shake = Math.max(0, this.shake - dt * 3);
-    const target = new THREE.Vector3(player.pos.x, player.pos.y + (this.car ? 1.9 : 1.55 - this.aim * 0.05), player.pos.z);
-    if (!this.cur) this.pivot.copy(target); else this.pivot.lerp(target, 1 - Math.exp(-dt * 18));
-    const cp = Math.cos(this.pitch), sh = (this.bounds ? 0.34 : 0.55) + this.aim * 0.2;
+
+    // footstep bob + landing spring (weighted, GTA-like, quiet while aiming)
+    const bobScale = (1 - this.aim * 0.88) * (this.shakeMul > 0 ? 1 : 0.22);
+    if (!this.car) {
+      if (!player.ground) this._airVy = Math.min(this._airVy, player.vel.y);
+      else {
+        if (!this._wasGround && this._airVy < -1.8) {
+          this.landVel -= Math.min(0.95, Math.max(0.16, -this._airVy * 0.085)) * (this.shakeMul > 0 ? 1 : 0.3);
+        }
+        this._airVy = 0;
+      }
+      this._wasGround = player.ground;
+      // critically damped landing spring
+      const accL = -95 * this.landDip - 15 * this.landVel;
+      this.landVel += accL * dt; this.landDip = THREE.MathUtils.clamp(this.landDip + this.landVel * dt, -0.22, 0.08);
+      const moving = player.ground && player.speed > 0.35;
+      const wantAmp = moving ? THREE.MathUtils.clamp(player.speed / SPRINT, 0.18, 1) : 0;
+      this.bobAmp += (wantAmp - this.bobAmp) * (1 - Math.exp(-dt * 9));
+      if (this.bobAmp > 0.01) this.bobPh += dt * (4.3 + player.speed * 1.12);
+    } else {
+      this.bobAmp *= 1 - Math.min(1, dt * 10); this.landDip *= 1 - Math.min(1, dt * 10); this.landVel = 0; this._wasGround = true;
+    }
+    const bobY = Math.sin(this.bobPh * 2) * this.bobAmp * 0.038 * bobScale + this.landDip;
+    const bobX = Math.cos(this.bobPh) * this.bobAmp * 0.024 * bobScale;
+
+    // dynamic movement look-ahead & smooth weighted pivot
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
-    const back = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
-    const look = this.pivot.clone().add(new THREE.Vector3(rx * sh, 0, rz * sh));
-    // indoors or near walls: never push the shoulder pivot through a partition wall
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    const vx = this.car ? (this.car.vx || 0) : player.vel.x, vz = this.car ? (this.car.vz || 0) : player.vel.z;
+    const aheadMul = this.car ? 0.045 : (1 - this.aim * 0.85) * 0.065;
+    _tmpA.set(THREE.MathUtils.clamp(vx * aheadMul, -0.75, 0.75), 0, THREE.MathUtils.clamp(vz * aheadMul, -0.75, 0.75));
+    this.lookAhead.lerp(_tmpA, 1 - Math.exp(-dt * 5.5));
+
+    const target = _tmpC.set(
+      player.pos.x + this.lookAhead.x,
+      player.pos.y + (this.car ? 1.88 : 1.54 - this.aim * 0.05) + bobY,
+      player.pos.z + this.lookAhead.z
+    );
+    const pivRate = this.aim > 0.05 ? 24 : (this.car ? 18 : 13.5);
+    if (!this.cur) {
+      this.pivot.copy(target); this.curDist = this.dist; this.curSh = this.bounds ? 0.34 : 0.52;
+      this.landDip = 0; this.landVel = 0; this.roll = 0; this.blurVec.set(0, 0); this.blurRad = 0;
+    } else {
+      this.pivot.lerp(target, 1 - Math.exp(-dt * pivRate));
+    }
+
+    // smart alley-aware shoulder offset: smoothly centers behind player when right wall is close
+    const wantSh = (this.bounds ? 0.32 : 0.52) + this.aim * 0.22;
+    _tmpB.set(this.pivot.x + rx * (wantSh + 0.34), this.pivot.y, this.pivot.z + rz * (wantSh + 0.34));
+    const tsR = this.w.grid.ray(this.pivot, _tmpB);
+    const safeSh = tsR < 1 ? Math.max(0, tsR * (wantSh + 0.34) - 0.32) : wantSh;
+    this.curSh += (safeSh - this.curSh) * (1 - Math.exp(-dt * (safeSh < this.curSh ? 20 : 6)));
+    const look = this.pivot.clone().add(new THREE.Vector3(rx * (this.curSh + bobX), 0, rz * (this.curSh + bobX)));
+    // extra safety: verify pivot->look is never obstructed
     const ts = this.w.grid.ray(this.pivot, look);
-    if (ts < 1) look.copy(this.pivot).lerp(look, Math.max(0, ts - 0.12));
-    const want = look.clone().addScaledVector(back, this.car ? 7.2 + Math.min(2, Math.abs(this.car.speed) * 0.06) : THREE.MathUtils.lerp((this.bounds ? Math.min(this.dist, 3.0) : this.dist) + (player.sprinting ? 0.5 : 0), 1.75, this.aim));
-    // pull in when a wall is between the player and the camera
-    const t = this.w.grid.ray(look, want), len = look.distanceTo(want);
-    const d = Math.max(0.55, t * len - 0.25);
-    const pos = look.clone().addScaledVector(back, d);
-    pos.y = Math.max(pos.y, this.w.heightAt(pos.x, pos.z) + 0.3);
-    if (this.bounds) { const b = this.bounds; pos.x = Math.max(b.x0, Math.min(b.x1, pos.x)); pos.z = Math.max(b.z0, Math.min(b.z1, pos.z)); pos.y = Math.min(pos.y, b.y1); }   // indoors: never through a wall
-    if (!this.cur) this.cur = pos.clone(); else this.cur.lerp(pos, t < 1 ? 1 : 1 - Math.exp(-dt * 25));
+    if (ts < 1) look.copy(this.pivot).lerp(look, Math.max(0, ts - 0.14));
+
+    const cp = Math.cos(this.pitch);
+    const back = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
+    const idealDist = this.car
+      ? 7.2 + Math.min(2.2, Math.abs(this.car.speed) * 0.065)
+      : THREE.MathUtils.lerp((this.bounds ? Math.min(this.dist, 2.95) : this.dist) + (player.sprinting ? 0.45 : 0), 1.72, this.aim);
+    const wantPos = look.clone().addScaledVector(back, idealDist);
+
+    // 5-ray cone probe + asymmetric distance smoothing (fast pull-in, gentle ease-out = ZERO alley strobing!)
+    const tHit = this._probe(look, wantPos, rx, rz);
+    const clearDist = tHit < 1 ? Math.max(0.28, tHit * idealDist - 0.26) : idealDist;
+    if (clearDist < this.curDist) {
+      this.curDist += (clearDist - this.curDist) * (1 - Math.exp(-dt * 26));
+      // hard cap so camera never penetrates a wall even for a single frame
+      if (tHit < 1) this.curDist = Math.min(this.curDist, Math.max(0.26, tHit * idealDist - 0.18));
+    } else {
+      this.curDist += (clearDist - this.curDist) * (1 - Math.exp(-dt * 5.2));
+    }
+    const pos = look.clone().addScaledVector(back, this.curDist);
+    // sphere-radius wall resolve so grazing building corners or narrow alleys NEVER clips the near plane
+    this.w.grid.resolve(pos, 0.3, pos.y - 0.16, 0.32);
+    pos.y = Math.max(pos.y, this.w.heightAt(pos.x, pos.z) + 0.32);
+    if (this.bounds) {
+      const b = this.bounds;
+      pos.x = Math.max(b.x0, Math.min(b.x1, pos.x));
+      pos.z = Math.max(b.z0, Math.min(b.z1, pos.z));
+      pos.y = Math.min(pos.y, b.y1);
+    }
+    if (!this.cur) this.cur = pos.clone();
+    else this.cur.lerp(pos, 1 - Math.exp(-dt * (tHit < 1 ? 30 : 22)));
     this.cam.position.copy(this.cur);
-    if (this.shake > 0 && this.shakeMul > 0) { const k = this.shake * this.shakeMul * 0.3; this.cam.position.add(new THREE.Vector3((Math.random() - 0.5) * k, (Math.random() - 0.5) * k, 0)); }
+
+    if (this.shake > 0 && this.shakeMul > 0) {
+      const k = this.shake * this.shakeMul * 0.28;
+      this.cam.position.add(new THREE.Vector3((Math.random() - 0.5) * k, (Math.random() - 0.5) * k, 0));
+    }
     this.cam.lookAt(look);
-    const F0 = this.baseFov, fov = this.car ? F0 + Math.min(10, Math.abs(this.car.speed) * 0.35) : THREE.MathUtils.lerp(player.sprinting ? F0 + 6 : F0, F0 - 18, this.aim);
-    this.fov += (fov - this.fov) * Math.min(1, dt * (this.aim > 0.05 ? 10 : 4));
+
+    // subtle dynamic banking roll on strafe/turns/cornering (zeroed while aiming)
+    const latSpeed = vx * rx + vz * rz;
+    const wantRoll = this.aim > 0.1 || this.shakeMul === 0 ? 0
+      : this.car ? THREE.MathUtils.clamp((this.car.steer || 0) * Math.min(1, Math.abs(this.car.speed || 0) / 14) * 0.024, -0.026, 0.026)
+      : THREE.MathUtils.clamp(-latSpeed * 0.0028 + dYawInput * 0.08, -0.02, 0.02);
+    this.roll += (wantRoll - this.roll) * (1 - Math.exp(-dt * 8));
+    if (Math.abs(this.roll) > 1e-4) this.cam.rotateZ(this.roll);
+
+    // dynamic FOV breathing (sprint, high-speed driving, aiming)
+    const F0 = this.baseFov;
+    const speedFov = this.car ? Math.min(11, Math.abs(this.car.speed) * 0.35) : (player.sprinting ? 5.5 : (player.speed > 1 ? 1.5 : 0));
+    const targetFov = THREE.MathUtils.lerp(F0 + speedFov, F0 - 18, this.aim);
+    this.fov += (targetFov - this.fov) * Math.min(1, dt * (this.aim > 0.05 ? 10 : 4.5));
     if (Math.abs(this.cam.fov - this.fov) > 0.01) { this.cam.fov = this.fov; this.cam.updateProjectionMatrix(); }
+
+    // subtle dynamic vignette boost (sprint / high-speed / aiming)
+    const wantVig = this.aim * 0.09 + (this.car ? Math.min(0.08, Math.max(0, (Math.abs(this.car.speed) - 16) * 0.003)) : (player.sprinting ? 0.055 : 0));
+    this.dynVig += (wantVig - this.dynVig) * (1 - Math.exp(-dt * 6));
+
+    // toggleable slight motion blur (directional on fast camera turns + subtle radial on sprint / high speed)
+    if (this.motionBlur && dt > 0) {
+      const bx = THREE.MathUtils.clamp(-dYawInput * 0.16, -0.011, 0.011);
+      const by = THREE.MathUtils.clamp(dPitchInput * 0.14, -0.009, 0.009);
+      const mbK = 1 - Math.exp(-dt * 18);
+      this.blurVec.x += (bx - this.blurVec.x) * mbK;
+      this.blurVec.y += (by - this.blurVec.y) * mbK;
+      const fwdSpeed = Math.max(0, vx * fx + vz * fz);
+      const wantRad = this.car ? THREE.MathUtils.clamp((Math.abs(this.car.speed) - 14) * 0.00045, 0, 0.012)
+        : (player.sprinting && fwdSpeed > 3 ? 0.0042 : 0);
+      this.blurRad += (wantRad - this.blurRad) * (1 - Math.exp(-dt * 8));
+    } else {
+      const mbOff = 1 - Math.exp(-dt * 16);
+      this.blurVec.multiplyScalar(1 - mbOff);
+      this.blurRad *= 1 - mbOff;
+    }
   }
 }
