@@ -325,6 +325,7 @@ export async function start(o) {
   // warm up: compile every shader before the first real frame
   rig.update(0, input, player); sky.update(0, player.pos, camera.position, clockMin, 0);
   const seen = { calls: 0, tris: 0 };
+  let tier = 0, low = false, veryLow = false, ps1 = SET.get("ps1") !== false;
   const draw = () => {
     vehicles.draw(Math.max(0, (performance.now() - (draw.t || performance.now())) / 1000)); draw.t = performance.now();
     NIGHT.update(camera, world.heightAt);
@@ -354,7 +355,6 @@ export async function start(o) {
   let running = false, last = 0, t = 0, raf = 0;
   const perf = { n: 0, sum: 0, stage: 0, cap30: false }, work = { ms: 0, n: 0 };   // work: time spent per frame (for testing)
   const PEDS0 = peds ? peds.limit : 0, CARS0 = traffic.limit;
-  let tier = 0, low = false, veryLow = false, ps1 = SET.get("ps1") !== false;
   if (veryLowLoad && qLoad === "auto") perf.stage = 3;
   else if (lowLoad && qLoad === "auto") perf.stage = 2;   // Auto on a Chromebook/weak GPU: start low
   const applyRes = () => {
