@@ -425,7 +425,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       const lv = typeof tier === "number" ? tier : (tier ? 1 : 0);
       api.low = lv >= 1; api.veryLow = lv >= 2;
       uniforms.uFastSky.value = lv >= 2 ? 1.0 : 0.0;
-      scene.environment = lv >= 2 ? null : envTex;
+      scene.environment = envTex;   // keep IBL on every tier: dropping it turned all PBR surfaces dark on Very Low
       const n = lv >= 2 ? 20 : lv >= 1 ? 48 : 120;
       if (water.userData.n === n) return;
       water.userData.n = n;

@@ -86,7 +86,10 @@ export async function start(o) {
   // Render target matched 1:1 to display on High (no wasted 2.25x Retina supersampling) and scaled down on Low/Very Low
   const rtScale = veryLowLoad ? 0.58 : lowLoad ? 0.72 : 1;
   const rtW = Math.max(320, Math.round(innerWidth * rtScale)), rtH = Math.max(200, Math.round(innerHeight * rtScale));
-  const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: lowLoad ? THREE.UnsignedByteType : THREE.HalfFloatType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });
+  // HDR target on every tier when the GPU can render to it: an 8-bit linear target clips highlights before ACES
+  // and crushes the darks, so Low/Very Low looked dark and off-colour next to High
+  const hdrOk = renderer.capabilities.isWebGL2 && (renderer.extensions.has("EXT_color_buffer_half_float") || renderer.extensions.has("EXT_color_buffer_float"));
+  const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: hdrOk || !lowLoad ? THREE.HalfFloatType : THREE.UnsignedByteType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });
   const blit = makeBlit(); blit.mat.uniforms.tSrc.value = rt.texture;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.2, veryLowLoad ? 650 : lowLoad ? 900 : 2200);
@@ -329,12 +332,7 @@ export async function start(o) {
   const draw = () => {
     vehicles.draw(Math.max(0, (performance.now() - (draw.t || performance.now())) / 1000)); draw.t = performance.now();
     NIGHT.update(camera, world.heightAt);
-    const direct = veryLow && !travel.active && !bulletcam.active && !life.down && (life.hp === undefined || life.hp > 35);
-    if (direct) {
-      renderer.setRenderTarget(null); renderer.render(scene, camera);
-      seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
-      return;
-    }
+    // every tier goes through the blit (one quad at <=400p on Very Low) so the grade/tint matches High
     renderer.setRenderTarget(rt); renderer.render(scene, camera);
     seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
     renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
