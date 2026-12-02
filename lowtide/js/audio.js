@@ -634,12 +634,12 @@
       return !((dist || 0) + 6 < activeSpeech.dist);
     },
     pcm: function (data, rate, gain, dist, pan, opt) {
-      if (!ctx || !data || !data.length) return;
+      if (!ctx || !data || !data.length) return false;
       var t = now() + 0.02, d = Math.max(0, dist || 0);
       var isPa = !!(opt && opt.pa), isScream = !!(opt && opt.scream), isPrio = isPa || !!(opt && opt.priority);
       // Natural inverse-power distance attenuation: crisp up close, drops cleanly across the street, quiet murmur far away
       var att = isPa ? 1 : (isScream ? Math.pow(1 / (1 + d / 12), 1.35) : Math.pow(1 / (1 + d / 7.5), 1.45));
-      if (!isPa && (att < 0.04 || (isScream ? d > 75 : d > 42))) return;
+      if (!isPa && (att < 0.04 || (isScream ? d > 75 : d > 42))) return false;
 
       var n = data.length, x = new Float32Array(n), px = data[0], py = 0, fade = Math.min(n >> 2, Math.round(rate * 0.012));
       for (var i = 0; i < n; i++) { py = data[i] - px + 0.995 * py; px = data[i]; x[i] = py; }
@@ -664,9 +664,9 @@
         paUntil = t + paLen + 0.3;
         var pg = G(1.35 * (gain || 0.9)), hp = F("highpass", 450, 0.8), bp2 = F("lowpass", 3400, 0.9), pk2 = F("peaking", 1800, 1.2), shp = ctx.createWaveShaper(); pk2.gain.value = 6; shp.curve = SAT2;
         chain(src, hp, pk2, bp2, shp, pg, B.vox); send(pg, street(), 0.75); var ec = ctx.createDelay(1.2); ec.delayTime.value = 0.42; var eg = G(0.28); chain(pg, ec, eg, B.vox); send(eg, street(), 0.45);
-        duck(paLen + 0.25, 0.35); src.start(t); return;
+        duck(paLen + 0.25, 0.35); src.start(t); return true;
       }
-      if (t < paUntil) return;
+      if (t < paUntil) return false;
 
       // Clean up expired scream slots
       activeScreams = activeScreams.filter(function (r) { return t < r.endAt; });
@@ -680,7 +680,7 @@
             fadeOutRec(activeScreams[farIdx], 0.04);
             activeScreams.splice(farIdx, 1);
           } else {
-            return;
+            return false;
           }
         }
       } else {
@@ -693,7 +693,7 @@
             var oldI = voices.indexOf(activeSpeech); if (oldI >= 0) voices.splice(oldI, 1);
             activeSpeech = null;
           } else {
-            return;
+            return false;
           }
         }
       }
@@ -723,6 +723,7 @@
         if (att > 0.22) duck(dur + 0.1, duckAmt);
       }
       src.start(t);
+      return true;
     },
     /* police: a siren (a wail that rises and falls, switching to a fast yelp now and then), heard
        from where the car is; set(dist, on) each frame */

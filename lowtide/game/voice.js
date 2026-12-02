@@ -114,10 +114,12 @@ export function makeVoice(sfx) {
 
   return {
     // text in person v's voice (v: { female, pitch, age }), heard from dist metres; mood: calm | scared | angry
-    // opt.pa: a police broadcast; opt.priority: player/interior direct dialogue; opt.pan: stereo pan (-1..1)
+    // opt.pa: a police broadcast; opt.priority: player/interior direct dialogue; opt.pan: stereo pan (-1..1); opt.onPlay: fires only if audio actually plays
     speak(text, v, dist = 0, mood = "calm", opt) {
       const isPa = !!(opt && opt.pa), isPrio = isPa || !!(opt && opt.priority);
-      if (!sfx || !sfx.pcm || !text || !v || (!isPa && dist > 42)) return;
+      const onPlay = opt && typeof opt.onPlay === "function" ? opt.onPlay : null;
+      if (!text || !v || (!isPa && dist > 42)) return;
+      if (!sfx || !sfx.pcm) { if (onPlay) onPlay(); return; }
       const now = performance.now();
       // Prevent ambient speech spam; priority & PA lines always get through
       if (!isPrio && now - lastSpeakAt < 450) return;
@@ -130,7 +132,10 @@ export function makeVoice(sfx) {
       enqueue("speech", line,
         { variant: b.variant, pitch: clamp(b.pitch + m.pitch, 0, 99), speed: clamp(b.speed + m.speed - (isPa ? 25 : 0), 80, 320), amplitude: m.amp, wordgap: mood === "calm" ? 1 : 0 },
         prio, dist,
-        (pcm, rate) => sfx.pcm(pcm, rate, mood === "calm" ? 0.88 : 1.0, dist, pan, opt));
+        (pcm, rate) => {
+          const played = sfx.pcm(pcm, rate, mood === "calm" ? 0.88 : 1.0, dist, pan, opt);
+          if (played && onPlay) onPlay();
+        });
     },
     // a scream in their own voice: high, fast, stretched, distorted and shaking
     scream(v, dist = 0, pan = 0) {
