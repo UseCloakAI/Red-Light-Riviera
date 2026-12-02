@@ -22,7 +22,7 @@
     gate: $("#gate"), film: $("#film"), studio: $("#studio"), creator: $("#creator"), loading: $("#loading"), game: $("#game"), title: $("#title"), pause: $("#pause"), iris: $("#iris"),
     stage: $("#studio .st-stage"), glow: $("#studio .st-glow"), streak: $("#studio .st-streak"), cam: $("#studio .st-cam"), kick: $("#studio .st-kick"),
     lockup: $("#studio .lockup"), wm: $("#studio .wm"), lids: $("#studio .lids"), sub: $("#studio .studio-sub"),
-    sea: $("#sea"), wrap: $(".logo-wrap"), ow: $(".ow"), oO: $(".ow-o"), mark: $(".ow-mark"), tag: $(".ow-tag"),
+    sea: $("#sea"), wrap: $(".logo-wrap"), ow: $(".ow"), mark: $(".ow-mark"), line: $(".vk-line"), the: $(".vk-the"), tag: $(".ow-tag"),
     credit: $(".credit"), press: $(".press"), barT: $(".bar.t"), barB: $(".bar.b"), scrim: $(".scrim"),
     gateBtn: $("#start"), flash: $("#flash"), selBar: $(".sel-bar"), foot: $("#title .hud-foot"), ptop: $(".p-top"), pbody: $(".p-body"), ink: $(".p-ink")
   };
@@ -32,7 +32,9 @@
     el.kick.appendChild(g); return g;
   });
   var items = $$(".main-menu li"), tabs = $$(".p-tabs button"), panels = $$(".p-panel");
-  var letters = $$(".ow-l");   // F F S H O R E: the first O stays put, the rest fold in and out of it
+  // V E L A K E Y S: each letter is a sky half and a sea half, clipped at the waterline.
+  // They rise and sink out of the horizon from the middle outward; the A (the sail) is the mark
+  var sky = $$(".ow .vk-s"), sea = $$(".ow .vk-w"), SAIL = 3, CUTY = 0.61;   // CUTY: waterline, as a share of the svg's height
 
   var RENDER = new URLSearchParams(location.search).get("render"), VCLOCK = null, pending = [];
   function clock() { return VCLOCK === null ? performance.now() : VCLOCK; }
@@ -72,7 +74,7 @@
   }
   function placeLogo() {   // the wordmark sits in the sky, its baseline a little above the horizon
     fitBars();
-    el.wrap.style.top = (horizonY() - el.ow.offsetHeight - innerHeight * 0.085) + "px";
+    el.wrap.style.top = (horizonY() - el.ow.offsetHeight * CUTY) + "px";   // the waterline sits on the real horizon
   }
 
   /* ---- 1 · Cloak Studios: a cold open ----
@@ -145,33 +147,31 @@
     tagIn(C.tagline, 1600);
     pressIn(C.press);
   }
-  // how far a letter travels to pass the O's right edge, where the clip (index.html) hides it
-  function tuck(li) {
-    var o = el.oO.getBBox(), b = li.getBBox();
-    return (o.x + o.width - 14) - (b.x + b.width) - 12;
-  }
-  // the reveal: the coastline mark lands on the hit, the letters slide out of it
-  // to spell the name, leaning into the move, and the mark closes into the O
+  function spread(i) { return Math.abs(i - 3.5) - 0.5; }   // 0 for A and K, 3 for V and S
+  // the reveal: a line of light opens along the horizon on the hit, then the letters
+  // rise out of it above and sink out of it below, middle first, and the line fades
   function logoReveal(s) {
-    play(el.mark, [{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "scale(1.04)", offset: 0.6 }, { opacity: 1, transform: "scale(1)" }], 560, s, E.out);
-    var lean = Math.tan(14 * Math.PI / 180);   // the lean pushes a letter's top forward: start it that much further in
-    letters.forEach(function (li, i) {
-      play(li, [{ transform: "translateX(" + (tuck(li) - lean * li.getBBox().height) + "px) skewX(-14deg)" }, { transform: "translateX(0px) skewX(0deg)" }], 1000, s + 0.16 + i * 0.055, E.out);
+    play(el.line, [{ opacity: 0, transform: "scaleX(0)" }, { opacity: 1, transform: "scaleX(1)", offset: 0.55 }, { opacity: 0, transform: "scaleX(1.02)" }], 1300, s, E.out);
+    sky.forEach(function (p, i) {
+      var d = s + 0.16 + spread(i) * 0.07;
+      play(p, [{ transform: "translateY(100%)" }, { transform: "translateY(0)" }], 1150, d, E.out);
+      play(sea[i], [{ transform: "translateY(-100%)" }, { transform: "translateY(0)" }], 1150, d + 0.03, E.out);
     });
-    play(el.oO, [{ opacity: 0 }, { opacity: 1 }], 420, s + 0.42, "ease-in-out");
-    play(el.mark, [{ opacity: 1 }, { opacity: 0 }], 420, s + 0.42, "ease-in-out", "forwards");
+    play(el.the, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 0.9, transform: "none" }], 900, s + 0.7, E.out);
   }
-  // Enter: the same move in reverse. The letters slide back into the O, which
-  // opens into the coastline mark on its way to the corner
+  // Enter: the same move in reverse, outside in. Every letter but the sail goes back
+  // under the horizon; the sail stays and flies to the corner (menuLogo)
   var foldAnims = [];
   function foldLogo(ms) {
     foldAnims.forEach(function (a) { a.cancel(); }); foldAnims = [];
     function f(node, frames, dur, delay, easing) { foldAnims.push(node.animate(frames, { duration: RM ? 1 : dur, delay: RM ? 0 : delay, easing: easing, fill: "both" })); }
-    letters.forEach(function (li, i) {   // nearest first: each one is gone into the O before the next arrives
-      f(li, [{ transform: "translateX(0px) skewX(0deg)" }, { transform: "translateX(" + tuck(li) + "px) skewX(10deg)" }], ms * 0.46, ms * 0.045 * i, "cubic-bezier(.55,0,.8,.15)");
+    sky.forEach(function (p, i) {
+      if (i === SAIL) return;
+      var d = (3 - spread(i)) * ms * 0.05, e = "cubic-bezier(.55,0,.8,.15)";
+      f(p, [{ transform: "translateY(0)" }, { transform: "translateY(100%)" }], ms * 0.42, d, e);
+      f(sea[i], [{ transform: "translateY(0)" }, { transform: "translateY(-100%)" }], ms * 0.42, d, e);
     });
-    f(el.oO, [{ opacity: 1 }, { opacity: 0 }], ms * 0.26, ms * 0.6, "ease-in-out");
-    f(el.mark, [{ opacity: 0, transform: "scale(1)" }, { opacity: 1, transform: "scale(1.08)", offset: 0.55 }, { opacity: 1, transform: "scale(1)" }], ms * 0.42, ms * 0.6, E.out);
+    f(el.the, [{ opacity: 0.9 }, { opacity: 0 }], ms * 0.25, 0, "ease-in");
   }
   function tagIn(s, ms) {
     var ls = getComputedStyle(el.tag).letterSpacing;

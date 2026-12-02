@@ -75,13 +75,15 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 .scrim{position:absolute;inset:0;pointer-events:none;opacity:0;background:linear-gradient(90deg,rgba(8,6,18,.84) 0%,rgba(8,6,18,.52) 32%,rgba(8,6,18,0) 60%)}
 
 .logo-wrap{position:absolute;left:0;right:0;top:30%;display:flex;flex-direction:column;align-items:center;z-index:2;pointer-events:none}
-/* the wordmark: one path per letter so they can fold into the O and back out (js/intro.js) */
-.ow{position:relative;width:clamp(420px,46vw,900px);transform-origin:0 0}
+/* the wordmark: each letter is two paths, sky half and sea half, clipped at the
+   waterline so they can rise and sink out of the horizon (js/intro.js) */
+.ow{position:relative;width:clamp(400px,42vw,880px);transform-origin:0 0}
 .ow svg{display:block;width:100%;height:auto;overflow:visible;filter:drop-shadow(0 .12vw .3vw rgba(40,10,30,.35))}
 .ow path{fill:#FFF5EA}
-.ow-l,.ow-o,.ow-mark{transform-box:fill-box;transform-origin:50% 50%}
-.ow-l{transform-origin:50% 100%}
-.ow-mark{opacity:0}
+.vk-s,.vk-w{transform-box:fill-box;transform-origin:50% 50%}
+.vk-line{fill:#FFE9D6;opacity:0;transform-box:fill-box;transform-origin:50% 50%}
+.ow-mark{fill:none}
+.vk-the{position:absolute;left:.4%;top:-1.9em;font:700 clamp(10px,.95vw,14px)/1 var(--fu);letter-spacing:.5em;text-transform:uppercase;color:#FFE9D6;opacity:.9}
 .ow-tag{margin-top:clamp(36px,5.2vw,80px);font:500 clamp(11px,1.05vw,14px)/1 var(--fu);letter-spacing:.42em;padding-left:.42em;text-transform:uppercase;color:#FFE9D6;opacity:.82;text-align:center}
 
 .credit{position:absolute;left:0;right:0;text-align:center;padding-left:.32em;bottom:calc(var(--bar) + 28px);font:500 12px/1 var(--fu);letter-spacing:.32em;text-transform:uppercase;color:#FFE9D6;opacity:0;z-index:3}
@@ -289,7 +291,7 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 .p-top{padding:40px var(--gut) 0}
 .p-id{display:flex;align-items:baseline;gap:22px;flex-wrap:wrap}
 .p-id h2{font:italic 900 36px/1 var(--fd);text-transform:uppercase}
-.p-id h2 svg{display:block;height:34px;width:auto;fill:#FFF5EA}
+.p-id h2 svg{display:block;height:34px;overflow:visible;width:auto}.p-id h2 path{fill:#FFF5EA}
 .p-id span{font-size:12px;letter-spacing:.2em;text-transform:uppercase;opacity:.75}
 .p-tabs{position:relative;display:flex;gap:6px;margin-top:22px;border-bottom:2px solid rgba(247,242,234,.16);overflow-x:auto;scrollbar-width:none}
 .p-tabs button{background:none;border:0;color:rgba(247,242,234,.48);font:italic 800 19px/1 var(--fd);text-transform:uppercase;padding:10px 18px 14px;cursor:pointer;transition:color .14s linear}
