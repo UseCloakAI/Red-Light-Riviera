@@ -1,6 +1,6 @@
-/* The Marlowe Keys PD and the wanted level.
+/* The Vela Keys PD and the wanted level.
 
-   0★ Ambient Patrols: 1-2 cruisers patrol Marlowe Keys calmly (lights off, obeying signals)
+   0★ Ambient Patrols: 1-2 cruisers patrol Vela Keys calmly (lights off, obeying signals)
       and respond organically if they witness a crime or are rammed.
    1★ Patrol & Arrest: verbal warnings, non-lethal baton chase/tackle, and [X] Surrender
       (escalates to lethal force if you pull a firearm or assault an officer).
@@ -22,7 +22,7 @@ import { shotgunModel } from "./weapons.js?v=dev";
 import { createSpotlight, updateSpotlight, setSpotlightVisible } from "./spotlight.js?v=dev";
 import { describeCar } from "./carmodels.js?v=dev";
 
-export const STATION = Object.assign(STATION_POS, { name: "Marlowe Keys PD" });
+export const STATION = Object.assign(STATION_POS, { name: "Vela Keys PD" });
 const CARS = [0, 1, 2, 3, 4, 5], COPS_PER_CAR = 2, HELI_HP = 260;
 const SAY = {
   stop: ["Police! Stop right there!", "Freeze!", "Stay where you are!"],

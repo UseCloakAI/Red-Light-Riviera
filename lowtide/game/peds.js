@@ -1,4 +1,4 @@
-/* Stage 2: the people of Marlowe Keys. Every pedestrian is a unique person from
+/* Stage 2: the people of Vela Keys. Every pedestrian is a unique person from
    game/human.js (random heritage, age, build, face, hair, clothes) built on the
    ~1,600-vertex body proxy.
 

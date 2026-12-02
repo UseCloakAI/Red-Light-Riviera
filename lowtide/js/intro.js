@@ -293,7 +293,7 @@
     "The causeway patrol changes at midnight. So do the rules.",
     "Port Salt runs on containers and nobody asks what's in them.",
     "Tideline Avenue looks best from the pier. Most things do.",
-    "Press Esc for the map. Marlowe Keys is smaller than it acts."
+    "Press Esc for the map. Vela Keys is smaller than it acts."
   ];
   /* ---- the loading screen: the cast, pre-rendered in two layers (tools/loading) ---- */
   var LD = [   // placeholder locals until the cast is re-shot
@@ -394,7 +394,7 @@
       clickToPlay(true);
     }).catch(function (e) {
       clearInterval(tipT); clearInterval(barT); slideStop(); console.error(e);
-      tip.textContent = "Marlowe Keys didn't load. Refresh to try again.";
+      tip.textContent = "Vela Keys didn't load. Refresh to try again.";
     });
   }
   function clickToPlay(on) { $(".clickplay").classList.toggle("on", on); }
@@ -626,7 +626,7 @@
   var gsel = 0;
   function gacts() {
     return ingame() ? [
-      { label: "Resume", sub: "Back to Marlowe Keys", go: function () { closePause(); } },
+      { label: "Resume", sub: "Back to Vela Keys", go: function () { closePause(); } },
       { label: "Map and fast travel", sub: GAME.travelBlock() || "Ready", go: function () { setTab(0); } },
       { label: "Quit to title", sub: "Unsaved progress on the island is lost", go: function () { location.href = location.pathname + "?scene=menu"; } }
     ] : [{ label: "Back", sub: "To the main menu", go: function () { closePause(); } }];

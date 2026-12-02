@@ -1,4 +1,4 @@
-/* Stage 5: the cars of Marlowe Keys and you in them.
+/* Stage 5: the cars of Vela Keys and you in them.
 
    Every car on the island is one of the models in carmodels.js, drawn by carrender.js, moved by carphys.js:
    parked ones sit still (solid) until something hits them; traffic (traffic.js) drives on its lanes; yours, and any

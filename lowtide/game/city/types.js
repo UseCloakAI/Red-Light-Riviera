@@ -1,4 +1,4 @@
-/* Building types for Marlowe Keys: weathered gritty Florida Gothic architecture,
+/* Building types for Vela Keys: weathered gritty Florida Gothic architecture,
    proper 3D detail (porch posts, fire escapes, 4-leg water towers, true vertical
    neon blades, hill foundation skirts, walkable Bellwether backyards), and 5
    authored landmark builders (Hospital, Precinct, Club Velvet, Gun Shop, Chop Shop). */
@@ -32,7 +32,7 @@ export const SHOP_KIND = {
   "BAR OPEN": "bar", "DONUTS": "cafe", "SODA COLD 75c": "store",
   "KEYS GUN & TACKLE": "gunshop", "CLUB VELVET": "club",
   "SALT LINE CHOP SHOP": "garage", "MARLOWE GENERAL EMERGENCY": "hospital",
-  "MARLOWE KEYS POLICE DEPT": "precinct"
+  "VELA KEYS POLICE DEPT": "precinct"
 };
 const title = (s) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).replace(" C", " c");
 
@@ -484,7 +484,7 @@ export function precinct(kit, F, W, D, R, o = {}) {
     F.box(B.plain, null, gu, gu + 0.25, -2.2, -1.95, 0.32, 2.2, C("#242830"), null, 4, 4);
     F.box(B.lamp, B.lamp, gu - 0.08, gu + 0.33, -2.28, -1.87, 2.2, 2.65, C("#3b88ff"), C("#3b88ff"), 4, 4);
   }
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "MARLOWE KEYS POLICE DEPT"), du - 5.2, du + 5.2, -2.9, 4.35, 5.5, C("#ffffff"));
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "VELA KEYS POLICE DEPT"), du - 5.2, du + 5.2, -2.9, 4.35, 5.5, C("#ffffff"));
   parapet(kit, F, 0, W, 0, D, H, navy);
   const solid = [
     [0, W, 0, D, H + 1.0],
@@ -501,7 +501,7 @@ export function precinct(kit, F, W, D, R, o = {}) {
     [du - 5.5, du + 5.5, -2.8, 0.1, 0.32],
     [du - 3.6, du + 3.6, -3.35, -2.75, 0.16]
   ];
-  return { h: H + 1.0, solid, platforms, doors: [{ u: du, v: 0, kind: "precinct", name: "Marlowe Keys PD", u0: 0, u1: W, depth: D, face: "shop", ws: 3 }] };
+  return { h: H + 1.0, solid, platforms, doors: [{ u: du, v: 0, kind: "precinct", name: "Vela Keys PD", u0: 0, u1: W, depth: D, face: "shop", ws: 3 }] };
 }
 
 export function club(kit, F, W, D, R, o = {}) {

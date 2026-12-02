@@ -392,7 +392,7 @@ export class Hud {
   showArea(key) {
     if (key === this.area) return; this.area = key;
     const el = this.areaEl;
-    el.innerHTML = `<b>${DISTRICT_NAMES[key] || key}</b><span>Marlowe Keys</span>`;
+    el.innerHTML = `<b>${DISTRICT_NAMES[key] || key}</b><span>Vela Keys</span>`;
     el.getAnimations().forEach((a) => a.cancel());
     el.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none", offset: 0.12 }, { opacity: 1, transform: "none", offset: 0.8 }, { opacity: 0, transform: "none" }],
       { duration: 4200, easing: "cubic-bezier(.16,1,.3,1)", fill: "forwards" });
@@ -414,7 +414,7 @@ export class Hud {
   }
   update(player, camYaw) {
     this.showArea(this.world.districtAt(player.pos.x, player.pos.z));
-    const now = performance.now(), minMs = this.low ? 50 : 32;
+    const now = performance.now(), minMs = this.veryLow ? 100 : this.low ? 50 : 32;
     if (this._radarT && now - this._radarT < minMs) return;
     this._radarT = now;
     const g = this.g, W = this.radar.width, r = W / 2, k = r / 120 / S;   // ~120 m to the rim

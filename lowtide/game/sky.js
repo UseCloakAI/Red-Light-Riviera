@@ -1,4 +1,4 @@
-/* Dynamic 24-hour Time-of-Day + 5-State Coastal Weather Engine for Marlowe Keys:
+/* Dynamic 24-hour Time-of-Day + 5-State Coastal Weather Engine for Vela Keys:
    sky dome, animated ocean with carved marina water, beach swash, 3D GPU rain
    streaks, lightning flashes, orbiting sun/moon, and fog — all sharing one live
    interpolated palette so sunny Florida days, blood-dusk sunsets, foggy horror
@@ -58,7 +58,7 @@ const TOD_KEYS = [
     hemiTop: lin(0xC4B8D4), hemiBot: lin(0x8E7060), hemiI: 1.38, sunI: 2.15, fogD: 0.0025, night: 0.08,
     vig: 0.16, tint: lin(0xFCE8D4)
   },
-  { // 19:12 — Blood-Dusk (Marlowe Keys signature opening mood)
+  { // 19:12 — Blood-Dusk (Vela Keys signature opening mood)
     m: 1152,
     top: lin(0x0C0E22), high: lin(0x2A1648), mid: lin(0x74285A), low: lin(0xD44B56), hor: lin(0xF27E4E),
     sun: lin(0xFFB470), haze: lin(0x9E5066), deep: lin(0x0A1726),
@@ -91,7 +91,7 @@ const WEATHER_DEF = {
 };
 
 const SKY_FN = `
-uniform vec3 uTop,uHigh,uMid,uLow,uHor,uSun;uniform vec3 uSunDir;uniform float uTime,uCloudCov,uFlash;
+uniform vec3 uTop,uHigh,uMid,uLow,uHor,uSun;uniform vec3 uSunDir;uniform float uTime,uCloudCov,uFlash,uFastSky;
 float h21(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),u.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),u.x),u.y);}
 vec3 skyCol(vec3 d,bool clouds){
@@ -105,7 +105,7 @@ vec3 skyCol(vec3 d,bool clouds){
   c+=uSun*(pow(s,6.)*.32+pow(s,40.)*.5+pow(s,380.)*1.1)*sunVis;
   if(clouds&&e>0.){
     vec2 q=d.xz/(e+.14)*vec2(1.2,2.8)+vec2(uTime*(.004+uCloudCov*.012),uTime*.002);
-    float n=vn(q)*.55+vn(q*2.1+3.)*.3+vn(q*4.3+7.)*.15;
+    float n=uFastSky>.5?vn(q):(vn(q)*.55+vn(q*2.1+3.)*.3+vn(q*4.3+7.)*.15);
     float thr=mix(.62,.24,uCloudCov);
     float m=smoothstep(thr,thr+.26,n)*smoothstep(.01,.09,e)*(1.-smoothstep(.35,.78,e)*(1.-uCloudCov*.65));
     vec3 cc=mix(uMid*.42,uSun*1.05,pow(s,3.)*.85*sunVis+.12);
@@ -151,7 +151,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   const uniforms = {
     uTop: { value: cur.top }, uHigh: { value: cur.high }, uMid: { value: cur.mid }, uLow: { value: cur.low },
     uHor: { value: cur.hor }, uSun: { value: cur.sun }, uSunDir: { value: sunDir }, uTime: { value: 0 },
-    uCloudCov: { value: 0.3 }, uFlash: { value: 0.0 }, uSwellMul: { value: 1.0 }
+    uCloudCov: { value: 0.3 }, uFlash: { value: 0.0 }, uSwellMul: { value: 1.0 }, uFastSky: { value: 0.0 }
   };
 
   const sky = new THREE.Mesh(new THREE.SphereGeometry(2200, 32, 16), new THREE.ShaderMaterial({
@@ -211,21 +211,29 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
     fragmentShader: LOGF + SKY_FN + BEACH_GLSL + PS1_SEA + `uniform vec3 uDeep,uFogC;uniform float uFogD;varying vec3 vW;
     void main(){${LOGD}
       if(land(vW.xz))discard;
-      vec3 N=normalize(cross(dFdx(vW),dFdy(vW)));if(N.y<0.)N=-N;
-      // pixel footprint + altitude: from the air a sparkle/foam cell or facet normal crawls & flickers, so fade smoothly to flat
-      float fp=length(fwidth(vW.xz)),altK=1.-smoothstep(22.,95.,cameraPosition.y),fk=(1.-smoothstep(.18,.7,fp))*altK;
-      N=normalize(mix(vec3(0.,1.,0.),N,.04+.96*fk));
       vec3 V=normalize(cameraPosition-vW);float dist=length(cameraPosition-vW);
-      vec3 R=reflect(-V,N);R.y=abs(R.y)+.01;
-      float F=.04+.96*pow(1.-max(dot(N,V),0.),5.);
       float depth=vW.z>promenade(vW.x)?vW.y-beachY(vW.xz):9.;
       vec3 body=mix(mix(vec3(.38,.3,.22),vec3(.06,.28,.3),smoothstep(0.,.7,depth)),uDeep,smoothstep(.9,4.5,depth));
-      vec3 col=mix(body,skyCol(normalize(R),false),F);
-      float s=max(dot(R,uSunDir),0.);
-      float glint=(1.-uCloudCov*.75);
-      col+=uSun*(mix(smoothstep(.985,.996,s)*.45,step(.99,s)*step(hash(floor(vW.xz*1.5)+floor(uTime*5.)),.45),fk)*2.0+pow(s,40.)*.35)*glint;
-      vec2 q=floor(vW.xz*3.)/3.;float crest=smoothstep(.20,.30,vW.y-(${SEA.toFixed(2)}))*smoothstep(1.5,3.,depth);
-      col=mix(col,vec3(.90,.90,.88),mix(crest*.34,step(hash(q+floor(uTime*2.)),crest*.34),fk));
+      vec3 col;
+      if(uFastSky>.5){
+        float F=.05+.95*pow(1.-max(V.y,0.),4.);
+        col=mix(body,mix(uHor,uMid,clamp(V.y*1.6,0.,1.)),F);
+        float s=max(dot(vec3(-V.x,abs(V.y)+.02,-V.z),uSunDir),0.);
+        col+=uSun*pow(s,24.)*.35*(1.-uCloudCov*.75);
+      } else {
+        vec3 N=normalize(cross(dFdx(vW),dFdy(vW)));if(N.y<0.)N=-N;
+        // pixel footprint + altitude: from the air a sparkle/foam cell or facet normal crawls & flickers, so fade smoothly to flat
+        float fp=length(fwidth(vW.xz)),altK=1.-smoothstep(22.,95.,cameraPosition.y),fk=(1.-smoothstep(.18,.7,fp))*altK;
+        N=normalize(mix(vec3(0.,1.,0.),N,.04+.96*fk));
+        vec3 R=reflect(-V,N);R.y=abs(R.y)+.01;
+        float F=.04+.96*pow(1.-max(dot(N,V),0.),5.);
+        col=mix(body,skyCol(normalize(R),false),F);
+        float s=max(dot(R,uSunDir),0.);
+        float glint=(1.-uCloudCov*.75);
+        col+=uSun*(mix(smoothstep(.985,.996,s)*.45,step(.99,s)*step(hash(floor(vW.xz*1.5)+floor(uTime*5.)),.45),fk)*2.0+pow(s,40.)*.35)*glint;
+        vec2 q=floor(vW.xz*3.)/3.;float crest=smoothstep(.20,.30,vW.y-(${SEA.toFixed(2)}))*smoothstep(1.5,3.,depth);
+        col=mix(col,vec3(.90,.90,.88),mix(crest*.34,step(hash(q+floor(uTime*2.)),crest*.34),fk));
+      }
       float a=smoothstep(.03,.25,depth);
       float f=1.-exp(-uFogD*uFogD*dist*dist);col=mix(col,uFogC,f*.88);
       gl_FragColor=vec4(col,a);
@@ -331,7 +339,8 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   const envScene = new THREE.Scene();
   envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), sky.material));
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(envScene, 0.04, 0.1, 50).texture;
+  const envTex = pmrem.fromScene(envScene, 0.04, 0.1, 50).texture;
+  scene.environment = envTex;
   scene.environmentIntensity = 0.85;
   pmrem.dispose();
 
@@ -415,7 +424,9 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
     seaDetail(tier) {
       const lv = typeof tier === "number" ? tier : (tier ? 1 : 0);
       api.low = lv >= 1; api.veryLow = lv >= 2;
-      const n = lv >= 2 ? 28 : lv >= 1 ? 48 : 120;
+      uniforms.uFastSky.value = lv >= 2 ? 1.0 : 0.0;
+      scene.environment = lv >= 2 ? null : envTex;
+      const n = lv >= 2 ? 20 : lv >= 1 ? 48 : 120;
       if (water.userData.n === n) return;
       water.userData.n = n;
       const old = water.geometry; water.geometry = seaGeo(n); old.dispose();
@@ -547,7 +558,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       const out = !indoor;
       sky.visible = out;
       water.visible = out;
-      swash.visible = out && (camPos.y < 52) && (focus.z > promenade(focus.x) - (api.veryLow ? 85 : 155));
+      swash.visible = out && !api.veryLow && (camPos.y < 52) && (focus.z > promenade(focus.x) - 155);
 
       // Rain volume
       rainLines.visible = out && wRain > 0.03;

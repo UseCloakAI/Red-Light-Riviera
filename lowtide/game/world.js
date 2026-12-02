@@ -1,7 +1,7 @@
-/* Marlowe Keys (~860 m x 720 m): expanded open-world island with real 3D elevation
+/* Vela Keys (~860 m x 720 m): expanded open-world island with real 3D elevation
    (Bellwether +10.5 m coastal bluff, Downtown rise, Central Park knoll), carved
    Marlowe Marina Basin with moored boats, Port Salt cargo freighter, drivable
-   Mainland Viaduct Bridge, authored landmarks (Marlowe General Hospital, Marlowe
+   Mainland Viaduct Bridge, authored landmarks (Marlowe General Hospital, Vela
    Keys PD, Club Velvet, Keys Gun & Tackle, Salt Line Chop Shop, Marlowe Central
    Park, lit 220 m Tideline Pier + enterable Ruelas Bait & Ice), dense sidewalk
    props, and authentic PS1 weathered textures & vertex AO. */

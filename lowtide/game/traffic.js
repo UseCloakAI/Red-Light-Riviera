@@ -1,4 +1,4 @@
-/* Stage 5: traffic. Marlowe Keys drives on the right.
+/* Stage 5: traffic. Vela Keys drives on the right.
 
    Every car is a little physical car (the same bicycle model as yours): it steers
    toward a point a few metres up the road (pure pursuit, looking further ahead

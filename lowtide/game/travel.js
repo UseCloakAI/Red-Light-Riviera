@@ -56,7 +56,7 @@ export class Travel {
   }
   // where a pick at (x, z) would land you
   check(x, z) {
-    const P = this.player.pos, name = (gx, gz) => DISTRICT_NAMES[this.world.districtAt(gx, gz)] || "Marlowe Keys";
+    const P = this.player.pos, name = (gx, gz) => DISTRICT_NAMES[this.world.districtAt(gx, gz)] || "Vela Keys";
     const out = (gx, gz, kind, snapped) => ({ ok: true, x: gx, z: gz, kind, snapped, name: name(gx, gz), dist: Math.hypot(gx - P.x, gz - P.z) });
     const kind = this.ground(x, z);
     if (kind && this.free(x, z)) return out(x, z, kind, false);

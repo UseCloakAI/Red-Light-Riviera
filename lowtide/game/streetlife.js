@@ -1,4 +1,4 @@
-/* The street's small life: the things that make Marlowe Keys feel lived in.
+/* The street's small life: the things that make Vela Keys feel lived in.
 
    - Bins: the pavement bins can go over. Run into one, hit it with a car, or set something off near it and it tips
      about its foot the way it was hit, the lid comes off and skitters away, and its rubbish spills out across the
@@ -971,10 +971,15 @@ export class StreetLife {
     const locked = this.talk(dt, input, !!o.onFoot);
     let petBusy = false;
     if (!o.indoors) {
-      this.stepBins(dt); this.stepLitter(dt);
-      const stepEnv = !this.low || (this._f % (this.veryLow ? 3 : 2) === 0);
-      this._envDt = (this._envDt || 0) + dt;
-      if (stepEnv) { this.stepWind(this._envDt); this.stepBirds(this._envDt); this._envDt = 0; }
+      this.stepBins(dt);
+      if (this.windMesh) this.windMesh.visible = !this.veryLow;
+      if (this.birdMesh) this.birdMesh.visible = !this.veryLow;
+      if (!this.veryLow) {
+        this.stepLitter(dt);
+        const stepEnv = !this.low || (this._f % 2 === 0);
+        this._envDt = (this._envDt || 0) + dt;
+        if (stepEnv) { this.stepWind(this._envDt); this.stepBirds(this._envDt); this._envDt = 0; }
+      }
       this.stepHomeless(dt);
       petBusy = this.stepCats(dt, input, !!o.onFoot && !locked);
     } else {

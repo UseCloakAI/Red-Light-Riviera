@@ -1,5 +1,5 @@
 /* Offshore, in game. Loaded on demand from the main menu (Story Mode).
-   Builds the renderer, Marlowe Keys, the dynamic sky/weather and sea, the player
+   Builds the renderer, Vela Keys, the dynamic sky/weather and sea, the player
    and HUD, then runs the loop. The picture is authentic indie PS1 horror (ps1.js):
    clean full-resolution display (zero screen gridlines), with vertex jitter,
    affine UV swim, nearest-neighbour posterized textures, baked vertex AO, and
@@ -104,7 +104,7 @@ export async function start(o) {
   player.onStep = (n, surface) => o.sfx && o.sfx.step && o.sfx.step(0.45 + n * 0.55, surface);
   player.onLand = (v) => o.sfx && o.sfx.step && o.sfx.step(Math.min(1.4, v / 6), player.surface);
   await step(0.82);
-  // Stage 2: the people of Marlowe Keys
+  // Stage 2: the people of Vela Keys
   let peds = null;
   const gore = new Gore(scene, world);
   const voice = makeVoice(o.sfx);   // eSpeak reads the lines (and does the screaming)
@@ -120,7 +120,7 @@ export async function start(o) {
   const pedHooks = { gore, sfx: o.sfx, count: o.peds || (veryLowLoad ? 6 : lowLoad ? 10 : 18), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
   try { peds = await spawnPeds(scene, world, Object.assign(pedHooks, { onSpeak: (t, pd, mood) => { if (pd) voice.speak(t, pd.voice, heard(pd), mood, { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); }, progress: (k) => o.progress && o.progress(0.82 + k * 0.14) })); }
   catch (e) { console.warn("Offshore: pedestrians failed to load", e); }
-  const cops = [];   // the Marlowe Keys PD: officers, kept out of sight until they're needed
+  const cops = [];   // the Vela Keys PD: officers, kept out of sight until they're needed
   if (peds) try { for (let i = 0; i < (veryLowLoad ? 4 : lowLoad ? 6 : 12); i++) { cops.push(await peds.makeCop()); await frame(); } } catch (e) { console.warn("Offshore: police failed to load", e); }
   const npcs = [];   // the people behind counters, reused room to room
   if (peds) try { for (let i = 0; i < (lowLoad ? 3 : 6); i++) { npcs.push(await peds.makeNpc()); await frame(); } } catch (e) { console.warn("Offshore: interior people failed to load", e); }
@@ -207,7 +207,7 @@ export async function start(o) {
       else if (police) police.crime(crimeKind, pd.rag ? pd.rag.p[0] : pd.h.group.position);
     }
     return r; }; }
-  let clockMin = 19 * 60 + 12;   // dusk on Marlowe Keys; a game minute every two seconds (cycles through sunny day & foggy night)
+  let clockMin = 19 * 60 + 12;   // dusk on Vela Keys; a game minute every two seconds (cycles through sunny day & foggy night)
   const advanceTime = (mins) => { clockMin = ((clockMin + mins) % 1440 + 1440) % 1440; };
   const clockStr = () => { const m = Math.floor(clockMin) % 1440, h = Math.floor(m / 60), mm = m % 60; return ((h + 11) % 12 + 1) + ":" + String(mm).padStart(2, "0") + (h < 12 ? " AM" : " PM"); };
   const brief = [];
@@ -325,7 +325,19 @@ export async function start(o) {
   // warm up: compile every shader before the first real frame
   rig.update(0, input, player); sky.update(0, player.pos, camera.position, clockMin, 0);
   const seen = { calls: 0, tris: 0 };
-  const draw = () => { vehicles.draw(Math.max(0, (performance.now() - (draw.t || performance.now())) / 1000)); draw.t = performance.now(); NIGHT.update(camera, world.heightAt); renderer.setRenderTarget(rt); renderer.render(scene, camera); seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles; renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam); };
+  const draw = () => {
+    vehicles.draw(Math.max(0, (performance.now() - (draw.t || performance.now())) / 1000)); draw.t = performance.now();
+    NIGHT.update(camera, world.heightAt);
+    const direct = veryLow && !travel.active && !bulletcam.active && !life.down && (life.hp === undefined || life.hp > 35);
+    if (direct) {
+      renderer.setRenderTarget(null); renderer.render(scene, camera);
+      seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
+      return;
+    }
+    renderer.setRenderTarget(rt); renderer.render(scene, camera);
+    seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
+    renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
+  };
   await step(0.96, "people");
   renderer.setRenderTarget(rt);
   if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera);
@@ -347,16 +359,23 @@ export async function start(o) {
   else if (lowLoad && qLoad === "auto") perf.stage = 2;   // Auto on a Chromebook/weak GPU: start low
   const applyRes = () => {
     // 1:1 native display resolution on High (eliminates wasted 2.25x Retina supersampling into a 1x canvas);
-    // scaled down on Low (0.72x) and Very Low (0.58x) for smooth 60 FPS on Chromebooks.
-    const k = veryLow ? 0.58 : low ? 0.72 : 1;
-    const w = Math.max(320, Math.round(innerWidth * k));
-    const h = Math.max(200, Math.round(innerHeight * k));
+    // scaled down on Low (0.72x) and Very Low (0.50x capped at 400p) for smooth 60 FPS on Chromebooks.
+    const asp = innerWidth / Math.max(1, innerHeight);
+    let w, h;
+    if (veryLow) {
+      h = Math.max(200, Math.min(Math.round(innerHeight * 0.5), 400));
+      w = Math.max(320, Math.round(h * asp));
+    } else {
+      const k = low ? 0.72 : 1;
+      w = Math.max(320, Math.round(innerWidth * k));
+      h = Math.max(200, Math.round(innerHeight * k));
+    }
     rt.setSize(w, h);
     blit.mat.uniforms.res.value.set(w, h);
     blit.mat.uniforms.uRetro.value = ps1 ? 1 : 0;
     blit.mat.uniforms.uFastBlit.value = veryLow ? 1 : 0;
     const grit = ps1 ? (SET.get("ps1Grit") || "classic") : "off";
-    setPs1Grit(grit, innerWidth / Math.max(1, innerHeight));
+    setPs1Grit(grit, asp);
     const cv = renderer.domElement;
     if (low) { renderer.setSize(w, h, false); cv.style.imageRendering = "auto"; }
     else { renderer.setSize(innerWidth, innerHeight, false); cv.style.imageRendering = ""; }
@@ -381,17 +400,18 @@ export async function start(o) {
   let fpsCap = 0, viewR = Infinity, cullT = 0, lastCullX = 1e9, lastCullZ = 1e9;
   const lowKit = (lv) => {
     const isLow = lv >= 1, isVLow = lv >= 2;
-    viewR = isVLow ? 175 : isLow ? 260 : Infinity;
+    viewR = isVLow ? 135 : isLow ? 260 : Infinity;
     lastCullX = 1e9; lastCullZ = 1e9;
-    FOG0 = sky.fogDensity * (isVLow ? 1.75 : isLow ? 1.4 : 1); setFog(0);
-    camera.far = isVLow ? 650 : isLow ? 900 : 2200; camera.updateProjectionMatrix();
-    if (sky.sky) sky.sky.scale.setScalar(isVLow ? 0.27 : isLow ? 0.36 : 0.85);
+    FOG0 = sky.fogDensity * (isVLow ? 1.9 : isLow ? 1.4 : 1); setFog(0);
+    camera.far = isVLow ? 480 : isLow ? 900 : 2200; camera.updateProjectionMatrix();
+    if (sky.sky) sky.sky.scale.setScalar(isVLow ? 0.2 : isLow ? 0.36 : 0.85);
     ROOMS_ON.value = isVLow ? 0 : isLow ? 45 : 140;
-    NIGHT.maxLights = isVLow ? 6 : isLow ? 10 : 16;
+    NIGHT.maxLights = isVLow ? 4 : isLow ? 10 : 16;
     if (sky.seaDetail) sky.seaDetail(lv);
+    if (vehicles.fleet) { vehicles.fleet.range = isVLow ? 105 : isLow ? 165 : 260; vehicles.fleet.veryLow = isVLow; }
     liteHumans(isLow || ps1);
     if (peds) peds.lod = lv;
-    if (hud) hud.low = isLow;
+    if (hud) { hud.low = isLow; hud.veryLow = isVLow; }
     if (street) { street.low = isLow; street.veryLow = isVLow; }
     if (window.LT && LT.lowAudio) LT.lowAudio(isLow);
     if (document.body) document.body.classList.toggle("low-ui", isLow || isChromebook);
@@ -409,7 +429,7 @@ export async function start(o) {
     }
   });
   const cull = (dt) => {
-    if ((cullT -= dt) > 0) return; cullT = 0.25;
+    if ((cullT -= dt) > 0) return; cullT = veryLow ? 0.4 : 0.25;
     // fast travel: nothing culled while up in the air (the cull ring is centred under the camera, so it pops at the frame edges)
     const cx = camera.position.x, cz = camera.position.z, R = travel.active ? Infinity : viewR;
     if (R === Infinity) {
@@ -425,11 +445,11 @@ export async function start(o) {
       return;
     }
     // skip redundant GPU buffer uploads if camera barely moved
-    if (cull.on && (cx - lastCullX) ** 2 + (cz - lastCullZ) ** 2 < 16) return;
+    if (cull.on && (cx - lastCullX) ** 2 + (cz - lastCullZ) ** 2 < (veryLow ? 36 : 16)) return;
     lastCullX = cx; lastCullZ = cz;
     cull.on = true;
     for (const m of world.chunks) { const sp = m.geometry.boundingSphere; m.visible = Math.hypot(sp.center.x - cx, sp.center.z - cz) - sp.radius < R; }
-    const R2 = (R * 0.55) ** 2;
+    const R2 = (R * (veryLow ? 0.45 : 0.55)) ** 2;
     for (const S of statics) {
       const arr = S.o.instanceMatrix.array;
       const cArr = S.col && S.o.instanceColor ? S.o.instanceColor.array : null;
@@ -500,7 +520,7 @@ export async function start(o) {
   const syncAtmosphere = (dt, indoors) => {
     const inLight = indoors && interiors && interiors.inside ? interiors.inside.light : null;
     sky.update(t, player.pos, camera.position, clockMin, dt, inLight);
-    FOG0 = sky.fogDensity * (veryLow ? 1.75 : low ? 1.4 : 1);
+    FOG0 = sky.fogDensity * (veryLow ? 1.9 : low ? 1.4 : 1);
     setFog(travel.active ? travel.alt : 0);   // after sky.update, which resets the fog every frame
     blit.mat.uniforms.uTime.value = t;
     const baseVig = indoors ? 0.28 : Math.max(0.24, sky.moodVig);
@@ -509,7 +529,7 @@ export async function start(o) {
       blit.mat.uniforms.uBlurVec.value.copy(rig.blurVec);
       blit.mat.uniforms.uBlurRad.value = rig.blurRad || 0;
     }
-    if (!vehicles.driving && !travel.active) {
+    if (!veryLow && !vehicles.driving && !travel.active) {
       camera.updateMatrixWorld(false);
       const pDist = Math.max(0.8, camera.position.distanceTo(player.pos));
       const pBot = _flashDir.set(player.pos.x, player.pos.y + 0.28, player.pos.z).project(camera);
@@ -658,7 +678,7 @@ export async function start(o) {
     travelBlock() { return travel.blocked(); },
     get traveling() { return travel.active; },
     fastTravel(spot, done) { const ok = travel.start(spot, done); if (ok) { input.keys.clear(); api.resume(); } return ok; },
-    header() { return { area: DISTRICT_NAMES[world.districtAt(player.pos.x, player.pos.z)] || "Marlowe Keys", clock: clockStr(), cash: "$" + hud.cash.toLocaleString("en-US") }; },
+    header() { return { area: DISTRICT_NAMES[world.districtAt(player.pos.x, player.pos.z)] || "Vela Keys", clock: clockStr(), cash: "$" + hud.cash.toLocaleString("en-US") }; },
     brief() { return brief; },
     stats() {
       const mi = (m) => (m / 1609.34).toFixed(1) + " mi", tm = (s) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? h + "h " + m + "m" : m + "m " + Math.floor(s % 60) + "s"; };
