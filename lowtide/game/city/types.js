@@ -3,6 +3,7 @@
    neon blades, hill foundation skirts, walkable Bellwether backyards), and 5
    authored landmark builders (Hospital, Precinct, Club Velvet, Gun Shop, Chop Shop). */
 import * as THREE from "three";
+import * as XP from "./ext_port.js?v=dev";
 
 const C = (h, k = 0) => new THREE.Color(h).multiplyScalar(1 - k);
 const pick = (R, a) => a[(R() * a.length) | 0];
@@ -324,63 +325,229 @@ export function garage(kit, F, W, D, R, o = {}) {
 }
 
 /* ---------- Port Salt ---------- */
+// Corrugated dock warehouse: front-gable, barrel-vault or north-light sawtooth roof, dock-height
+// roll-up doors with rubber bumpers, concrete dock stairs, gutters/downpipes, faded livery band,
+// rust patch panels and an optional stucco dock office. Extra variety comes from a local hash RNG
+// so the shared R() stream is consumed exactly as before (5 calls, 6 with the office annex).
 export function warehouse(kit, F, W, D, R, o = {}) {
   const B = kit.B, H = 8 + R() * 5, wall = C(pick(R, PALETTES.metal), R() * 0.15);
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
+  const roofPick = R(), annex = R() < 0.6, annexCol = annex ? C(pick(R, PALETTES.stucco)) : null;
+  const r = XP.rng(F, H), sk = o.skirt || 0, dockY = 1.1, dockV = -2.2, aV = -3.4;
+  const kind = roofPick < 0.5 ? (r() < 0.5 ? "gable" : "barrel") : "saw";
+  const roofCol = C(pick(r, ["#7c8286", "#86807a", "#6e7478", "#857a70"]), r() * 0.12);
+  const steel = C("#55595c"), conc = C("#948e82"), glass = C("#55585a");
+  const ruv = (len, sl) => [[0, 0], [len / 8, 0], [len / 8, sl / 8], [0, sl / 8]];
+  F.skirt(B.concrete, 0, W, 0, D, sk);
   F.box(B.metal, null, 0, W, 0, D, 0, H, wall, null, 8, 8);
-  if (R() < 0.5) F.gable(B.metal, 0, W, 0, D, H, 2.5, C("#7c8286"), true, B.metal, wall);
-  else for (let u = 0; u < W - 0.1; u += 8) F.gable(B.metal, u, Math.min(W, u + 8), 0, D, H, 2.2, C("#7c8286"), false);
-  const annex = R() < 0.6, doorEnd = annex ? W - 7.3 : W - 0.5, sk = o.skirt || 0;
-  for (let u = 3; u + 4.5 <= doorEnd; u += 9) F.wall(B.door, u, -0.05, u + 4.5, -0.05, 0, 4.6, C("#ffffff"), 4.5, 4.6);
-  F.skirt(B.concrete, 0, W, -2.2, 0, sk);
-  F.slab(B.concrete, B.concrete, 0, W, -2.2, 0, 0, 1.1, C("#948e82"));
-  const solid = [[0, W, 0, D, H], [0, W, -2.2, 0, 1.1]];
+  let top = H, sidePipes = true;
+  if (kind === "gable") {
+    // street-facing gable, ridge running back into the lot, 0.45 m side eaves with gutters
+    const rise = W / 12, ov = 0.45, s = rise / (W / 2), yE = H - ov * s, m = W / 2, f0 = -0.3, f1 = D + 0.3, sl = Math.hypot(m + ov, rise + ov * s);
+    XP.quad(B.metal, F, [-ov, f0, yE], [-ov, f1, yE], [m, f1, H + rise], [m, f0, H + rise], roofCol, [-s, 0, 1], ruv(f1 - f0, sl));
+    XP.quad(B.metal, F, [W + ov, f1, yE], [W + ov, f0, yE], [m, f0, H + rise], [m, f1, H + rise], roofCol, [s, 0, 1], ruv(f1 - f0, sl));
+    const tuv = [[0, H / 8], [W / 8, H / 8], [W / 16, (H + rise) / 8]];
+    XP.tri3(B.metal, F, [0, 0, H], [W, 0, H], [m, 0, H + rise], wall, [0, -1, 0], tuv);
+    XP.tri3(B.metal, F, [W, D, H], [0, D, H], [m, D, H + rise], wall, [0, 1, 0], tuv);
+    for (const [u, f] of [[-ov - 0.02, -1], [W + ov + 0.02, 1]]) XP.quad(B.plain, F, [u, f0, yE - 0.3], [u, f1, yE - 0.3], [u, f1, yE + 0.02], [u, f0, yE + 0.02], steel, [f, 0, 0]);
+    // skylight strips on both slopes
+    const a = W * 0.17, b = W * 0.26, v0 = D * 0.18, v1 = D * 0.82, y = (u) => H + u * s + 0.05;
+    XP.quad(B.glass, F, [a, v0, y(a)], [a, v1, y(a)], [b, v1, y(b)], [b, v0, y(b)], glass, [-s, 0, 1]);
+    XP.quad(B.glass, F, [W - a, v1, y(a)], [W - a, v0, y(a)], [W - b, v0, y(b)], [W - b, v1, y(b)], glass, [s, 0, 1]);
+    top = H + rise;
+  } else if (kind === "barrel") {
+    // low segmental barrel vault spanning the width, arched end walls facing the street
+    const rise = W * 0.11, Rr = (W * W / 4 + rise * rise) / (2 * rise), yc = H + rise - Rr, half = Math.asin(W / 2 / Rr), N = 5, pts = [], th = [];
+    for (let i = 0; i <= N; i++) { const t = -half + 2 * half * i / N; th.push(t); pts.push([W / 2 + Rr * Math.sin(t), yc + Rr * Math.cos(t)]); }
+    const seg = Rr * 2 * half / N;
+    for (let i = 0; i < N; i++) {
+      const [ua, ya] = pts[i], [ub, yb] = pts[i + 1], tm = (th[i] + th[i + 1]) / 2, out = [Math.sin(tm), 0, Math.cos(tm)];
+      XP.quad(B.metal, F, [ua, -0.25, ya], [ua, D + 0.25, ya], [ub, D + 0.25, yb], [ub, -0.25, yb], roofCol, out, ruv(D + 0.5, seg));
+      XP.tri3(B.metal, F, [ua, 0, ya], [ub, 0, yb], [W / 2, 0, H], wall, [0, -1, 0], [[ua / 8, ya / 8], [ub / 8, yb / 8], [W / 16, H / 8]]);
+      XP.tri3(B.metal, F, [ub, D, yb], [ua, D, ya], [W / 2, D, H], wall, [0, 1, 0], [[ub / 8, yb / 8], [ua / 8, ya / 8], [W / 16, H / 8]]);
+      if (i === 2) { // crown roof-light, lifted off the sheeting
+        const e = 0.06, A = [ua + out[0] * e, ya + out[2] * e], Bq = [ub + out[0] * e, yb + out[2] * e];
+        XP.quad(B.glass, F, [A[0], D * 0.12, A[1]], [A[0], D * 0.88, A[1]], [Bq[0], D * 0.88, Bq[1]], [Bq[0], D * 0.12, Bq[1]], glass, out);
+      }
+    }
+    for (const [u, f] of [[-0.06, -1], [W + 0.06, 1]]) XP.quad(B.plain, F, [u, -0.25, H - 0.3], [u, D + 0.25, H - 0.3], [u, D + 0.25, H + 0.03], [u, -0.25, H + 0.03], steel, [f, 0, 0]);
+    top = H + rise;
+  } else {
+    // north-light sawtooth: teeth run back into the lot so the street sees the serrated profile
+    const n = Math.max(3, Math.round(W / 10)), tw = W / n, rise = 2.3, sl = Math.hypot(tw, rise);
+    for (let i = 0; i < n; i++) {
+      const ua = i * tw, ub = ua + tw;
+      XP.quad(B.metal, F, [ua, -0.25, H], [ua, D + 0.25, H], [ub, D + 0.25, H + rise], [ub, -0.25, H + rise], roofCol, [-rise, 0, tw], ruv(D + 0.5, sl));
+      XP.quad(B.glass, F, [ub, 0, H], [ub, D, H], [ub, D, H + rise - 0.05], [ub, 0, H + rise - 0.05], glass, [1, 0, 0]);
+      XP.tri3(B.metal, F, [ua, 0, H], [ub, 0, H], [ub, 0, H + rise], wall, [0, -1, 0], [[ua / 8, H / 8], [ub / 8, H / 8], [ub / 8, (H + rise) / 8]]);
+      XP.tri3(B.metal, F, [ub, D, H], [ua, D, H], [ub, D, H + rise], wall, [0, 1, 0], [[ub / 8, H / 8], [ua / 8, H / 8], [ub / 8, (H + rise) / 8]]);
+    }
+    top = H + rise; sidePipes = false;
+  }
+  // downpipes: down the side walls from the eave gutters, or down the front corners (sawtooth valleys)
+  const pipe = C("#66696b");
+  if (sidePipes) for (const [u, f] of [[-0.12, -1], [W + 0.12, 1]]) XP.quad(B.plain, F, [u, 0.25, 0], [u, 0.5, 0], [u, 0.5, H - 0.1], [u, 0.25, H - 0.1], pipe, [f, 0, 0]);
+  else {
+    XP.panel(B.plain, F, 0.12, 0.36, -0.12, dockY, H, pipe);
+    XP.panel(B.plain, F, W - 0.36, W - 0.12, -0.12, annex ? 3.5 : dockY, H, pipe);
+  }
+  // faded company livery band + pinstripe, and replacement / rust-through sheeting
+  const livery = C(pick(r, ["#8E3A2C", "#2E4E6A", "#3A5A46", "#A88A44", "#D8D2C2"]), 0.12 + r() * 0.2);
+  XP.panel(B.metal, F, 0.4, W - 0.4, -0.04, H - 2.0, H - 1.1, livery, -1, 8, 8);
+  if (H - 2.6 - 5.4 > 0.8) {
+    const pw = 2.5 + r() * 3.5, pu = 0.6 + r() * (W - pw - 1.2), py = 5.4 + r() * 0.6;
+    XP.panel(B.metal, F, pu, pu + pw, -0.02, py, H - 2.6, C(pick(r, ["#8a6a54", "#9a9890", "#86705e"]), r() * 0.1), -1, 8, 8);
+  }
+  // loading dock: concrete platform at truck-bed height with a worn safety-yellow nosing
+  const dockU1 = annex ? W - 7 : W;
+  F.skirt(B.concrete, 0, dockU1, dockV, 0, sk);
+  F.box(B.concrete, B.concrete, 0, dockU1, dockV, 0, 0, dockY, conc, conc, 4, 4, annex ? "fl" : "flr");
+  XP.panel(B.plain, F, 0, dockU1, dockV - 0.01, dockY - 0.16, dockY, C("#b39a3e", 0.2 + r() * 0.15), -1);
+  // roll-up doors at dock height: steel jamb surround, slatted door, black rubber dock bumpers
+  const doorEnd = annex ? W - 7.3 : W - 0.5;
+  for (let uc = 5.25, k = 0; uc + 2.25 <= doorEnd && k < 3; uc += 9, k++) {
+    XP.panel(B.plain, F, uc - 2.0, uc + 2.0, -0.03, dockY, dockY + 3.85, C("#3c3f42"));
+    XP.panel(B.door, F, uc - 1.75, uc + 1.75, -0.07, dockY, dockY + 3.6, C("#ffffff", r() * 0.2));
+    for (const bu of [uc - 1.75, uc + 1.4]) XP.panel(B.plain, F, bu, bu + 0.35, dockV - 0.03, 0.3, 1.0, C("#1c1c1e"));
+  }
+  // dock stairs down to the yard at the left end
+  XP.dockStairs(B.concrete, F, 0.4, 1.9, dockV, dockY, conc, C("#8a8478"));
+  const solid = [[0, W, 0, D, top], [0, dockU1, dockV, 0, dockY]];
   if (annex) {
-    F.skirt(B.concrete, W - 7, W, -4.5, -2.2, sk);
-    F.box(B.stucco, B.roof, W - 7, W, -4.5, 0, 0, 3.5, C(pick(R, PALETTES.stucco)), C("#6e6a64"), 16, 14, "flr");
-    solid.push([W - 7, W, -4.5, 0, 3.5]);
+    // stucco dock office with coping and a steel man-door
+    F.skirt(B.concrete, W - 7, W, aV, 0, sk);
+    F.box(B.stucco, B.roof, W - 7, W, aV, 0, 0, 3.5, annexCol, C("#6e6a64"), 16, 14, "flr");
+    XP.panel(B.plain, F, W - 7.04, W + 0.04, aV - 0.06, 3.3, 3.72, C("#c8c2b6"));
+    XP.quad(B.plain, F, [W - 7.04, aV - 0.06, 3.72], [W + 0.04, aV - 0.06, 3.72], [W + 0.04, aV + 0.3, 3.72], [W - 7.04, aV + 0.3, 3.72], C("#c8c2b6"), [0, 0, 1]);
+    XP.panel(B.door, F, W - 2.0, W - 1.0, aV - 0.03, 0.04, 2.2, C("#7a8a8c"));
+    XP.panel(B.lamp, F, W - 1.7, W - 1.3, aV - 0.05, 2.45, 2.65, null);
+    solid.push([W - 7, W, aV, 0, 3.5]);
   }
   const doors = [{ u: 5.25, v: -2.2, kind: "warehouse", name: "Warehouse", roller: true, u0: 0, u1: W, depth: D, face: "none", ws: 0, front: 0 }];
-  return { h: H + 2.5, solid, doors };
+  return { h: top, solid, doors };
 }
 
+// Brick union hall: granite plinth, pilasters framing the sign frieze, overhanging cornice,
+// tie-rod hung entrance canopy, wall sconces and a flagpole with the local's colours.
 export function longshoreHall(kit, F, W, D, R, o = {}) {
-  const B = kit.B, H = 10.5;
+  const B = kit.B, H = 10.5, m = W / 2, brick = C("#A86854"), dark = C("#8e5444"), stone = C("#c4bcae");
   F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
-  F.box(B.brick, B.roof, 0, W, 0, D, 0, H, C("#A86854"), C("#6e6a64"));
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "LONGSHORE HALL"), W / 2 - 7, W / 2 + 7, -0.2, H - 3.2, H - 0.8, C("#ffffff"));
-  F.slab(B.plain, B.plain, W / 2 - 3, W / 2 + 3, -2.5, 0, 3.2, 3.5, C("#D8D0C2"));
-  F.box(B.plain, null, 1, 1.15, -1, -0.85, -(o.skirt || 0), 12, C("#cccccc"), null, 8, 8);
-  parapet(kit, F, 0, W, 0, D, H, C("#98604E"));
-  return { h: H + 0.8, doors: [{ u: W / 2, v: 0, kind: "hall", name: "Longshore Hall", u0: 0, u1: W, depth: D, face: "stucco", ws: 0 }] };
+  F.box(B.brick, B.roof, 0, W, 0, D, 0, H, brick, C("#6e6a64"));
+  // granite base course (split around the door the world frames at u = m)
+  XP.panel(B.concrete, F, 0, m - 1.5, -0.03, 0, 0.9, stone, -1);
+  XP.panel(B.concrete, F, m + 1.5, W, -0.03, 0, 0.9, stone, -1);
+  // stone door surround behind the entry frame
+  XP.panel(B.plain, F, m - 1.5, m + 1.5, -0.02, 0, 3.0, stone, -1);
+  // pilasters framing the central bay, running up under the cornice
+  // (snapped to the brick facade's 4 m window-bay joints, same texture offset hash as Frame.box)
+  const uo = Math.abs(Math.sin(F.o[0] * 12.9898 + F.o[2] * 78.233) * 43758.5453) % 1, off = (((-16 * uo) % 4) + 4) % 4;
+  const snap = (u) => off + 4 * Math.round((u - off) / 4), pL = snap(m - 7.5), pR = snap(m + 7.5);
+  // faces are UV-pinned to the solid brick between window columns so no window fragments show on them
+  const pv = (w) => [[15 / 64, 0], [15 / 64 + w / 16, 0], [15 / 64 + w / 16, H / 14], [15 / 64, H / 14]];
+  for (const pc of [pL, pR]) {
+    const a = pc - 0.25, b = pc + 0.25, d = -0.36;
+    XP.quad(B.brick, F, [a, d, 0], [b, d, 0], [b, d, H], [a, d, H], dark, [0, -1, 0], pv(0.5));
+    XP.quad(B.brick, F, [a, 0, 0], [a, d, 0], [a, d, H], [a, 0, H], dark, [-1, 0, 0], pv(0.36));
+    XP.quad(B.brick, F, [b, d, 0], [b, 0, 0], [b, 0, H], [b, d, H], dark, [1, 0, 0], pv(0.36));
+  }
+  // sign frieze between the pilasters
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "LONGSHORE HALL"), pL + 0.5, pR - 0.5, -0.3, H - 2.7, H - 0.5, C("#ffffff"));
+  // cornice parapet (front overhangs the facade) + back parapet
+  const cap = C("#d2cabc");
+  F.box(B.plain, B.plain, -0.15, W + 0.15, -0.5, 0.3, H, H + 0.9, cap, cap, 8, 8, "flr");
+  F.box(B.plain, B.plain, 0, W, D - 0.35, D, H, H + 0.85, C("#98604E"), C("#98604E"), 8, 8, "fb");
+  // entrance canopy hung on tie-rods
+  const cy = 3.2, cv = -2.4;
+  F.box(B.plain, B.plain, m - 3, m + 3, cv, 0, cy, cy + 0.3, C("#D8D0C2"), C("#D8D0C2"), 4, 4, "flr");
+  F.under(B.plain, m - 3, m + 3, cv, 0, cy, C("#bcb4a6"));
+  for (const u of [m - 2.6, m + 2.6]) XP.strut(B.plain, F, [u, -0.02, cy + 2.8], [u, cv + 0.15, cy + 0.3], [0.04, 0, 0], C("#2a2c30"), [0, -1, 0]);
+  // wall sconces flanking the doors
+  for (const u of [m - 2.1, m + 2.1]) XP.panel(B.lamp, F, u - 0.15, u + 0.15, -0.08, 2.3, 2.75, null);
+  // flagpole with the union flag
+  F.box(B.plain, null, 1.0, 1.15, -1.0, -0.85, -(o.skirt || 0), 12, C("#cccccc"), null, 8, 8);
+  XP.quad(B.plain, F, [1.15, -0.92, 10.6], [3.2, -0.92, 10.75], [3.2, -0.92, 11.75], [1.15, -0.92, 11.9], C("#9c2a22"), [0, -1, 0]);
+  return { h: H + 0.9, doors: [{ u: m, v: 0, kind: "hall", name: "Longshore Hall", u0: 0, u1: W, depth: D, face: "stucco", ws: 0 }] };
 }
 
-// Upgraded lattice ship-to-shore port crane with cross-bracing, trolley cab & stays
+// Ship-to-shore container crane: red portal legs on rail bogies, braced sill/portal beams,
+// boom with seaward outreach and landside backreach, A-frame apex with fore/back stays,
+// machinery house, trolley cab with hoist ropes and container spreader.
 export function crane(kit, F, R) {
-  const B = kit.B, red = C("#9A2E22"), white = C("#D4D0C8"), g = 16, H = 26;
+  const B = kit.B, red = C("#9A2E22"), white = C("#D4D0C8"), yel = C("#C88E24"), g = 16, H = 26, P = B.plain;
   for (const [u, v] of [[0, 0], [g, 0], [0, 12], [g, 12]]) {
-    F.box(B.plain, null, u, u + 0.9, v, v + 0.9, 0, H, ((u ? 1 : 0) + (v ? 1 : 0)) % 2 ? red : white, null, 8, 8);
-    // concrete bogie rail base
-    F.box(B.concrete, B.concrete, u - 0.35, u + 1.25, v - 0.45, v + 1.35, 0, 1.4, C("#4a4c50"), C("#4a4c50"), 4, 4);
+    F.box(P, null, u, u + 0.9, v, v + 0.9, 1.4, H, red, null, 8, 8);
+    // rail bogie (wheel truck) under each leg
+    F.box(B.concrete, B.concrete, u - 0.35, u + 1.25, v - 0.45, v + 1.35, 0, 1.4, C("#3e4044"), C("#3e4044"), 4, 4);
   }
-  // horizontal portal ties & cross-braces
+  // crane rails along the quay (u) under both leg lines
+  for (const v of [0.45, 12.45]) XP.quad(P, F, [-6, v - 0.12, 0.04], [g + 7, v - 0.12, 0.04], [g + 7, v + 0.12, 0.04], [-6, v + 0.12, 0.04], C("#4a4c4e"), [0, 0, 1]);
+  // sill beams (along v, joining sea & land legs) and portal ties (along u)
   for (const y of [8, 17]) {
-    F.box(B.plain, B.plain, 0, g + 0.9, 0.2, 0.7, y, y + 0.5, white, white, 4, 4);
-    F.box(B.plain, B.plain, 0, g + 0.9, 12.2, 12.7, y, y + 0.5, white, white, 4, 4);
-    F.box(B.plain, B.plain, 0.2, 0.7, 0, 12.9, y, y + 0.5, red, red, 4, 4);
-    F.box(B.plain, B.plain, g + 0.2, g + 0.7, 0, 12.9, y, y + 0.5, red, red, 4, 4);
+    F.box(P, P, 0.2, 0.7, 0, 12.9, y, y + 0.6, red, red, 4, 4, "lr");
+    F.box(P, P, g + 0.2, g + 0.7, 0, 12.9, y, y + 0.6, red, red, 4, 4, "lr");
   }
-  F.box(B.plain, B.plain, -1, g + 2, -1, 13.5, H, H + 2.2, red, red, 8, 8);
-  F.box(B.plain, B.plain, g / 2 - 1, g / 2 + 1.5, -40, 26, H + 2.2, H + 3.4, white, white, 8, 8);
-  F.box(B.plain, B.plain, g / 2 - 1.5, g / 2 + 2, -8, -4, H - 3.5, H, C("#C88E24"), C("#C88E24"), 8, 8);
-  F.box(B.plain, B.plain, g / 2 - 0.5, g / 2 + 0.5, 4, 5, H + 3.4, H + 12.5, red, red, 8, 8);
-  return { h: H + 3.4 };
+  F.box(P, P, 0, g + 0.9, 0.2, 0.7, 8, 8.6, white, white, 4, 4, "fb");
+  F.box(P, P, 0, g + 0.9, 12.2, 12.7, 8, 8.6, white, white, 4, 4, "fb");
+  // K-bracing in the side frames between the sill beams
+  for (const u of [0.45, g + 0.45]) {
+    XP.strut(P, F, [u, 0.9, 8.6], [u, 6.45, 17], [0, 0, 0.2], white, [1, 0, 0]);
+    XP.strut(P, F, [u, 12, 8.6], [u, 6.45, 17], [0, 0, 0.2], white, [1, 0, 0]);
+  }
+  // portal head beam & boom (seaward outreach to v=-40, backreach to v=26), red boom tip
+  F.box(P, P, -1, g + 2, -1, 13.5, H, H + 2.2, red, red, 8, 8);
+  F.box(P, P, g / 2 - 1, g / 2 + 1.5, -40, 26, H + 2.2, H + 3.4, white, white, 8, 8);
+  F.under(P, g / 2 - 1, g / 2 + 1.5, -40, -1, H + 2.2, C("#a8a49c"));
+  F.box(P, P, g / 2 - 1.05, g / 2 + 1.55, -40.3, -36, H + 2.15, H + 3.5, red, red, 4, 4, "flr");
+  // machinery house on the backreach
+  F.box(P, P, g / 2 - 1.6, g / 2 + 2.1, 15, 22, H + 3.4, H + 6.2, white, C("#8a8680"), 8, 8);
+  // A-frame apex & stays to boom tip and backreach
+  const ap = [g / 2 + 0.25, 4.5, H + 13];
+  for (const du of [-0.9, 1.4]) {
+    const u = g / 2 + du, au = ap[0] + du * 0.3;
+    XP.strut(P, F, [u, 1.5, H + 3.4], [au, ap[1], ap[2]], [0, 0.25, 0], red, [1, 0, 0]);
+    XP.strut(P, F, [u, 8.5, H + 3.4], [au, ap[1], ap[2]], [0, 0.25, 0], red, [1, 0, 0]);
+    XP.strut(P, F, [au, ap[1], ap[2]], [u, -36, H + 3.4], [0, 0, 0.07], C("#2e3034"), [1, 0, 0]);
+    XP.strut(P, F, [au, ap[1], ap[2]], [u, 24, H + 3.4], [0, 0, 0.07], C("#2e3034"), [1, 0, 0]);
+  }
+  // trolley cab under the boom, hoist ropes and spreader
+  F.box(P, P, g / 2 - 1.5, g / 2 + 2, -8, -4, H - 3.5, H, yel, yel, 8, 8);
+  F.under(P, g / 2 - 1.5, g / 2 + 2, -8, -4, H - 3.5, C("#8a6a2a"));
+  for (const v of [-7.4, -4.6]) XP.strut(P, F, [g / 2 + 0.25, v, H - 3.5], [g / 2 + 0.25, v, 13.4], [0.05, 0, 0], C("#26282c"), [1, 0, 0]);
+  F.box(P, P, g / 2 - 1.1, g / 2 + 1.6, -9.2, -2.8, 12.8, 13.4, yel, yel, 4, 4);
+  return { h: H + 6.2 };
 }
 
+// Cylindrical tank. Port fuel tanks (tall) get a shallow cone roof, caged ladder and rust streaks;
+// short bowls (Palm Square fountain tiers) become open stone basins with a coping rim so the
+// water surface inside shows; mid-height drums are solid stone pedestals.
 export function tank(kit, F, r, H, col) {
-  const B = kit.B;
-  F.arc(B.metal, r, r, r, 0, Math.PI * 2, 0, H, col, B.roof, C("#7c7c7c"), 12, 8, 8);
-  return { h: H };
+  const B = kit.B, segs = 12;
+  const ring = (t) => [Math.cos(t), Math.sin(t)];
+  if (H < 2.5) {
+    F.arc(B.concrete, r, r, r, 0, Math.PI * 2, 0, H, col, null, null, segs, 8, 8);
+    const ri = Math.max(0.1, r - 0.3);
+    for (let i = 0; i < segs; i++) {
+      const [c0, s0] = ring(i / segs * Math.PI * 2), [c1, s1] = ring((i + 1) / segs * Math.PI * 2);
+      XP.quad(B.concrete, F, [r + c0 * ri, r + s0 * ri, H], [r + c0 * r, r + s0 * r, H], [r + c1 * r, r + s1 * r, H], [r + c1 * ri, r + s1 * ri, H], col, [0, 0, 1]);
+    }
+    return { h: H };
+  }
+  if (H < 8) { F.arc(B.concrete, r, r, r, 0, Math.PI * 2, 0, H, col, B.concrete, col, segs, 8, 8); return { h: H }; }
+  F.arc(B.metal, r, r, r, 0, Math.PI * 2, 0, H, col, null, null, segs, 8, 8);
+  // shallow cone roof with a small eave
+  const ah = r * 0.18, roofC = C("#8a8a86"), re = r + 0.15;
+  for (let i = 0; i < segs; i++) {
+    const [c0, s0] = ring(i / segs * Math.PI * 2), [c1, s1] = ring((i + 1) / segs * Math.PI * 2);
+    XP.tri3(B.metal, F, [r + c0 * re, r + s0 * re, H - 0.05], [r + c1 * re, r + s1 * re, H - 0.05], [r, r, H + ah], roofC, [0, 0, 1], [[0, 0], [r * 0.8, 0], [r * 0.4, r * 0.5]]);
+  }
+  // caged ladder on the v = 0 side
+  XP.quad(B.plain, F, [r - 0.35, -0.12, 0.3], [r + 0.35, -0.12, 0.3], [r + 0.35, -0.12, H + 1.0], [r - 0.35, -0.12, H + 1.0], C("#3a3c40"), [0, -1, 0]);
+  XP.quad(B.plain, F, [r - 0.4, -0.8, 2.4], [r + 0.4, -0.8, 2.4], [r + 0.4, -0.8, H + 1.0], [r - 0.4, -0.8, H + 1.0], C("#2e3034"), [0, -1, 0]);
+  // rust / weep streaks below the roof seam
+  for (const t of [0.6, 2.2, 3.9]) {
+    const [ca, sa] = ring(t), rr = r + 0.03, w = 0.5;
+    XP.quad(B.plain, F, [r + ca * rr - sa * w, r + sa * rr + ca * w, H * 0.45], [r + ca * rr + sa * w, r + sa * rr - ca * w, H * 0.45], [r + ca * rr + sa * w, r + sa * rr - ca * w, H - 0.2], [r + ca * rr - sa * w, r + sa * rr + ca * w, H - 0.2], C("#8a6448"), [ca, sa, 0]);
+  }
+  return { h: H + ah };
 }
 
 /* ---------- Bellwether Houses (walkable backyards, porch posts, hill skirts) ---------- */
@@ -539,13 +706,32 @@ export function gunshop(kit, F, W, D, R, o = {}) {
   return { h: H + 2.4, doors: [{ u: du, v: 0, kind: "gunshop", name: "Keys Gun & Tackle", u0: 0, u1: W, depth: D, face: "shop", ws: 1 }] };
 }
 
+// Salt Line Chop Shop: grimy block-and-tin garage. One bay half-raised on a dark interior,
+// the other shuttered, steel man-door with a caged bulb, boarded windows, rust-bled fascia
+// and an oil-stained apron.
 export function chopshop(kit, F, W, D, R, o = {}) {
-  const B = kit.B, H = 6.2, wall = C("#8a8c88");
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
+  const B = kit.B, H = 6.2, wall = C("#7e807a"), sk = o.skirt || 0;
+  F.skirt(B.concrete, 0, W, 0, D, sk);
   F.box(B.metal, B.roof, 0, W, 0, D, 0, H, wall, C("#56585c"), 8, 6);
-  // twin industrial roller bays
-  F.wall(B.door, 1.5, -0.05, 6.2, -0.05, 0, 4.1, C("#ffffff"), 4.7, 4.1);
-  if (W > 13) F.wall(B.door, W - 6.2, -0.05, W - 1.5, -0.05, 0, 4.1, C("#ffffff"), 4.7, 4.1);
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "SALT LINE CHOP SHOP"), W / 2 - 4.8, W / 2 + 4.8, -0.22, 4.4, 5.8, C("#ffffff"));
+  // cinder-block knee wall along the front
+  XP.panel(B.concrete, F, 0, W, -0.03, 0, 1.2, C("#8a867c"), -1);
+  // rust-bled fascia band under the roof edge
+  XP.panel(B.metal, F, 0, W, -0.04, H - 0.7, H, C("#7a4e36"), -1, 8, 8);
+  // bay 1 half-raised over a dark interior (the drive-in), bay 2 shut
+  XP.panel(B.plain, F, 1.5, 6.2, -0.06, 0, 4.1, C("#141416"));
+  XP.panel(B.door, F, 1.5, 6.2, -0.09, 1.9, 4.1, C("#ffffff", 0.1));
+  if (W > 13) XP.panel(B.door, F, W - 6.2, W - 1.5, -0.06, 0, 4.1, C("#c4cab0", 0.15));
+  // steel man-door between the bays + caged bulb
+  const du = W / 2;
+  XP.panel(B.door, F, du - 0.5, du + 0.5, -0.06, 0, 2.2, C("#6c7270"));
+  XP.panel(B.lamp, F, du - 0.14, du + 0.14, -0.1, 2.45, 2.7, null);
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "SALT LINE CHOP SHOP"), du - 4.6, du + 4.6, -0.24, 4.3, 5.4, C("#ffffff"));
+  // boarded-up window on the side wall
+  XP.quad(B.wood, F, [-0.04, 4, 2.2], [-0.04, 6.6, 2.2], [-0.04, 6.6, 3.5], [-0.04, 4, 3.5], C("#b8a488"), [-1, 0, 0]);
+  // oil-stained concrete apron in front of the bays (only on flat lots)
+  if (sk <= 0.05) {
+    XP.quad(B.concrete, F, [0.6, -1.9, 0.03], [W - 0.6, -1.9, 0.03], [W - 0.6, 0, 0.03], [0.6, 0, 0.03], C("#8c877c"), [0, 0, 1]);
+    XP.quad(B.plain, F, [2.4, -1.5, 0.045], [4.9, -1.5, 0.045], [4.9, -0.2, 0.045], [2.4, -0.2, 0.045], C("#2a2826"), [0, 0, 1]);
+  }
   return { h: H + 0.5, doors: [{ u: 3.85, v: 0, kind: "garage", name: "Salt Line Chop Shop", roller: true, u0: 0, u1: W, depth: D, face: "none", ws: 0 }] };
 }
