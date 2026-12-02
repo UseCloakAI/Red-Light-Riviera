@@ -16,11 +16,12 @@ import { HELD } from "./lines.js?v=dev";
 export const WEAPONS = {
   pistol: { id: "pistol", name: "Pistol", hold: "pistol", mag: 12, reserve: 60, damage: 34, rate: 0.16, reload: 1.4, spread: 0.004, range: 180, pellets: 1, recoil: 0.03 },
   melee: { id: "melee", name: "Bat", hold: "bat", melee: true, damage: 48, rate: 0.62 },
+  machete: { id: "machete", name: "Machete", hold: "bat", melee: true, blade: true, damage: 55, rate: 0.55 },
   shotgun: { id: "shotgun", name: "Pump Shotgun", hold: "long", mag: 6, reserve: 24, damage: 16, rate: 0.95, reload: 0.55, perShell: true, spread: 0.055, range: 70, pellets: 8, recoil: 0.085 }
 };
 export const PISTOL = WEAPONS.pistol;
 // the wheel: eight places like the real thing; empty ones wait for later weapons
-export const WHEEL = [null, "melee", "pistol", "smg", "shotgun", "rifle", "sniper", "thrown"];
+export const WHEEL = [null, "melee", "pistol", "smg", "shotgun", "rifle", "sniper", "machete"];
 
 /* ---------------- the bat: ash, taped grip, knob ---------------- */
 function batModel() {
@@ -29,6 +30,21 @@ function batModel() {
   const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.015, 0.24, 6).rotateX(Math.PI / 2).translate(0, 0, 0.12), tape);
   const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.03, 8).rotateX(Math.PI / 2), wood);
   g.add(barrel, handle, knob); return g;   // the knob at the origin, the barrel along +z
+}
+
+/* ---------------- the machete: a long clip-point blade, black grip ---------------- */
+function macheteModel() {
+  const g = new THREE.Group();
+  const steel = new THREE.MeshStandardMaterial({ color: 0x9a9da2, metalness: 0.8, roughness: 0.38 });
+  const grip = new THREE.MeshLambertMaterial({ color: 0x141416 });
+  const s = new THREE.Shape(); s.moveTo(-0.022, 0.13); s.lineTo(-0.022, 0.55); s.quadraticCurveTo(-0.02, 0.6, 0.0, 0.615);
+  s.quadraticCurveTo(0.03, 0.585, 0.033, 0.5); s.lineTo(0.028, 0.13); s.lineTo(-0.022, 0.13);
+  const blade = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.004, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, 0.002, 0), steel);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.14, 8).rotateX(Math.PI / 2).translate(0, 0, 0.07), grip);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.014, 0.012).translate(0.004, 0, 0.135), grip);
+  blade.castShadow = handle.castShadow = true;
+  g.add(blade, handle, guard); g.userData.steel = steel;
+  return g;   // the grip's end at the origin, the blade along +z, the edge toward +x
 }
 
 /* ---------------- the pistol ---------------- */
@@ -324,8 +340,9 @@ export class Arsenal {
     Object.assign(this, { scene, camera, world, player, rig, hud, peds, sfx: sfx || {}, onShot });
     this.B = player.model ? findBones(player.model) : null;
     const load = (w) => Object.assign({ ammo: w.mag, left: w.reserve }, w);
-    this.slots = [null, load(WEAPONS.pistol), load(WEAPONS.shotgun), load(WEAPONS.melee)];
+    this.slots = [null, load(WEAPONS.pistol), load(WEAPONS.shotgun), load(WEAPONS.melee), load(WEAPONS.machete)];
     this.bat = batModel(); this.bat.visible = false; scene.add(this.bat);
+    this.blade = macheteModel(); this.blade.visible = false; scene.add(this.blade); this.bloody = 0;
     this.atk = null; this.combo = 0; this.lastEnd = -9; this.queued = false; this.guardT = 0; this.gw = 0; this.hitStop = 0; this.clock = 0;
     this.cur = 0; this.aim = 0; this.quick = 0; this.cool = 0; this.reloading = 0; this.bloom = 0; this.kick = 0; this.pending = false; this.held = 0;
     this.latch = false; this.press = {}; this.assist = null; this.lock = null; this.lockReleased = false;
@@ -389,6 +406,7 @@ export class Arsenal {
     if (hideMesh) {
       for (const m of Object.values(this.models)) { m.visible = false; if (m.userData && m.userData.flash) m.userData.flash.visible = false; }
       if (this.bat) this.bat.visible = false;
+      if (this.blade) this.blade.visible = false;
     }
   }
 
@@ -399,6 +417,7 @@ export class Arsenal {
     if (input.hit("Digit2")) this.equip(1);
     if (input.hit("Digit3")) this.equip(2);
     if (input.hit("Digit4")) this.equip(3);
+    if (input.hit("Digit5")) this.equip(4);
     this.clock += dt;
     if (this.hitStop > 0) { this.hitStop -= dt; this.timeScale = 0.12; }   // a beat of hit-stop on a landed blow
     if (input.wheel && !this.wheelOpen) { this.equip((this.cur + Math.sign(input.wheel) + this.slots.length) % this.slots.length); input.wheel = 0; }
@@ -460,7 +479,12 @@ export class Arsenal {
     this.bloom *= 1 - Math.min(1, dt * 5); this.kick *= 1 - Math.min(1, dt * 10);
     if (this.flashT > 0 && (this.flashT -= dt) <= 0) for (const m of Object.values(this.models)) m.userData.flash.visible = false;
     this.fx.update(dt, this.world, (v, p, kind) => this.sfx.shell && this.sfx.shell(v * 0.8, 0, kind));
-    if (this.hud.reticle) this.hud.reticle(armed ? this.aim : 0, this.spread() * 900, !!this.over, { locked: !!this.lock, zone: hit.ped ? hit.zone : null });
+    if (this.hud.reticle) {
+      if (w0 && w0.blade && !this.wheelOpen) {   // the machete: a reticle so you can pick the neck (or a limb)
+        const g = hit.ped ? (hit.ped.rag ? hit.ped.rag.p[0] : hit.ped.h.group.position) : null, near = g && Math.hypot(g.x - this.player.pos.x, g.z - this.player.pos.z) < 3.2;
+        this.hud.reticle(1, 0, !!near, { zone: near ? (hit.zone === "neck" ? "head" : hit.zone) : null });
+      } else this.hud.reticle(armed ? this.aim : 0, this.spread() * 900, !!this.over, { locked: !!this.lock, zone: hit.ped ? hit.zone : null });
+    }
   }
   /* ---- melee: fists (a jab, a cross, a hook that can put them down) and the bat ---- */
   meleeUpdate(dt, input) {
@@ -485,7 +509,8 @@ export class Arsenal {
   swing(bat) {
     this.combo = !bat && this.clock - this.lastEnd < 0.45 ? (this.combo % 3) + 1 : 1;
     const k = this.combo, target = this.meleeTarget(3.2);
-    this.atk = { t: 0, bat, k, target, yaw: this.rig.yaw + Math.PI, done: false,
+    const blade = !!(this.weapon && this.weapon.blade);
+    this.atk = { t: 0, bat, blade, k, target, yaw: this.rig.yaw + Math.PI, done: false,
       dur: bat ? 0.62 : k === 3 ? 0.5 : 0.34, at: bat ? 0.5 : k === 3 ? 0.48 : 0.42, reach: bat ? 1.95 : 1.4, hand: bat ? "bat" : k === 2 ? "L" : "R" };
     this.guardT = 3; if (this.sfx.swing) setTimeout(() => { if (this.atk) this.sfx.swing(bat ? "bat" : "fist", 0); }, bat ? 260 : 90);
     if (k === 1) this.emit(bat ? "swing:bat" : "swing:fist");
@@ -511,12 +536,34 @@ export class Arsenal {
     // a person in reach, in front (including downed/writhing targets)
     let pd = null, bd = Infinity;
     if (this.peds) for (const q of this.peds.peds) {
-      if (q.dead || !q.h.group.visible) continue;
+      if ((q.dead && !a.blade) || !q.h.group.visible || q.inCar) continue;
       const g = q.rag ? q.rag.p[0] : q.h.group.position, dx = g.x - P.pos.x, dz = g.z - P.pos.z, d = Math.hypot(dx, dz);
       if (d > a.reach + 0.25 || (dx * fx + dz * fz) / (d || 1) < 0.4) continue;
       if (d < bd) { bd = d; pd = q; }
     }
     const dir = new THREE.Vector3(fx, 0.12, fz).normalize();
+    // the machete goes where you're looking: whoever's under the reticle in reach, and the part of them you aimed at
+    let bz = null;
+    if (a.blade && this.peds) {
+      this.camera.getWorldDirection(_dir); const tr = this.trace(this.camera.position, _dir, 40, true);
+      if (tr.ped && !tr.ped.inCar) { const g = tr.ped.rag ? tr.ped.rag.p[0] : tr.ped.h.group.position; if (Math.hypot(g.x - P.pos.x, g.z - P.pos.z) < a.reach + 0.6) pd = tr.ped; }
+      if (pd) bz = this.bladeZone(pd);
+    }
+    if (pd && a.blade) {
+      const g = pd.rag ? pd.rag.p[0] : pd.h.group.position, low = pd.down > 0 || !!pd.incap || pd.dead;
+      const point = bz ? bz.point : new THREE.Vector3(g.x, g.y + (low ? 0.25 : 1.35), g.z);
+      const cut = new THREE.Vector3(-fz, -0.05, fx).multiplyScalar(Math.random() < 0.5 ? 1 : -1).addScaledVector(dir, 0.6).normalize();
+      const r = this.peds.damage(pd, { point, dir: cut, normal: dir.clone().negate(), damage: WEAPONS.machete.damage, from: P.pos.clone(), byPlayer: true, melee: true, blade: true,
+        zone: bz ? bz.zone : low ? "chest" : "chest", bone: bz ? bz.bone : null, blunt: 1.5, knock: false, force: 3 });
+      this.bloody = 1;
+      if (this.sfx.punch) this.sfx.punch("bat", 0);
+      this.rig.shake = Math.max(this.rig.shake, 0.35); this.hitStop = 0.08;
+      if (this.hud.hitmark && r !== "body") this.hud.hitmark(r === "dead", bz && (bz.zone === "head" || bz.zone === "neck"), r === "incap");
+      this.peds.alarm(P.pos.x, P.pos.z, 20, true, "fight");
+      if (this.onMelee) this.onMelee(pd, r);
+      return;
+    }
+    if (pd && pd.dead) pd = null;
     if (pd) {
       const g = pd.rag ? pd.rag.p[0] : pd.h.group.position, low = pd.down > 0 || !!pd.incap, point = new THREE.Vector3(g.x, g.y + (low ? 0.25 : a.k === 3 ? 1.5 : 1.35), g.z);
       const dmg = a.bat ? 48 : a.k === 3 ? 26 : 15;
@@ -541,6 +588,21 @@ export class Arsenal {
       }
     }
   }
+  // which part of pd the camera is aimed at: the bone the reticle ray hits, else the part closest to the ray
+  bladeZone(pd) {
+    const o = this.camera.position; this.camera.getWorldDirection(_dir);
+    const t = tracePed(o, _dir, 40, pd);
+    if (t) return { zone: t.zone, bone: t.bone, point: o.clone().addScaledVector(_dir, t.t) };
+    const B = pd.B || (pd.B = findBones(pd.h.group)); if (!B) return null;
+    const parts = [["head", B.head], ["neck", B.neck], ["chest", B.chest], ["pelvis", B.hips], ["armL", B.armL[1]], ["armR", B.armR[1]], ["legL", B.legL[1]], ["legR", B.legR[1]]];
+    let best = null, bd = 0.5;
+    for (const [z, b] of parts) {
+      if (z === "head" && pd.headless) continue;
+      wpos(b, _pA); const s = _pB.copy(_pA).sub(o).dot(_dir); if (s < 0) continue;
+      const d = _pB.copy(o).addScaledVector(_dir, s).distanceTo(_pA); if (d < bd) { bd = d; best = { zone: z, bone: b, point: _pA.clone() }; }
+    }
+    return best;
+  }
   // the body for melee: fists up while fighting (the punching hand drives out and back), or the bat
   poseMelee(B, w, dt) {
     const a = this.atk, up = _up.set(0, 1, 0), yaw = this.player.yaw, fwd = _f.set(Math.sin(yaw), 0, Math.cos(yaw));
@@ -557,8 +619,8 @@ export class Arsenal {
       }
       return;
     }
-    // the bat
-    const bat = this.bat;
+    // the bat (or the machete, held and swung the same way)
+    const bat = w.blade ? this.blade : this.bat;
     if (!a) {   // carried in the right hand, barrel down and forward
       const hand = wpos(B.armR[2], _h), fing = wpos(B.armR[3], _fg).sub(hand).normalize();
       const dir = _lb.copy(fing).multiplyScalar(0.7).addScaledVector(fwd, 0.35).addScaledVector(up, -0.2).normalize();
@@ -900,7 +962,9 @@ export class Arsenal {
   pose(dt = 0.016) {
     const B = this.B, w = this.weapon, show = !this.hideMeshes && (!this.player.model || this.player.model.visible);
     for (const [id, m] of Object.entries(this.models)) m.visible = show && !!B && !!w && w.id === id;
-    this.bat.visible = show && !!B && !!w && !!w.melee;
+    this.bat.visible = show && !!B && !!w && !!w.melee && !w.blade;
+    this.blade.visible = show && !!B && !!w && !!w.blade;
+    if (this.bloody > 0) { this.bloody = Math.max(0, this.bloody - dt * 0.01); this.blade.userData.steel.color.setHex(0x9a9da2).lerp(_bloodC, 0.75 * Math.min(1, this.bloody * 1.4)); }
     if (!B || !show) return;
     if (!w || w.melee) return this.poseMelee(B, w, dt);
     const a = this.aim, up = _up.set(0, 1, 0), yaw = this.player.yaw, fwd = _f.set(Math.sin(yaw), 0, Math.cos(yaw));
@@ -965,6 +1029,7 @@ function gunQuat(q, barrel, up) {
   _gx.crossVectors(up, barrel); if (_gx.lengthSq() < 1e-6) _gx.set(1, 0, 0); _gx.normalize(); _gy.crossVectors(barrel, _gx);
   return q.setFromRotationMatrix(_gm.makeBasis(_gx, _gy, barrel));
 }
+const _bloodC = new THREE.Color(0x5a0a0c);
 const _dir = new THREE.Vector3(), _e = new THREE.Vector3(), _hc = new THREE.Vector3(), _ca = new THREE.Vector3(), _cb = new THREE.Vector3();
 const _up = new THREE.Vector3(), _f = new THREE.Vector3(), _c = new THREE.Vector3(), _q = new THREE.Quaternion(), _id = new THREE.Quaternion(), _t = new THREE.Vector3();
 const _sl = new THREE.Vector3(), _sr = new THREE.Vector3(), _m = new THREE.Vector3(), _r = new THREE.Vector3(), _p = new THREE.Vector3(), _v = new THREE.Vector3(), _tl = new THREE.Vector3();

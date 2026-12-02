@@ -716,6 +716,7 @@ export class Traffic {
     const fx = Math.sin(c.a), fz = Math.cos(c.a), co = Math.cos(c.a), sn = Math.sin(c.a);
     const hw = c.S ? c.S.hw + 0.2 : 1.15, hl = c.S ? c.S.hl : 2.3;
     const inside = (x, z) => { const rx = x - c.x, rz = z - c.z, lx = rx * co - rz * sn, lz = rx * sn + rz * co; return Math.abs(lx) < hw && lz > -hl && lz < hl + 0.3; };
+    if (peds && peds.crush) peds.crush(c, false);   // bodies in the road go under the tyres
     if (peds) for (const pd of peds.peds) {
       if (pd.dead || pd.inCar || !pd.h.group.visible) continue; const g = pd.h.group.position;   // (not anyone sitting in a car: their own driver least of all)
       if (!inside(g.x, g.z)) continue;
@@ -724,7 +725,7 @@ export class Traffic {
       const far = Math.hypot(g.x - P.x, g.z - P.z);
       // a calm driver rolling slowly only nudges someone; it takes speed (or panic) to really hit them
       if (c.ai && !(c.panic > 0) && c.speed < 4.5) { c.speed = 0; if (peds.bump) peds.bump(pd, c.x, c.z); continue; }
-      peds.damage(pd, { point: new THREE.Vector3(g.x, g.y + 0.45, g.z), dir: new THREE.Vector3(fx, 0.3, fz).normalize(), damage: c.speed * 10, from: { x: c.x, z: c.z }, force: Math.min(10, c.speed * 0.75), car: c });
+      peds.damage(pd, { point: new THREE.Vector3(g.x, g.y + 0.45, g.z), dir: new THREE.Vector3(fx, 0.3, fz).normalize(), damage: c.speed * 10, from: { x: c.x, z: c.z }, force: Math.min(10, c.speed * 0.75), car: c, speed: Math.abs(c.speed) });
       if (pd.rag && pd.rag.carry) pd.rag.carry(c);
       c.speed *= 0.9; if (this.sfx.impact) this.sfx.impact("flesh", far, 0); peds.alarm(c.x, c.z, 30, true, "car");
     }

@@ -68,6 +68,7 @@ const PTS = [
   "thL", "knL", "anL", "toL", "thR", "knR", "anR", "toR"
 ];
 const I = Object.fromEntries(PTS.map((n, i) => [n, i]));
+export const RAG_PTS = PTS, RAG = I;
 const MASS = {
   hips: 9.0, spine: 6.5, chest: 7.5, neck: 3.0, top: 4.5,
   shL: 2.2, shR: 2.2, elL: 1.4, elR: 1.4, haL: 0.65, haR: 0.65,
@@ -148,7 +149,16 @@ export class Ragdoll {
     this.mins = MINS.map(([a, b, k]) => [I[a], I[b], Math.max(0.04, this.p[I[a]].distanceTo(this.p[I[b]]) * k)]);
     this.thigh = Math.max(0.2, this.p[I.thL].distanceTo(this.p[I.knL]));
     this.armLen = Math.max(0.18, this.p[I.shL].distanceTo(this.p[I.elL]));
+    this.gone = new Uint8Array(PTS.length); this.pin = []; this.cutBones = []; this.broken = {}; this.beh = null; this.gY = 0;
+    // standing measurements, for the dying behaviours (kneel heights, torso length, facing)
+    {
+      const g0 = world.heightAt(hips.x, hips.z);
+      _r.copy(this.p[I.thR]).sub(this.p[I.thL]).setY(0); if (_r.lengthSq() < 1e-6) _r.set(1, 0, 0); else _r.normalize();
+      this.fwd = new THREE.Vector3(0, 1, 0).cross(_r).normalize();
+      this.stand = { hips: Math.max(0.6, hips.y - g0), torso: Math.max(0.35, hips.distanceTo(neck)), home: hips.clone() };
+    }
     if (hit) this.impulse(hit.point, hit.dir, hit.force || 4, hit.zone);
+    if (hit && hit.calm) { this.acc = 0; this.skip = null; this.skipT = 0; this.writhing = false; return; }
     // anatomical stumble collapse based on hit zone
     const dir = hit && hit.dir ? _b.copy(hit.dir).setY(0) : _b.set(0, 0, 1);
     if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1); else dir.normalize();
@@ -214,6 +224,119 @@ export class Ragdoll {
     }
   }
   carry(c) { this.hitCar = c; this.sleep = 0; }
+  // a part came off: its points stop being body (no sticks, no collisions) and ride on the stump
+  cut(names, pivot) {
+    let pv = I[pivot]; for (let k = 0; k < 4 && this.gone[pv]; k++) { const q = this.pin.find((x) => x[0] === pv); if (!q) break; pv = q[1]; }
+    const g = names.map((n) => I[n]).filter((i) => !this.gone[i]); if (!g.length) return;
+    for (const i of g) this.gone[i] = 1;
+    for (const q of this.pin) if (this.gone[q[1]]) q[1] = pv;   // older pins whose pivot just went
+    for (const i of g) this.pin.push([i, pv]);
+    const keep = ([a, b]) => !this.gone[a] && !this.gone[b];
+    this.sticks = this.sticks.filter(keep); this.mins = this.mins.filter(keep);
+    this.sleep = 0;
+  }
+  /* ---- dying on their feet: active muscle behaviours before the body goes limp ----
+     "collapse": a headshot. Lights out: the knees go, they drop where they stand, one arm locks out stiff
+                 (the fencing response) and the legs twitch, then nothing.
+     "kneel":    shot through the chest/neck/gut (or the head taken off): a stagger, hands to the wound,
+                 down onto the knees, a sway, then over on the face or the side.
+     options: clutch ("chest" | "neck" | "gut" | null), stagger s, kneel s, fall ("front" | "side" | "back"), dir (the hit) */
+  behave(kind, o = {}) {
+    const side = Math.random() < 0.5 ? 1 : -1;
+    const dir = o.dir ? new THREE.Vector3(o.dir.x, 0, o.dir.z) : new THREE.Vector3(); if (dir.lengthSq() > 1e-6) dir.normalize();
+    this.beh = { kind, t: 0, side, dir, clutch: o.clutch || null, ts: o.stagger ?? 0.4 + Math.random() * 0.5, tk: o.kneel ?? 0.7 + Math.random() * 0.9,
+      fall: o.fall || (Math.random() < 0.62 ? "front" : "side"), fell: false, twitch: 0, fence: Math.random() < 0.7 };
+    this.sleep = 0;
+    if (kind === "collapse") {
+      // the strings cut: knees forward and down, the hips drop straight
+      for (const n of ["knL", "knR"]) this.kick(I[n], _a.copy(this.fwd).multiplyScalar(1.1).setY(-0.6));
+      this.kick(I.hips, _a.copy(this.fwd).multiplyScalar(-0.35).setY(-1.2));
+      if (dir.lengthSq()) { this.kick(I.top, _a.copy(dir).multiplyScalar(1.3)); this.kick(I.neck, _a.copy(dir).multiplyScalar(0.5)); }
+    }
+  }
+  // PD drive on one point toward a target (per substep); NaN on an axis leaves it free
+  drive(i, tx, ty, tz, s) {
+    if (this.gone[i] || s <= 0) return;
+    const p = this.p[i], o = this.o[i], kp = 0.02 * s, kd = 0.22 * s;
+    if (tx === tx) o.x -= (tx - p.x) * kp - (p.x - o.x) * kd;
+    if (ty === ty) o.y -= (ty - p.y) * kp - (p.y - o.y) * kd + 9.8 * H * H * s;
+    if (tz === tz) o.z -= (tz - p.z) * kp - (p.z - o.z) * kd;
+  }
+  // the same, but pushing off anchor point a (internal muscle: no net sideways force, so a body can't scoot itself along)
+  driveOff(i, a, tx, ty, tz, s) {
+    if (this.gone[i] || this.gone[a] || s <= 0) return;
+    const p = this.p[i], o = this.o[i], P = this.p[a], A = this.o[a], kp = 0.02 * s, kd = 0.22 * s, m = this.im[a] / this.im[i];
+    if (tx === tx) { const dv = (tx - p.x) * kp - ((p.x - o.x) - (P.x - A.x)) * kd; o.x -= dv; A.x += dv * m; }
+    if (ty === ty) o.y -= (ty - p.y) * kp - (p.y - o.y) * kd + 9.8 * H * H * s;
+    if (tz === tz) { const dv = (tz - p.z) * kp - ((p.z - o.z) - (P.z - A.z)) * kd; o.z -= dv; A.z += dv * m; }
+  }
+  muscle() {
+    const b = this.beh, P = this.p, g = this.gY, S = this.stand, F = this.fwd; b.t += H; const t = b.t;
+    // the body's own frame as it is now
+    _up.copy(P[I.chest]).sub(P[I.hips]); if (_up.lengthSq() < 1e-6) _up.set(0, 1, 0); else _up.normalize();
+    _r.copy(P[I.thR]).sub(P[I.thL]); if (_r.lengthSq() < 1e-6) _r.set(1, 0, 0); else _r.normalize();
+    _f.crossVectors(_up, _r); if (_f.lengthSq() < 1e-6) _f.copy(F); else _f.normalize();
+    const hand = (h, x, y, z, s, a = I.chest) => this.driveOff(h, a, x, y, z, s);
+    if (b.kind === "collapse") {
+      if (t > 2.6) { this.beh = null; return; }
+      // hips held over the feet for a beat so they fold down rather than topple like a plank
+      if (t < 0.3) { const hm = S.home; this.drive(I.hips, hm.x, NaN, hm.z, 0.5); for (const n of ["knL", "knR"]) this.driveOff(I[n], I.hips, P[I.hips].x + F.x * 0.3, NaN, P[I.hips].z + F.z * 0.3, 0.35); }
+      // fencing response: one arm locks out stiff, the other curls in, fading as the tone goes
+      if (b.fence && t > 0.08) {
+        const s = t < 1.7 ? 0.55 : 0.55 * Math.max(0, 1 - (t - 1.7) / 0.9);
+        const [shE, haE, shC, haC] = b.side > 0 ? [I.shR, I.haR, I.shL, I.haL] : [I.shL, I.haL, I.shR, I.haR];
+        const L = this.armLen * 1.9, e = _l.copy(_f).multiplyScalar(0.8).addScaledVector(_up, 0.5).normalize();
+        hand(haE, P[shE].x + e.x * L, NaN, P[shE].z + e.z * L, s, shE);
+        hand(haC, P[shC].x + _up.x * 0.12 + _f.x * 0.12, NaN, P[shC].z + _up.z * 0.12 + _f.z * 0.12, s * 0.7, shC);
+      }
+      // a few involuntary twitches in the legs
+      if (t > 0.7 && t < 2.0 && (b.twitch -= H) <= 0) {
+        b.twitch = 0.18 + Math.random() * 0.35; const n = Math.random() < 0.5 ? I.anL : I.anR;
+        this.kick(n, _a.set((Math.random() - 0.5) * 0.35, 0.12 + Math.random() * 0.18, (Math.random() - 0.5) * 0.35));
+      }
+      return;
+    }
+    // kneel
+    const tA = b.ts, tB = tA + b.tk, end = tB + 1.4;
+    if (t > end) { this.beh = null; return; }
+    const hp = P[I.hips];
+    // hands to the wound
+    if (b.clutch) {
+      const s = t < tB ? 0.45 : 0.45 * Math.max(0, 1 - (t - tB) / 1.4);
+      const C = b.clutch === "neck" ? P[I.neck] : b.clutch === "gut" ? P[I.spine] : P[I.chest];
+      const cx = C.x + _f.x * 0.13, cy = C.y + _f.y * 0.13 - (b.clutch === "neck" ? 0.02 : 0.04), cz = C.z + _f.z * 0.13;
+      hand(I.haL, cx - _r.x * 0.04, cy, cz - _r.z * 0.04, s); hand(I.haR, cx + _r.x * 0.04, cy + 0.03, cz + _r.z * 0.04, s);
+      hand(I.elL, NaN, C.y - 0.12, NaN, s * 0.3, I.shL); hand(I.elR, NaN, C.y - 0.12, NaN, s * 0.3, I.shR);
+    }
+    if (t < tA) {
+      // the stagger: still up, a step back with the hit, hunching over it
+      const k = t / tA, bx = S.home.x + b.dir.x * 0.35 * k, bz = S.home.z + b.dir.z * 0.35 * k;
+      this.drive(I.hips, bx, g + S.hips * (1 - 0.08 * k), bz, 0.8);
+      this.driveOff(I.chest, I.hips, hp.x + F.x * 0.06 * k, hp.y + S.torso * 0.6, hp.z + F.z * 0.06 * k, 0.7);
+      this.driveOff(I.neck, I.hips, hp.x + F.x * 0.12 * k, hp.y + S.torso * 0.97, hp.z + F.z * 0.12 * k, 0.4);
+      return;
+    }
+    if (t < tB) {
+      // onto the knees: hips sink to thigh height, knees down in front, shins flat behind, chest folded forward, a sway
+      const k = Math.min(1, (t - tA) / 0.38), kh = g + this.thigh * 0.95, sw = Math.sin((t - tA) * 3.1) * 0.05;
+      this.drive(I.hips, NaN, g + S.hips + (kh - g - S.hips) * k, NaN, 0.9);
+      for (const [kn, an, sd] of [[I.knL, I.anL, -1], [I.knR, I.anR, 1]]) {
+        const sx = _r.x * sd * 0.12, sz = _r.z * sd * 0.12;
+        this.driveOff(kn, I.hips, hp.x + F.x * 0.16 + sx, k > 0.6 ? g + 0.08 : NaN, hp.z + F.z * 0.16 + sz, 0.6);
+        if (k > 0.5) this.driveOff(an, I.hips, hp.x - F.x * 0.28 + sx, g + 0.06, hp.z - F.z * 0.28 + sz, 0.45);
+      }
+      const lean = 0.25 + 0.2 * (t - tA) / b.tk;
+      this.driveOff(I.chest, I.hips, hp.x + F.x * (lean * 0.6) + _r.x * sw, hp.y + S.torso * 0.55, hp.z + F.z * (lean * 0.6) + _r.z * sw, 0.7);
+      this.driveOff(I.neck, I.hips, hp.x + F.x * lean + _r.x * sw * 1.5, hp.y + S.torso * 0.9, hp.z + F.z * lean + _r.z * sw * 1.5, 0.45);
+      return;
+    }
+    // over they go: one push the way they fall, then limp
+    if (!b.fell) {
+      b.fell = true;
+      const d = b.fall === "front" ? _a.copy(F) : b.fall === "back" ? _a.copy(F).negate() : _a.copy(_r).multiplyScalar(b.side);
+      for (const n of ["chest", "neck", "top", "shL", "shR"]) this.kick(I[n], _b.copy(d).multiplyScalar(n === "top" ? 1.6 : 1.1).setY(-0.3));
+    }
+  }
   spin(v) {
     const k = Math.min(1, v / 18); if (k <= 0) return;
     let mx = 0, mz = 0; for (let i = 0; i < this.p.length; i++) { mx += this.p[i].x - this.o[i].x; mz += this.p[i].z - this.o[i].z; }
@@ -269,7 +392,8 @@ export class Ragdoll {
     }
   }
   step(dt) {
-    this.t += dt; if (!this.writhing && this.sleep > 1.5) return false;
+    this.t += dt; if (!this.writhing && !this.beh && this.sleep > 1.5) return false;
+    this.gY = this.w.heightAt(this.p[0].x, this.p[0].z);
     this.writhing = false;
     this.acc = Math.min(this.acc + dt, 0.1);
     let moved = 0, steps = 0;
@@ -280,17 +404,20 @@ export class Ragdoll {
         o.copy(p); p.x += vx; p.y += vy - 9.8 * H * H; p.z += vz;
         moved += vx * vx + vy * vy + vz * vz;
       }
+      if (this.beh) this.muscle();
       this.cars = Ragdoll.cars ? Ragdoll.cars(this.p[0].x, this.p[0].z, this) : null;
       this.pen.fill(0);
       for (let it = 0; it < ITER; it++) {
         for (const [a, b, L] of this.sticks) this.fix(a, b, L, 0);
         for (const [a, b, L] of this.mins) this.fix(a, b, L, 1);
         this.joints();
-        for (let i = 0; i < this.p.length; i++) this.collide(i, it === ITER - 1);
+        for (let i = 0; i < this.p.length; i++) if (!this.gone[i]) this.collide(i, it === ITER - 1);
       }
+      // severed points ride on the stump they came off
+      for (const [g, pv] of this.pin) { this.p[g].copy(this.p[pv]); this.o[g].copy(this.o[pv]); }
       // friction where they touch the ground: kinetic while sliding, caught and held once slow enough
       for (let i = 0; i < this.p.length; i++) {
-        const d = this.pen[i]; if (d <= 0) continue;
+        const d = this.pen[i]; if (d <= 0 || this.gone[i]) continue;
         const p = this.p[i], o = this.o[i], tx = p.x - o.x, tz = p.z - o.z, t = Math.hypot(tx, tz);
         if (t < MU_S * d + 2e-4) { p.x = o.x; p.z = o.z; }
         else { const k = Math.max(0, 1 - (MU_K * d + 1e-4) / t); p.x = o.x + tx * k; p.z = o.z + tz * k; }
@@ -325,8 +452,9 @@ export class Ragdoll {
       const off = _b.copy(M).sub(_w), fd = off.dot(_f) * sign;
       if (fd < 0) { const k = -fd * 0.65; M.addScaledVector(_f, k * sign); A.addScaledVector(_f, -k * sign * 0.2); Bp.addScaledVector(_f, -k * sign * 0.2); }
     };
-    hinge(I.thL, I.knL, I.anL, 1); hinge(I.thR, I.knR, I.anR, 1);
-    hinge(I.shL, I.elL, I.haL, -1); hinge(I.shR, I.elR, I.haR, -1);
+    const bk = this.broken;
+    if (!bk.legL) hinge(I.thL, I.knL, I.anL, 1); if (!bk.legR) hinge(I.thR, I.knR, I.anR, 1);
+    if (!bk.armL) hinge(I.shL, I.elL, I.haL, -1); if (!bk.armR) hinge(I.shR, I.elR, I.haR, -1);
 
     // thighs don't swing far behind the hips
     for (const [th, kn] of [[I.thL, I.knL], [I.thR, I.knR]]) {
@@ -371,6 +499,7 @@ export class Ragdoll {
     point(B.chest, B.neck, d("chest", "neck"));
     point(B.neck, B.head, d("neck", "top"));
     if (headless) B.head.scale.setScalar(0.001);
+    for (const b of this.cutBones) b.scale.setScalar(0.001);
     point(B.armL[0], B.armL[1], d("shL", "elL")); point(B.armL[1], B.armL[2], d("elL", "haL"));
     point(B.armR[0], B.armR[1], d("shR", "elR")); point(B.armR[1], B.armR[2], d("elR", "haR"));
     point(B.legL[0], B.legL[1], d("thL", "knL")); point(B.legL[1], B.legL[2], d("knL", "anL")); point(B.legL[2], B.legL[3], d("anL", "toL"));

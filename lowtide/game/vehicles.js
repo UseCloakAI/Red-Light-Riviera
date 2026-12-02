@@ -667,6 +667,7 @@ export class Vehicles {
   // anyone in front of a moving car c gets hit by it
   runDown(c, byPlayer) {
     const S = c.S, co = Math.cos(c.a), sn = Math.sin(c.a);
+    if (this.peds.crush) this.peds.crush(c, byPlayer);   // anyone already on the ground goes under the tyres
     for (let i = 0; i < this.peds.peds.length; i++) {
       const pd = this.peds.peds[i]; if (pd.dead || pd.down > 0 || pd.inCar || !pd.h.group.visible) continue;
       const g = pd.h.group.position, rx = g.x - c.x, rz = g.z - c.z, lx = rx * co - rz * sn, lz = rx * sn + rz * co;
@@ -675,7 +676,7 @@ export class Vehicles {
       const vx = c.vx + c.om * rz, vz = c.vz - c.om * rx, v = Math.hypot(vx, vz); if (v < 2) continue;
       // struck at the knees: the legs go, the body folds onto the bonnet (rig.js lets them land on the car)
       const dir = new THREE.Vector3(vx / v, 0.25, vz / v).normalize();
-      this.peds.damage(pd, { point: new THREE.Vector3(g.x, g.y + 0.45, g.z), dir, damage: v * 9, from: { x: c.x, z: c.z }, force: Math.min(11, v * 0.75), byPlayer, car: c });
+      this.peds.damage(pd, { point: new THREE.Vector3(g.x, g.y + 0.45, g.z), dir, damage: v * 9, from: { x: c.x, z: c.z }, force: Math.min(11, v * 0.75), byPlayer, car: c, speed: v });
       if (pd.rag) { pd.rag.carry(c); }
       c.vx *= 0.96; c.vz *= 0.96; if (this.sfx.impact) this.sfx.impact("flesh", 0, 0);
       this.peds.alarm(c.x, c.z, 35, true, "car");

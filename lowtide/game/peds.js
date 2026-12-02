@@ -22,7 +22,7 @@ const HANDS = ["Don't shoot!", "Okay, okay! Take it easy!", "Please, I've got ki
 const PAIN_LEG = ["Argh! My leg!", "Ah! God, my knee!", "Ugh—I can't run!", "Dammit, my leg!"];
 const PAIN_INCAP = ["Argh... please, stop!", "God, it hurts... help me!", "Agh... don't shoot, I'm down!", "Please... call an ambulance...", "Ugh... I can't move!"];
 const COP_INCAP = ["Argh! I'm hit—officer down!", "Dammit, my leg! Need a medic!", "Ugh... I'm down, need backup!"];
-import { findBones, Ragdoll, ik, turnWorld, wpos } from "./rig.js?v=dev";
+import { findBones, Ragdoll, RAG_PTS, ik, turnWorld, wpos } from "./rig.js?v=dev";
 import { Body } from "./body.js?v=dev";
 import { crunch } from "./ps1.js?v=dev";
 // the same diet main.js puts everyone on at startup, for people made after it (the street's sleepers): no sheen or clearcoat
@@ -163,6 +163,19 @@ export async function spawnPeds(scene, world, o = {}) {
     if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd));
     say(pick(pd.cop ? COP_INCAP : PAIN_INCAP), pd, "scared");
   }
+  /* how they die on their feet (rig.js behaviours): a headshot drops them where they stand; a chest, neck
+     or gut wound has them clutch it, go down on their knees, then over; with the head gone they kneel and
+     topple, or just fall. Blasts, cars, bats and anyone already on the ground stay pure ragdoll. */
+  function deathMove(pd, hit, hadRag) {
+    if (hadRag || !hit || hit.blast || hit.car || (hit.melee && !hit.blade)) return null;
+    const z = hit.zone || "chest";
+    if (hit.decap || pd.headless) return R() < 0.72 ? { kind: "kneel", stagger: 0.2 + R() * 0.35, kneel: 0.5 + R() * 1.0 } : { kind: "collapse" };
+    if (z === "head") return { kind: "collapse" };
+    if ((hit.force || 4) > 7.5 && R() < 0.5) return null;   // a point-blank shotgun blast just takes them off their feet
+    if (z === "neck") return { kind: "kneel", clutch: "neck" };
+    if (z === "pelvis") return { kind: "kneel", clutch: "gut", fall: R() < 0.6 ? "side" : "front" };
+    return { kind: "kneel", clutch: "chest" };
+  }
   function die(pd, hit) {
     clearPhone(pd);
     pd.down = 0; pd.free = null; pd.calling = null; pd.hands = 0; pd.gunK = 0; pd.incap = null; pd.limp = null; pd.armHurt = 0;
@@ -170,14 +183,17 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.B = pd.B || findBones(pd.h.group);
     pd.dead = true; pd.fear = null;
     if (!pd.B) { pd.h.group.visible = false; return; }
-    const hadRag = !!pd.rag;
+    const hadRag = !!pd.rag, mv = deathMove(pd, hit, hadRag);
     if (pd.rag) {
       if (hit && hit.point && hit.dir) pd.rag.impulse(hit.point, hit.dir, hit.force || 5, hit.zone);
       pd.rag.sleep = 0;
     } else {
       pd.h.group.updateMatrixWorld(true);
-      pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), hit);
+      // a bullet doesn't throw a body: a small push, and the dying does the rest
+      pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), mv ? { ...hit, force: (hit.force || 4) * 0.28, calm: true } : hit);
+      if (mv) pd.rag.behave(mv.kind, { ...mv, dir: hit.dir });
     }
+    if (pd.cutBones && pd.cutBones.length) pd.rag.cutBones = pd.cutBones;
     if (hit && hit.blast && hit.from) pd.rag.blast(hit.from, hit.force || 11, (hit.blastDist ?? 5) < 4.5);
     if (gore && !hadRag) gore.pool(() => (pd.rag ? pd.rag.p[0] : null));
   }
@@ -737,6 +753,27 @@ export async function spawnPeds(scene, world, o = {}) {
 
       if (gore && hit.point) gore.hit(hit.point, hit.dir || new THREE.Vector3(0, 0, 1), hit.blunt ? hit.blunt : hit.decap ? 3.4 : isHead ? 2.8 : (hit.force || 0) > 6 ? 1.9 : 1.1, this.fx);
 
+      // the machete: aimed at the neck it takes the head clean off; a limb comes off if they're down, it kills, or it bites deep
+      if (hit.blade && pd.B) {
+        const wasDead = pd.dead, isLimb = zone === "armL" || zone === "armR" || zone === "legL" || zone === "legR";
+        if ((zone === "head" || zone === "neck") && !pd.headless) {
+          if (!wasDead) { pd.hp = 0; die(pd, { ...hit, zone: "neck", decap: true, force: 2.5 }); if (sfx.rattle) setTimeout(() => sfx.rattle(pd.voice, distTo(pd)), 250); }
+          else if (pd.rag) { pd.rag.impulse(hit.point, hit.dir, 2.5, "neck"); pd.rag.sleep = 0; }
+          if (gore) gore.sever(pd, "head", "root", { dir: hit.dir, fx: this.fx, speed: 2.4 });
+          return wasDead ? "body" : "dead";
+        }
+        if (isLimb && gore && (wasDead || pd.incap || pd.down > 0 || pd.hp - hit.damage <= 0 || R() < 0.3)) {
+          let res = "body";
+          if (!wasDead) {
+            if (pd.hp - hit.damage <= 0) { pd.hp = 0; die(pd, { ...hit, zone, force: 2.5 }); res = "dead"; if (Math.random() < 0.8) scream(pd, true); }
+            else { pd.hp -= hit.damage * 0.5; incapacitate(pd, { ...hit, zone, force: 2.5 }); res = "incap"; scream(pd, true); }
+          } else if (pd.rag) { pd.rag.impulse(hit.point, hit.dir, 2.5, zone); pd.rag.sleep = 0; }
+          gore.sever(pd, zone, R() < 0.35 ? "root" : "distal", { dir: hit.dir, fx: this.fx, speed: 2.6 });
+          return res;
+        }
+        if (gore) gore.wound(pd, hit.bone || pd.B.chest, hit.point, nrm, "body");
+      }
+
       // already dead: still react physically to shots, leave bullet holes, allow post-mortem decapitation & blast charring
       if (pd.dead) {
         if (gore) {
@@ -773,7 +810,15 @@ export async function spawnPeds(scene, world, o = {}) {
         die(pd, { ...hit, zone: "head", force: hit.force || (hit.decap ? 6.5 : 4.5) });
         if (gore) {
           if (hit.decap) gore.decapitate(pd, hit.dir, hit.point, this.fx);
-          else if (!hit.melee && pd.B && pd.B.head) gore.wound(pd, pd.B.head, hit.point, nrm, "head");
+          else if (!hit.melee && pd.B && pd.B.head) {
+            gore.wound(pd, pd.B.head, hit.point, nrm, "head");
+            // the exit: a fan of blood and matter out the back of the skull, a wound where it came out
+            if (hit.dir) {
+              const out = hit.point.clone().addScaledVector(hit.dir, 0.2);
+              gore.hit(out, hit.dir, 1.8, this.fx); gore.spawnGibs(out, hit.dir, 3, "head");
+              gore.wound(pd, pd.B.head, out, hit.dir, "head");
+            }
+          }
         }
         if (sfx.rattle) setTimeout(() => sfx.rattle(pd.voice, distTo(pd)), 300);
         return "dead";
@@ -847,6 +892,12 @@ export async function spawnPeds(scene, world, o = {}) {
       pd.hp -= effDmg;
       if (pd.hp <= 0) {
         die(pd, { ...hit, zone, force: hit.force || 4.5 });
+        // a fast car takes them at the knees: a leg (or an arm) can go
+        if (hit.car && gore && pd.rag && (hit.speed || 0) > 15) {
+          const v = hit.speed, d = hit.dir || new THREE.Vector3(0, 0, 1);
+          if (R() < Math.min(0.85, (v - 15) / 14)) gore.sever(pd, R() < 0.5 ? "legL" : "legR", v > 24 && R() < 0.4 ? "root" : "distal", { dir: d, speed: v * 0.35, fx: this.fx, crush: true });
+          if (v > 22 && R() < 0.35) gore.sever(pd, R() < 0.5 ? "armL" : "armR", "distal", { dir: d, speed: v * 0.4, fx: this.fx, crush: true });
+        }
         if (Math.random() < 0.65) scream(pd, true);
         if (sfx.rattle) setTimeout(() => sfx.rattle(pd.voice, distTo(pd)), 700 + Math.random() * 500);
         return "dead";
@@ -870,6 +921,44 @@ export async function spawnPeds(scene, world, o = {}) {
       }
       if (hit.from) pd.fear = { x: hit.from.x, z: hit.from.z, t: 20 }; pd.speed *= 0.8;   // hurt: they still run, a little slower
       return "hurt";
+    },
+    /* the tyres of car c going over anyone on the ground: a limb mangled or torn off, a chest caved in, a head popped */
+    crush(c, byPlayer) {
+      if (!gore || !c) return;
+      const S = c.S || { hw: 0.95, hl: 2.3 }, a = c.a || 0;
+      const vx = c.vx !== undefined ? c.vx : Math.sin(a) * (c.speed || 0), vz = c.vz !== undefined ? c.vz : Math.cos(a) * (c.speed || 0), v = Math.hypot(vx, vz);
+      if (v < 1.5) return;
+      const co = Math.cos(a), sn = Math.sin(a), wx = S.hw * 0.8, wz = S.hl * 0.68, reach = S.hl + 2.5;
+      for (const pd of peds) {
+        const Rg = pd.rag; if (!Rg || pd.inCar || !pd.h.group.visible || !Rg.gone) continue;
+        const h = Rg.p[0]; if (Math.abs(h.x - c.x) > reach || Math.abs(h.z - c.z) > reach) continue;
+        Rg.crushT = Rg.crushT || new Float32Array(Rg.p.length).fill(-9);
+        for (let i = 0; i < Rg.p.length; i++) {
+          if (Rg.gone[i]) continue;
+          const p = Rg.p[i], rx = p.x - c.x, rz = p.z - c.z, lx = rx * co - rz * sn, lz = rx * sn + rz * co;
+          if (Math.abs(Math.abs(lx) - wx) > 0.24 || Math.abs(Math.abs(lz) - wz) > 0.4) continue;
+          const g = world.heightAt(p.x, p.z); if (p.y - g > 0.42) continue;   // not down where a tyre rolls
+          if (clock - Rg.crushT[i] < 0.7) continue; Rg.crushT[i] = clock;
+          this.crushPart(pd, i, c, vx / v, vz / v, v, byPlayer);
+          if (pd.headless && RAG_PTS[i] === "top") break;
+        }
+      }
+    },
+    crushPart(pd, i, c, dx, dz, v, byPlayer) {
+      const Rg = pd.rag, n = RAG_PTS[i], p = Rg.p[i], dir = new THREE.Vector3(dx, 0, dz), fx = this.fx, g = world.heightAt(p.x, p.z);
+      // pressed into the road and dragged a little
+      p.y = Math.min(p.y, g + 0.04); Rg.o[i].set(p.x - dx * v / 90 * 0.5, p.y, p.z - dz * v / 90 * 0.5); Rg.sleep = 0;
+      const at = p.clone(), alive = !pd.dead;
+      if (sfx.impact) sfx.impact("flesh", distTo(pd), 0);
+      const kill = (zone) => { if (pd.dead) return; pd.hp = 0; die(pd, { point: at, dir, zone, force: 1.5, car: c, byPlayer }); if (sfx.rattle) setTimeout(() => sfx.rattle(pd.voice, distTo(pd)), 400); };
+      if (n === "top") { if (pd.headless) return; gore.crushHead(pd, dir, fx); kill("head"); }
+      else if (n === "hips" || n === "spine" || n === "chest" || n === "neck") { gore.crushTorso(pd, at, dir, fx); if (n !== "hips" || v > 6) kill("chest"); else if (alive && !pd.incap) incapacitate(pd, { zone: "pelvis", point: at, dir, force: 1 }); }
+      else {
+        const side = n.endsWith("L") ? "L" : "R", leg = /^(th|kn|an|to)/.test(n), part = (leg ? "leg" : "arm") + side;
+        gore.crushLimb(pd, part, n.startsWith("th") || n.startsWith("sh") ? "root" : "distal", dir, v, fx);
+        if (alive && !pd.dead && !pd.incap) { incapacitate(pd, { zone: part, point: at, dir, force: 1 }); scream(pd, true); }
+      }
+      if (alive) this.alarm(at.x, at.z, 30, true, "car");
     },
     // something went wrong at (x, z): people within r run from it; the closest may duck first
     // a car nudged them: a stagger, a step aside and a word for the driver

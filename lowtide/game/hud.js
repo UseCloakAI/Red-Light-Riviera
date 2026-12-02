@@ -142,8 +142,9 @@ export class Hud {
     const el = this.whEl || (this.whEl = this.root.querySelector(".wheel")); if (!el) return;
     if (!this.wsl) {
       const ICON = { null: '<svg viewBox="0 0 40 40"><path d="M9 14q0-4 4-4h3q2-3 5-1 3-2 5 1 4-1 5 3v12q0 9-9 9h-5q-8 0-8-8z"/></svg>',
-        pistol: this.root.querySelector(".i-pistol").outerHTML, shotgun: this.root.querySelector(".i-shotgun").outerHTML, melee: this.root.querySelector(".i-melee").outerHTML };
-      const NAMES = ["Unarmed", "Melee", "Pistol", "SMG", "Shotgun", "Rifle", "Sniper", "Thrown"], IDS = [null, "melee", "pistol", "smg", "shotgun", "rifle", "sniper", "thrown"];
+        pistol: this.root.querySelector(".i-pistol").outerHTML, shotgun: this.root.querySelector(".i-shotgun").outerHTML, melee: this.root.querySelector(".i-melee").outerHTML,
+        machete: this.root.querySelector(".i-machete") ? this.root.querySelector(".i-machete").outerHTML : "" };
+      const NAMES = ["Unarmed", "Melee", "Pistol", "SMG", "Shotgun", "Rifle", "Sniper", "Machete"], IDS = [null, "melee", "pistol", "smg", "shotgun", "rifle", "sniper", "machete"];
       this.wsl = IDS.map((id, i) => {
         const d = document.createElement("div"); d.className = "ws"; d.style.setProperty("--a", (i * 45) + "deg");
         d.innerHTML = (ICON[id] || "") + "<small>" + NAMES[i] + "</small>"; d.dataset.id = id; el.appendChild(d); return d;

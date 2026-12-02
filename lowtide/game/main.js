@@ -253,8 +253,9 @@ export async function start(o) {
     aim: "Lock-on finds nearby targets when you aim. Nudge up for headshots, aim at limbs to disable, or press {Z} / {C} to switch targets. Adjust targeting in Settings.",
     empty: "Out of rounds. {R} reloads.",
     "near-car": "{E} gets in. Every car on the island is unlocked, apparently.",
-    melee: "Unarmed, click or {F} throws punches. Land three in a row for a knockout. {4} or the wheel gets the bat.",
+    melee: "Unarmed, click or {F} throws punches. Land three in a row for a knockout. {4} or the wheel gets the bat, {5} the machete.",
     "equip:melee": "The bat swings wide and hits hard. Click or {F}.",
+    "equip:machete": "Put the reticle on the neck and swing to take the head off. Arms and legs come off too, easiest once they're down.",
     wanted: "Wanted. Get out of the flashing area on the radar and stay out of sight to lose them. One star, unarmed and still: they'll arrest you.",
     "in-car": "{W} drives, {S} brakes and reverses, {A} {D} steer, {Space} is the handbrake. {E} gets out.",
     "near-person": "Hold {G} to talk to someone: the camera locks on them, then {Q} greets them and {E} taunts them."

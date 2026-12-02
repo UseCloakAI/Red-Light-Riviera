@@ -10,6 +10,21 @@
    - Fully pooled/shared geometries & clean clearBody(pd) restoration on respawn. */
 import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
+import { clone as cloneRig } from "three/addons/utils/SkeletonUtils.js";
+
+/* where each part comes off: the bone that collapses, where the stump sits, the ragdoll points that go with it */
+const CUTS = {
+  armL: { distal: { bone: (B) => B.armL[1], end: (B) => B.armL[3], gone: ["haL"], pivot: "elL", stump: 0.55 },
+          root: { bone: (B) => B.armL[0], end: (B) => B.armL[3], gone: ["elL", "haL"], pivot: "shL", stump: 0.85 } },
+  armR: { distal: { bone: (B) => B.armR[1], end: (B) => B.armR[3], gone: ["haR"], pivot: "elR", stump: 0.55 },
+          root: { bone: (B) => B.armR[0], end: (B) => B.armR[3], gone: ["elR", "haR"], pivot: "shR", stump: 0.85 } },
+  legL: { distal: { bone: (B) => B.legL[1], end: (B) => B.legL[3], gone: ["anL", "toL"], pivot: "knL", stump: 0.85 },
+          root: { bone: (B) => B.legL[0], end: (B) => B.legL[3], gone: ["knL", "anL", "toL"], pivot: "thL", stump: 1.35 } },
+  legR: { distal: { bone: (B) => B.legR[1], end: (B) => B.legR[3], gone: ["anR", "toR"], pivot: "knR", stump: 0.85 },
+          root: { bone: (B) => B.legR[0], end: (B) => B.legR[3], gone: ["knR", "anR", "toR"], pivot: "thR", stump: 1.35 } },
+  head: { root: { bone: (B) => B.head, end: null, gone: ["top"], pivot: "neck", stump: 1 } }
+};
+const PH = 1 / 60;
 
 function splatTex(seed) {
   const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d");
@@ -176,9 +191,10 @@ export class Gore {
   }
 
   // shotgun / close explosion decapitation: vanishes head, adds bloody neck stump + exposed spine + gibs + arterial fountain
-  decapitate(pd, dir, point, fx) {
+  decapitate(pd, dir, point, fx, whole = false) {
     if (!pd || pd.headless || !pd.B) return;
     pd.headless = true;
+    if (pd.rag && pd.rag.cut) pd.rag.cut(["top"], "neck");
     // collapse head bone so skinned head geometry shrinks cleanly inside the neck stump
     if (pd.B.head) pd.B.head.scale.setScalar(0.001);
     // hide head accessories & hair
@@ -209,14 +225,129 @@ export class Gore {
     pd.neckStump.visible = true;
 
     const pt = point || _wPos.setFromMatrixPosition(pd.B.neck.matrixWorld);
-    this.hit(pt, dir || new THREE.Vector3(0, 1, 0), 3.6, fx);
-    this.spawnGibs(pt, dir, 16, "head");
+    this.hit(pt, dir || new THREE.Vector3(0, 1, 0), whole ? 2.4 : 3.6, fx);
+    this.spawnGibs(pt, dir, whole ? 4 : 16, whole ? "flesh" : "head");
     if (fx) {
       fx.puff(pt, (dir || new THREE.Vector3(0, 1, 0)).clone().multiplyScalar(1.3), 0.85, 1.1, 0x5c0608, 0.85);
       fx.sparks(pt, 16, dir || new THREE.Vector3(0, 1, 0), 4.2, 0x520608, 0.65);
     }
     // pulsing arterial blood fountain from neck stump
-    this.fountains.push({ pd, bone: pd.B.neck, t: 3.6, cd: 0, fx });
+    this.fountains.push({ pd, bone: pd.neckStump, t: 4.2, cd: 0, fx });
+  }
+
+  /* ---- dismemberment ----
+     sever(pd, part, at): part "armL" | "armR" | "legL" | "legR" | "head"; at "distal" (below the elbow/knee) or "root".
+     The real body part comes away: the person's own rig is cloned (clothes, skin, hair, the lot), everything but the
+     part collapsed to nothing, and the piece tumbles as a two-point body. The body keeps a ragged stump that pumps. */
+  sever(pd, part, at = "distal", o = {}) {
+    if (!pd || !pd.B || !pd.h) return false;
+    const spec = CUTS[part] && (CUTS[part][at] || CUTS[part].root); if (!spec) return false;
+    pd.cuts = pd.cuts || {}; pd.cutBones = pd.cutBones || []; pd.stumps = pd.stumps || [];
+    if (part === "head" ? pd.headless : pd.cuts[part] === "root" || pd.cuts[part] === at) return false;
+    const B = pd.B, bone = spec.bone(B), fx = o.fx, dir = o.dir ? o.dir.clone() : new THREE.Vector3(0, 0.3, 1);
+    pd.h.group.updateMatrixWorld(true);
+    const cutAt = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld);
+    // the piece, before anything on the body changes
+    if (!o.noPiece) this.piece(pd, bone, spec, cutAt, dir, o);
+    if (part === "head") { this.decapitate(pd, dir, cutAt, fx, true); return true; }
+    pd.cuts[part] = at;
+    if (!pd.cutBones.includes(bone)) pd.cutBones.push(bone);
+    bone.scale.setScalar(0.001);
+    if (pd.rag) { pd.rag.cut(spec.gone, spec.pivot); pd.rag.cutBones = pd.cutBones; }
+    // the stump: on the bone above, where the cut bone starts, facing out along the limb
+    const st = this.stump(spec.stump); st.position.copy(bone.position); bone.parent.add(st); pd.stumps.push(st);
+    if (pd.wounds) pd.wounds = pd.wounds.filter((w) => { let p = w.parent; while (p && p !== bone) p = p.parent; if (p === bone) { w.parent.remove(w); return false; } return true; });
+    this.hit(cutAt, dir, 2.2, fx);
+    this.spawnGibs(cutAt, dir, o.crush ? 9 : 4, "flesh");
+    if (fx) fx.puff(cutAt, dir.clone().multiplyScalar(0.9), 0.5, 0.8, 0x5c0608, 0.75);
+    this.fountains.push({ pd, bone: st, t: part.startsWith("leg") ? 3.4 : 2.6, cd: 0, fx, weak: at === "distal" });
+    return true;
+  }
+  stump(scale) {
+    const st = new THREE.Group();
+    const collar = new THREE.Mesh(this.stumpGeos.collar, this.stumpMat); collar.position.y = 0.012; st.add(collar);
+    const cav = new THREE.Mesh(this.stumpGeos.cavity, this.meatMat); cav.position.y = 0.048; st.add(cav);
+    const bn = new THREE.Mesh(this.stumpGeos.spine, this.boneMat); bn.position.y = 0.05; st.add(bn);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + Math.random(), ch = new THREE.Mesh(this.stumpGeos.chunk, i % 2 ? this.meatMat : this.stumpMat);
+      ch.position.set(Math.cos(a) * 0.042, 0.04 + Math.random() * 0.02, Math.sin(a) * 0.042); ch.scale.set(0.8 + Math.random() * 0.6, 1.2, 0.8); st.add(ch);
+    }
+    st.scale.setScalar(scale); return st;
+  }
+  // the part itself: a clone of the whole rig with everything but this bone's chain shrunk away
+  piece(pd, bone, spec, cutAt, dir, o) {
+    const src = pd.h.group, c = cloneRig(src), by = {};
+    c.traverse((n) => { if (n.isBone) by[n.name] = n; if (n.isMesh) { n.frustumCulled = false; n.castShadow = false; } });
+    // only what's skinned to the rig (or hangs off a bone) comes with it: no blob shadows, phones, held props
+    for (const ch of c.children) if (!ch.isBone && !ch.isSkinnedMesh) ch.visible = false;
+    const kept = by[bone.name]; if (!kept) return;
+    let root = kept; while (root.parent && root.parent.isBone) root = root.parent;
+    // anything already gone from this body stays gone on the piece too
+    for (const b of pd.cutBones || []) if (by[b.name]) by[b.name].scale.setScalar(0.001);
+    if (pd.headless && by[pd.B.head.name] && bone !== pd.B.head) by[pd.B.head.name].scale.setScalar(0.001);
+    root.scale.multiplyScalar(0.001);
+    c.updateMatrixWorld(true);
+    const ws = new THREE.Vector3(); bone.getWorldScale(ws); const ps = new THREE.Vector3(); kept.parent.getWorldScale(ps);
+    kept.scale.set(ws.x / ps.x, ws.y / ps.y, ws.z / ps.z);
+    // a raw end on the piece where it came away
+    const cap = this.stump(spec.stump * 0.9); cap.rotation.x = Math.PI; cap.position.y = -0.008; kept.add(cap);
+    c.updateMatrixWorld(true);
+    // two points: the cut, and the far end (the fingertips, the toes, the crown)
+    const a = cutAt.clone(), b = new THREE.Vector3();
+    if (spec.end) b.setFromMatrixPosition(spec.end(pd.B).matrixWorld);
+    else { const nk = new THREE.Vector3().setFromMatrixPosition(pd.B.neck.matrixWorld); b.copy(a).addScaledVector(a.clone().sub(nk).normalize(), 0.22); }
+    if (b.distanceToSquared(a) < 1e-4) b.copy(a).add(new THREE.Vector3(0, 0.2, 0));
+    const holder = new THREE.Group(); holder.position.copy(a); c.position.sub(a); holder.add(c); this.scene.add(holder);
+    const v = (o.vel ? o.vel.clone() : new THREE.Vector3()).addScaledVector(dir.clone().setY(Math.max(0.25, dir.y)).normalize(), o.speed ?? 3.2);
+    const P = { holder, clone: c, pd, a, b, oa: a.clone().addScaledVector(v, -PH), ob: b.clone().addScaledVector(v, -PH).add(new THREE.Vector3((Math.random() - 0.5) * 0.04, -0.02, (Math.random() - 0.5) * 0.04)),
+      L: a.distanceTo(b), axis: b.clone().sub(a).normalize(), roll: (Math.random() - 0.5) * 14, life: 120, drip: 0, splat: false, head: !spec.end, acc: 0 };
+    this.parts = this.parts || [];
+    this.parts.push(P);
+    while (this.parts.length > 12) this.dropPiece(this.parts.shift());
+  }
+  dropPiece(P) {
+    this.scene.remove(P.holder);
+    P.clone.traverse((n) => { if (n.isSkinnedMesh && n.skeleton) n.skeleton.dispose(); });
+  }
+
+  /* ---- under the wheels ---- */
+  // the head goes under a tyre: popped flat, skull and brain across the road
+  crushHead(pd, dir, fx) {
+    if (!pd || pd.headless || !pd.B) return;
+    const at = new THREE.Vector3().setFromMatrixPosition(pd.B.head.matrixWorld);
+    this.decapitate(pd, dir, at, fx);
+    const g = this.world.heightAt(at.x, at.z), up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < 6; i++) { const a = Math.random() * 6.28, r = 0.2 + Math.random() * 0.7; this.splat(new THREE.Vector3(at.x + Math.cos(a) * r + dir.x * r, g, at.z + Math.sin(a) * r + dir.z * r), up.clone(), 0.4 + Math.random() * 0.4); }
+    this.spawnGibs(new THREE.Vector3(at.x, g + 0.05, at.z), dir.clone().setY(0.1), 10, "head");
+  }
+  // a limb under a tyre: mangled and broken the first time (or at low speed), torn off at speed
+  crushLimb(pd, limb, at, dir, speed, fx) {
+    if (!pd || !pd.B || !CUTS[limb]) return false;
+    pd.mangled = pd.mangled || {};
+    if (speed > 7 || (pd.mangled[limb] && speed > 3.5)) return this.sever(pd, limb, at, { dir, speed: Math.min(6, speed * 0.4), fx, crush: true });
+    if (!pd.mangled[limb]) {
+      pd.mangled[limb] = true;
+      const spec = CUTS[limb].distal, bone = spec.bone(pd.B);
+      pd.squashed = pd.squashed || []; pd.squashed.push(bone); bone.scale.set(1.25, 1, 0.5);
+      if (pd.rag) pd.rag.broken[limb] = true;
+      const p = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld);
+      this.wound(pd, bone, p, new THREE.Vector3(0, 1, 0), "body");
+      this.wound(pd, spec.bone(pd.B).parent, p, new THREE.Vector3(0, 1, 0), "body");
+      this.hit(p, dir, 1.6, fx);
+      this.splat(new THREE.Vector3(p.x, this.world.heightAt(p.x, p.z), p.z), new THREE.Vector3(0, 1, 0), 0.75);
+      this.spawnGibs(p, dir, 3, "flesh");
+    }
+    return false;
+  }
+  // the chest or pelvis under a tyre
+  crushTorso(pd, at, dir, fx) {
+    if (!pd || !pd.B) return;
+    const g = this.world.heightAt(at.x, at.z), up = new THREE.Vector3(0, 1, 0);
+    this.hit(at, dir.clone().setY(0.2), 2.6, fx);
+    for (let i = 0; i < 3; i++) this.splat(new THREE.Vector3(at.x + dir.x * (0.4 + i * 0.5), g, at.z + dir.z * (0.4 + i * 0.5)), up.clone(), 0.55 + Math.random() * 0.4);
+    this.spawnGibs(at, dir.clone().setY(0.15), 6, "flesh");
+    this.wound(pd, pd.B.chest, at, up, "body"); this.wound(pd, pd.B.spine, at, up, "body");
+    if (!pd.torsoCrushed) { pd.torsoCrushed = true; this.pool(() => (pd.rag ? pd.rag.p[2] : null)); }
   }
 
   // exploded / charred body: scorched dark skin & clothes, blast gibs, shrapnel wounds, rising smoke
@@ -278,6 +409,11 @@ export class Gore {
       }
       pd._origMats = null;
     }
+    if (pd.cutBones) { for (const b of pd.cutBones) b.scale.set(1, 1, 1); pd.cutBones.length = 0; }
+    if (pd.squashed) { for (const b of pd.squashed) b.scale.set(1, 1, 1); pd.squashed.length = 0; }
+    if (pd.stumps) { for (const s of pd.stumps) if (s.parent) s.parent.remove(s); pd.stumps.length = 0; }
+    pd.cuts = null; pd.mangled = null; pd.torsoCrushed = false;
+    if (this.parts) this.parts = this.parts.filter((P) => { if (P.pd === pd) { this.dropPiece(P); return false; } return true; });
     pd.headless = false; pd.exploded = false;
     this.fountains = this.fountains.filter((f) => f.pd !== pd);
     this.smokers = this.smokers.filter((s) => s.pd !== pd);
@@ -374,7 +510,7 @@ export class Gore {
     for (let i = this.fountains.length - 1; i >= 0; i--) {
       const f = this.fountains[i];
       f.t -= dt; f.cd -= dt;
-      if (f.t <= 0 || !f.pd || !f.pd.h || !f.pd.h.group.visible) { this.fountains.splice(i, 1); continue; }
+      if (f.t <= 0 || !f.pd || !f.pd.h || !f.pd.h.group.visible || !f.bone || !f.bone.parent) { this.fountains.splice(i, 1); continue; }
       if (f.cd <= 0) {
         f.cd = 0.06;
         const pulse = 0.55 + 0.45 * Math.sin(f.t * 14);
@@ -382,7 +518,7 @@ export class Gore {
         _wPos.setFromMatrixPosition(f.bone.matrixWorld);
         f.bone.getWorldQuaternion(_wQuat);
         const upDir = _lNorm.set(0, 1, 0).applyQuaternion(_wQuat).normalize();
-        const cnt = Math.max(1, Math.round(3 * pulse * Math.min(1, f.t / 1.2)));
+        const cnt = Math.max(1, Math.round((f.weak ? 2 : 3) * pulse * Math.min(1, f.t / 1.2)));
         for (let k = 0; k < cnt; k++) {
           const q = D.list[D.k++ % D.N];
           q.p.copy(_wPos);
@@ -405,7 +541,46 @@ export class Gore {
       }
     }
 
-    // 5. spreading blood pools
+    // 5. severed parts: a two-point body each, tumbling, bleeding from the cut end, then still
+    if (this.parts) for (let i = this.parts.length - 1; i >= 0; i--) {
+      const P = this.parts[i];
+      if ((P.life -= dt) <= 0) { this.dropPiece(P); this.parts.splice(i, 1); continue; }
+      if (P.rest > 3) continue;
+      P.acc = Math.min(P.acc + dt, 0.1); let moving = 0;
+      while (P.acc >= PH) {
+        P.acc -= PH;
+        for (const [p, o] of [[P.a, P.oa], [P.b, P.ob]]) { const vx = (p.x - o.x) * 0.995, vy = (p.y - o.y) * 0.995, vz = (p.z - o.z) * 0.995; o.copy(p); p.x += vx; p.y += vy - 9.8 * PH * PH; p.z += vz; moving += vx * vx + vy * vy + vz * vz; }
+        for (let it = 0; it < 3; it++) {
+          const d = _tmpS.copy(P.b).sub(P.a), l = d.length() || 1e-6, k = (l - P.L) / l * 0.5; P.a.addScaledVector(d, k); P.b.addScaledVector(d, -k);
+          for (const [p, o, r] of [[P.a, P.oa, P.head ? 0.08 : 0.05], [P.b, P.ob, P.head ? 0.09 : 0.045]]) {
+            const gy = this.world.heightAt(p.x, p.z) + r;
+            if (p.y < gy) {
+              const vy = p.y - o.y; p.y = gy; o.y = p.y + vy * 0.35;   // bounce a little
+              o.x = p.x - (p.x - o.x) * 0.8; o.z = p.z - (p.z - o.z) * 0.8;   // and scrape
+              if (!P.splat && vy < -0.03) { P.splat = true; this.splat(new THREE.Vector3(p.x, gy - r, p.z), new THREE.Vector3(0, 1, 0), 0.4); }
+            }
+            _wPos.copy(p); this.world.grid.resolve(_wPos, r, p.y, 0.1); p.x = _wPos.x; p.z = _wPos.z;
+          }
+        }
+      }
+      P.rest = moving < 1e-6 ? (P.rest || 0) + dt : 0;
+      // turn the holder: follow the axis, and spin about it while it's moving (a head rolls)
+      const ax = _tmpS.copy(P.b).sub(P.a).normalize();
+      _tmpQ.setFromUnitVectors(P.axis, ax); P.holder.quaternion.premultiply(_tmpQ); P.axis.copy(ax);
+      const sp = Math.hypot(P.a.x - P.oa.x, P.a.z - P.oa.z) / PH, onG = P.a.y - this.world.heightAt(P.a.x, P.a.z) < 0.12;
+      const spin = onG ? sp / (P.head ? 0.1 : 0.06) * (P.roll > 0 ? 1 : -1) : P.roll; if (onG) P.roll *= 0.9;
+      _wQuat.setFromAxisAngle(ax, spin * dt * (P.head ? 1 : 0.25)); P.holder.quaternion.premultiply(_wQuat);
+      P.holder.position.copy(P.a);
+      // the cut end bleeds for a while
+      if (P.life > 108 && (P.drip -= dt) <= 0) {
+        P.drip = 0.07;
+        const q = D.list[D.k++ % D.N]; q.p.copy(P.a); q.v.set((Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8).addScaledVector(ax, -1.2); q.life = 1.2;
+        if (onG && Math.random() < 0.3) this.splat(new THREE.Vector3(P.a.x, this.world.heightAt(P.a.x, P.a.z), P.a.z), new THREE.Vector3(0, 1, 0), 0.2 + Math.random() * 0.2);
+      }
+      if (P.rest > 0.4 && !P.pooled) { P.pooled = true; const at = P.a.clone(); this.pool(() => at); }
+    }
+
+    // 6. spreading blood pools
     for (const P of this.pools) {
       P.t += dt; const p = P.at && P.at();
       if (p && P.t < 3.0) P.mesh.position.set(p.x, this.world.heightAt(p.x, p.z) + 0.03, p.z);
