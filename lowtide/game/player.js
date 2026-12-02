@@ -179,6 +179,7 @@ export class CamRig {
     this.bobPh = 0; this.bobAmp = 0;
     this.landDip = 0; this.landVel = 0; this._wasGround = true; this._airVy = 0;
     this.roll = 0; this.lookAhead = new THREE.Vector3();
+    this.carLead = 0; this.carElast = 0; this.carPrevSp = 0; this.carVibT = 0;
     this.blurVec = new THREE.Vector2(); this.blurRad = 0; this.dynVig = 0;
   }
   // 5-ray frustum cone from safe origin `from` to `to ± camera radius`: prevents near-plane clipping into buildings & alley corners
@@ -205,27 +206,42 @@ export class CamRig {
     // non-fighting GTA follow: mouse ALWAYS wins; gentle drift behind travel direction only after idle grace period
     if (this.car) {
       const c = this.car;
-      const sp = Math.hypot(c.vx || 0, c.vz || 0), vh = sp > 4 && c.speed > 0 ? Math.atan2(c.vx, c.vz) : c.a;
-      const head = c.a + ang(vh - c.a) * 0.6;
-      if (this.idle > 0.85 && Math.abs(c.speed) > 2) {
-        const ramp = Math.min(1, (this.idle - 0.85) * 1.4);
-        const want = head + (c.speed < 0 ? 0 : Math.PI);
-        this.yaw += ang(want - this.yaw) * Math.min(1, dt * 2.4 * ramp);
-        this.pitch += (0.21 - this.pitch) * Math.min(1, dt * 1.8 * ramp);
+      const sp = Math.hypot(c.vx || 0, c.vz || 0), fSp = c.speed || 0;
+      const vh = sp > 3.5 && fSp > 0 ? Math.atan2(c.vx, c.vz) : c.a;
+      const head = c.a + ang(vh - c.a) * 0.55;
+      // smooth turn-in anticipation: camera leads slightly INTO corners so you see the apex!
+      const spK = Math.min(1, sp / 16);
+      const rawLead = fSp >= -0.5 ? THREE.MathUtils.clamp(((c.om || 0) * 0.22 + (c.steer || 0) * 0.14) * spK, -0.28, 0.28) : 0;
+      this.carLead += (rawLead - this.carLead) * (1 - Math.exp(-dt * 5.5));
+      // elastic accel/brake G-force pull-back & tuck-in
+      const acc = dt > 0 ? THREE.MathUtils.clamp((fSp - this.carPrevSp) / Math.max(dt, 0.008), -22, 22) : 0;
+      this.carPrevSp = fSp;
+      const wantElast = THREE.MathUtils.clamp(acc * 0.042, -0.38, 0.62);
+      this.carElast += (wantElast - this.carElast) * (1 - Math.exp(-dt * 4.5));
+      if (this.idle > 0.6 && sp > 1.5) {
+        const ramp = Math.min(1, (this.idle - 0.6) * 1.6);
+        const want = head + (fSp < -0.5 ? 0 : Math.PI) + this.carLead;
+        this.yaw += ang(want - this.yaw) * Math.min(1, dt * (2.6 + spK * 1.2) * ramp);
+        const wantPitch = 0.155 + Math.min(0.045, sp * 0.0014);
+        this.pitch += (wantPitch - this.pitch) * Math.min(1, dt * 2.1 * ramp);
       }
-    } else if (this.idle > 1.35 && this.aim < 0.05 && player.speed > 1.3) {
-      // on foot: gently arc behind forward/diagonal travel, NEVER spin 180° when walking toward the camera!
-      const moveYaw = Math.atan2(player.vel.x, player.vel.z);
-      const wantYaw = moveYaw + Math.PI;
-      const d = ang(wantYaw - this.yaw);
-      if (Math.cos(d) > -0.25) {
-        const ramp = Math.min(1, (this.idle - 1.35) * 0.85);
-        const spK = Math.min(1, player.speed / SPRINT);
-        this.yaw += d * Math.min(1, dt * (0.65 + 0.75 * spK) * ramp);
-      }
-      if (this.idle > 1.75) {
-        const rampP = Math.min(1, (this.idle - 1.75) * 0.7);
-        this.pitch += (0.15 - this.pitch) * Math.min(1, dt * 0.9 * rampP);
+      if (sp > 18) this.carVibT += dt * (18 + sp * 0.45);
+    } else {
+      this.carLead *= 1 - Math.min(1, dt * 8); this.carElast *= 1 - Math.min(1, dt * 8); this.carPrevSp = 0;
+      if (this.idle > 1.35 && this.aim < 0.05 && player.speed > 1.3) {
+        // on foot: gently arc behind forward/diagonal travel, NEVER spin 180° when walking toward the camera!
+        const moveYaw = Math.atan2(player.vel.x, player.vel.z);
+        const wantYaw = moveYaw + Math.PI;
+        const d = ang(wantYaw - this.yaw);
+        if (Math.cos(d) > -0.25) {
+          const ramp = Math.min(1, (this.idle - 1.35) * 0.85);
+          const spK = Math.min(1, player.speed / SPRINT);
+          this.yaw += d * Math.min(1, dt * (0.65 + 0.75 * spK) * ramp);
+        }
+        if (this.idle > 1.75) {
+          const rampP = Math.min(1, (this.idle - 1.75) * 0.7);
+          this.pitch += (0.15 - this.pitch) * Math.min(1, dt * 0.9 * rampP);
+        }
       }
     }
 
@@ -259,29 +275,35 @@ export class CamRig {
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
     const vx = this.car ? (this.car.vx || 0) : player.vel.x, vz = this.car ? (this.car.vz || 0) : player.vel.z;
-    const aheadMul = this.car ? 0.045 : (1 - this.aim * 0.85) * 0.065;
-    _tmpA.set(THREE.MathUtils.clamp(vx * aheadMul, -0.75, 0.75), 0, THREE.MathUtils.clamp(vz * aheadMul, -0.75, 0.75));
-    this.lookAhead.lerp(_tmpA, 1 - Math.exp(-dt * 5.5));
+    const aheadMul = this.car ? 0.055 : (1 - this.aim * 0.85) * 0.065;
+    _tmpA.set(THREE.MathUtils.clamp(vx * aheadMul, -1.1, 1.1), 0, THREE.MathUtils.clamp(vz * aheadMul, -1.1, 1.1));
+    this.lookAhead.lerp(_tmpA, 1 - Math.exp(-dt * 6));
 
+    // vehicle-scaled pivot height (low & sleek on coupes/sedans, clear over roof on vans/trucks)
+    const carH = this.car ? ((this.car.m && this.car.m.cab ? this.car.m.cab.roof * 0.86 : 1.3) + 0.18) : 0;
+    const carVib = this.car && this.shakeMul > 0 ? Math.sin(this.carVibT) * Math.min(0.012, Math.max(0, (Math.abs(this.car.speed || 0) - 20) * 0.0005)) : 0;
     const target = _tmpC.set(
-      player.pos.x + this.lookAhead.x,
-      player.pos.y + (this.car ? 1.88 : 1.54 - this.aim * 0.05) + bobY,
-      player.pos.z + this.lookAhead.z
+      (this.car ? this.car.x : player.pos.x) + this.lookAhead.x,
+      (this.car ? (this.car.y || player.pos.y) + carH + carVib : player.pos.y + 1.54 - this.aim * 0.05 + bobY),
+      (this.car ? this.car.z : player.pos.z) + this.lookAhead.z
     );
-    const pivRate = this.aim > 0.05 ? 24 : (this.car ? 18 : 13.5);
+    const pivRate = this.aim > 0.05 ? 24 : (this.car ? 20 : 13.5);
     if (!this.cur) {
-      this.pivot.copy(target); this.curDist = this.dist; this.curSh = this.bounds ? 0.34 : 0.52;
-      this.landDip = 0; this.landVel = 0; this.roll = 0; this.blurVec.set(0, 0); this.blurRad = 0;
+      this.pivot.copy(target); this.curDist = this.car ? 5.0 : this.dist; this.curSh = this.car ? 0 : (this.bounds ? 0.34 : 0.52);
+      this.landDip = 0; this.landVel = 0; this.roll = 0; this.carLead = 0; this.carElast = 0; this.blurVec.set(0, 0); this.blurRad = 0;
     } else {
       this.pivot.lerp(target, 1 - Math.exp(-dt * pivRate));
     }
 
-    // smart alley-aware shoulder offset: smoothly centers behind player when right wall is close
-    const wantSh = (this.bounds ? 0.32 : 0.52) + this.aim * 0.22;
-    _tmpB.set(this.pivot.x + rx * (wantSh + 0.34), this.pivot.y, this.pivot.z + rz * (wantSh + 0.34));
-    const tsR = this.w.grid.ray(this.pivot, _tmpB);
-    const safeSh = tsR < 1 ? Math.max(0, tsR * (wantSh + 0.34) - 0.32) : wantSh;
-    this.curSh += (safeSh - this.curSh) * (1 - Math.exp(-dt * (safeSh < this.curSh ? 20 : 6)));
+    // centered behind car (with subtle apex look-into-turn shift); alley-aware right-shoulder on foot
+    const wantSh = this.car ? -this.carLead * 1.65 : ((this.bounds ? 0.32 : 0.52) + this.aim * 0.22);
+    let safeSh = wantSh;
+    if (!this.car) {
+      _tmpB.set(this.pivot.x + rx * (wantSh + 0.34), this.pivot.y, this.pivot.z + rz * (wantSh + 0.34));
+      const tsR = this.w.grid.ray(this.pivot, _tmpB);
+      safeSh = tsR < 1 ? Math.max(0, tsR * (wantSh + 0.34) - 0.32) : wantSh;
+    }
+    this.curSh += (safeSh - this.curSh) * (1 - Math.exp(-dt * (this.car ? 7 : safeSh < this.curSh ? 20 : 6)));
     const look = this.pivot.clone().add(new THREE.Vector3(rx * (this.curSh + bobX), 0, rz * (this.curSh + bobX)));
     // extra safety: verify pivot->look is never obstructed
     const ts = this.w.grid.ray(this.pivot, look);
@@ -289,8 +311,9 @@ export class CamRig {
 
     const cp = Math.cos(this.pitch);
     const back = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
+    const carBaseDist = this.car ? 3.85 + (this.car.m ? this.car.m.L * 0.24 : 1.1) : 0;
     const idealDist = this.car
-      ? 7.2 + Math.min(2.2, Math.abs(this.car.speed) * 0.065)
+      ? Math.max(4.1, carBaseDist + Math.min(1.05, Math.abs(this.car.speed || 0) * 0.028) + this.carElast)
       : THREE.MathUtils.lerp((this.bounds ? Math.min(this.dist, 2.95) : this.dist) + (player.sprinting ? 0.45 : 0), 1.72, this.aim);
     const wantPos = look.clone().addScaledVector(back, idealDist);
 
@@ -327,7 +350,7 @@ export class CamRig {
     // subtle dynamic banking roll on strafe/turns/cornering (zeroed while aiming)
     const latSpeed = vx * rx + vz * rz;
     const wantRoll = this.aim > 0.1 || this.shakeMul === 0 ? 0
-      : this.car ? THREE.MathUtils.clamp((this.car.steer || 0) * Math.min(1, Math.abs(this.car.speed || 0) / 14) * 0.024, -0.026, 0.026)
+      : this.car ? THREE.MathUtils.clamp(((this.car.om || 0) * 0.014 + (this.car.steer || 0) * 0.015) * Math.min(1, Math.abs(this.car.speed || 0) / 12), -0.028, 0.028)
       : THREE.MathUtils.clamp(-latSpeed * 0.0028 + dYawInput * 0.08, -0.02, 0.02);
     this.roll += (wantRoll - this.roll) * (1 - Math.exp(-dt * 8));
     if (Math.abs(this.roll) > 1e-4) this.cam.rotateZ(this.roll);
