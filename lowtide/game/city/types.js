@@ -3,6 +3,7 @@
    neon blades, hill foundation skirts, walkable Bellwether backyards), and 5
    authored landmark builders (Hospital, Precinct, Club Velvet, Gun Shop, Chop Shop). */
 import * as THREE from "three";
+import { lrand, quad, facade, bays, band, ledge, pier, sills, storefront, awning, parapetRing, ironEscape, waterTower, stairHut, rod, shifted, IRON } from "./ext_midtown.js?v=dev";
 
 const C = (h, k = 0) => new THREE.Color(h).multiplyScalar(1 - k);
 const pick = (R, a) => a[(R() * a.length) | 0];
@@ -153,118 +154,250 @@ export function diner(kit, F, W, D, R, o = {}) {
 
 /* ---------- Midtown ---------- */
 export function shopRow(kit, F, W, D, R, o = {}) {
-  const B = kit.B, fl = o.floors || 1 + ((R() * 3) | 0), H = fl * 3.6 + 0.6;
+  // NOTE: shared-RNG calls (R) are made in exactly the same order/count as before; new detail uses a local RNG
+  const B = kit.B, fl = o.floors || 1 + ((R() * 3) | 0);
   const wall = C(pick(R, PALETTES.stucco), R() * 0.12);
   const upperB = R() < 0.35 ? B.tenement : R() < 0.5 ? B.brick : B.stucco;
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
-  F.wall(B.shop, 0, 0, W, 0, 0, 3.6, wall, 16, 3.6);
-  if (fl > 1) F.wall(upperB, 0, 0, W, 0, 3.6, H, wall);
-  else F.wall(B.plain, 0, 0, W, 0, 3.6, H, wall, 8, 8);
-  F.wall(upperB, W, 0, W, D, 0, H, wall); F.wall(upperB, W, D, 0, D, 0, H, wall); F.wall(upperB, 0, D, 0, 0, 0, H, wall);
-  F.top(B.roof, 0, W, 0, D, H, C("#6e6a64"));
-  const doors = [], sk = o.skirt || 0, solid = [[0, W, 0, D, H + 0.8]];
+  const raw = [];
   for (let u = 0; u < W - 2; u += 7 + R() * 5) {
     const u1 = Math.min(W, u + 5 + R() * 3), col = C(pick(R, PALETTES.awning)), name = pick(R, SIGNS.shop);
-    if (R() < 0.78) {
-      F.awning(B.awning, u + 0.3, u1 - 0.3, 0, 3.3, 1.6, 0.7, col);
-      // slim awning support rods
-      F.box(B.plain, null, u + 0.35, u + 0.45, -1.5, -1.4, -sk, 2.6, C("#2a2c30"), null, 4, 4);
-      F.box(B.plain, null, u1 - 0.45, u1 - 0.35, -1.5, -1.4, -sk, 2.6, C("#2a2c30"), null, 4, 4);
-      solid.push([u + 0.35, u + 0.45, -1.5, -1.4, 2.6], [u1 - 0.45, u1 - 0.35, -1.5, -1.4, 2.6]);
-    }
-    F.sign3D(B.signs, B.plain, kit, sign(kit, name), u + 0.45, u1 - 0.45, -0.18, 3.65, 4.35, C("#ffffff"));
-    if (u1 - u > 3) doors.push({ u: (u + u1) / 2, v: 0, kind: SHOP_KIND[name] || "store", name: title(name), u0: u, u1, depth: D, face: "shop", ws: 0 });
+    raw.push({ a: u, b: u1, col, name, awn: R() < 0.78 });
   }
-  parapet(kit, F, 0, W, 0, D, H, wall);
-  if (fl >= 3 && W > 10 && R() < 0.45) fireEscape(kit, F, W - 3.6, 0, fl);
-  // blade sits at the corner, clear of the first shop's sign box (which starts at u = 0.37)
-  if (R() < 0.28) F.vblade(B.blades, B.plain, kit, R() < 0.5 ? "BAR" : "LOAN", 0.2, 0, 4.0, 6.8, 0.95, C("#ffffff"));
-  clutter(kit, F, R, 0, W, 1, D, H);
-  return { h: H + 0.8, solid, doors };
+  const escape = fl >= 3 && W > 10 && R() < 0.45;
+  const blade = R() < 0.28 ? (R() < 0.5 ? "BAR" : "LOAN") : null;
+  const L = lrand(F, W, D, 11), sk = o.skirt || 0;
+  const G = 4.15, nf = fl - 1, yT = G + nf * 3.5, H = yT + 0.45, P = 0.8;
+  const trim = C(pick(L, ["#D6D0C4", "#C8C0B2", "#E2DCCE", "#8E8476"])), kick = wall.clone().multiplyScalar(0.6);
+  const fascia = L() < 0.5 ? trim : wall.clone().multiplyScalar(0.86);
+  const [nb, bw] = bays(W), [nd, bd] = bays(D);
+  F.skirt(B.concrete, 0, W, 0, D, sk);
+  // ---- ground storey: piered storefronts, never overlapping (units clamped to the next one)
+  for (let i = 0; i < raw.length; i++) raw[i].b = Math.min(raw[i].b, i + 1 < raw.length ? raw[i + 1].a : W);
+  const pw = 0.42, edges = new Set([0, W]), doors = [];
+  let cur = 0;
+  const gapWall = (a, b) => {
+    if (b - a < 0.05) return;
+    const [n, w] = bays(b - a);
+    if (b - a > 1.6) { facade(F, upperB, a, 0, b, 0, 0.62, G - 0.55, wall, w, 0.62); band(F, B.plain, a, 0, b, 0, 0, 0.62, kick); band(F, B.plain, a, 0, b, 0, G - 0.55, 3.6, wall); }
+    else band(F, B.plain, a, 0, b, 0, 0, 3.6, wall);
+  };
+  for (const s of raw) {
+    gapWall(cur, s.a + (s.a > 0 ? pw / 2 : pw));
+    const a = s.a + (s.a > 0 ? pw / 2 : pw), b = s.b - pw / 2 - (s.b >= W ? pw / 2 : 0);
+    edges.add(s.a); edges.add(s.b); cur = s.b - pw / 2 - (s.b >= W ? pw / 2 : 0);
+    if (b - a < 3) { gapWall(a, b); continue; }
+    const du = (a + b) / 2;
+    storefront(F, B, a, b, du, wall, kick);
+    if (s.awn) awning(F, B.awning, a + 0.12, b - 0.12, 3.0, 1.4, 0.55, s.col);
+    const sw = Math.min(b - a - 0.7, 4.6);
+    F.sign3D(B.signs, B.plain, kit, sign(kit, s.name), du - sw / 2, du + sw / 2, -0.2, 3.16, 3.9, C("#ffffff"));
+    doors.push({ u: du, v: 0, kind: SHOP_KIND[s.name] || "store", name: title(s.name), u0: s.a, u1: s.b, depth: D, face: "shop", ws: 0 });
+  }
+  gapWall(cur, W);
+  for (const e of edges) pier(F, B.plain, Math.max(0, e - pw / 2), Math.min(W, e + pw / 2), 0.14, 0, 3.6, fascia);
+  // ---- fascia, upper floors on whole bays/floors, cornices
+  band(F, B.plain, 0, 0, W, 0, 3.6, nf ? G : H + P, fascia);
+  if (nf) {
+    ledge(F, B.plain, -0.05, W + 0.05, -0.22, 0, G - 0.15, G, trim);
+    facade(F, upperB, 0, 0, W, 0, G, yT, wall, bw, G);
+    band(F, B.plain, 0, 0, W, 0, yT, H + P, wall);
+    for (let f = 0; f < nf; f++) sills(F, B.plain, 0, nb, bw, G + f * 3.5, trim);
+  }
+  ledge(F, B.plain, -0.05, W + 0.05, -0.34, 0, H - 0.12, H + 0.08, trim);
+  // sides and back (floors aligned with the front)
+  for (const [a0, b0, a1, b1, len, n, w] of [[W, 0, W, D, D, nd, bd], [W, D, 0, D, W, nb, bw], [0, D, 0, 0, D, nd, bd]]) {
+    facade(F, upperB, a0, b0, a1, b1, 0, yT, wall, w, G);
+    band(F, B.plain, a0, b0, a1, b1, yT, H + P, wall);
+  }
+  F.top(B.roof, 0, W, 0, D, H, C("#6e6a64"));
+  parapetRing(F, B.plain, W, D, H, P, wall);
+  if (escape) ironEscape(F, B.plain, (nb - 0.5) * bw, Array.from({ length: nf }, (_, f) => G + f * 3.5 + 0.02));
+  // corner neon blade on walk-ups only (it needs a wall to hang on)
+  if (blade && nf) F.vblade(B.blades, B.plain, kit, blade, 0.3, 0, G + 0.3, Math.min(G + 3.4, yT + 0.2), 0.95, C("#ffffff"));
+  clutter(kit, F, R, 0.4, W - 0.4, Math.max(0.4, D * 0.3), D - 0.4, H);
+  return { h: H + P, solid: [[0, W, 0, D, H + P]], doors };
 }
 
 export function apartment(kit, F, W, D, R, o = {}) {
-  const B = kit.B, fl = o.floors || 3 + ((R() * 5) | 0), H = fl * 3.5;
+  // NOTE: shared-RNG calls (R) are made in exactly the same order/count as before; new detail uses a local RNG
+  const B = kit.B, fl = o.floors || 3 + ((R() * 5) | 0);
   const wall = C(pick(R, PALETTES.stucco), R() * 0.14), rail = C(pick(R, PALETTES.trim));
   const shop = R() < 0.55, upperB = R() < 0.45 ? B.tenement : B.stucco;
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
-  F.wall(shop ? B.shop : upperB, 0, 0, W, 0, 0, 3.5, wall, 16, shop ? 3.5 : 14);
-  F.wall(upperB, 0, 0, W, 0, 3.5, H, wall);
-  F.wall(upperB, W, 0, W, D, 0, H, wall); F.wall(upperB, W, D, 0, D, 0, H, wall); F.wall(upperB, 0, D, 0, 0, 0, H, wall);
-  F.top(B.roof, 0, W, 0, D, H, C("#6e6a64"));
   const escape = fl >= 3 && W > 12 && R() < 0.55;
-  for (let f = 1; f < fl; f++) for (let u = 2; u + 3 < W; u += 8) {
-    if (escape && u + 3.2 > W - 3.4) continue;   // never overlap the fire escape bay
-    F.slab(B.plain, B.plain, u, u + 3.2, -1.2, 0, f * 3.5, f * 3.5 + 0.18, C("#b5afa4"));
-    F.slab(B.plain, B.plain, u, u + 3.2, -1.2, -1.1, f * 3.5 + 0.18, f * 3.5 + 1.05, rail);
-  }
-  if (escape) fireEscape(kit, F, W - 3.2, 0, fl);
+  const names = []; if (shop) for (let u = 0.5; u < W - 3; u += 9) names.push(pick(R, SIGNS.shop));
+  const tank = R() < 0.65 && W > 7 && D > 7 ? [R(), R()] : null;
+  const L = lrand(F, W, D, 23), sk = o.skirt || 0;
+  const G = 4.15, nf = fl - 1, yT = G + nf * 3.5, H = yT + 0.45, P = 0.8;
+  const trim = C(pick(L, ["#D6D0C4", "#C8C0B2", "#E2DCCE"])), kick = wall.clone().multiplyScalar(0.6);
+  const [nb, bw] = bays(W), [nd, bd] = bays(D);
+  const li = nb % 2 ? (nb - 1) / 2 : nb / 2 - (L() < 0.5 ? 1 : 0);   // lobby bay
+  const esc = escape ? nb - 1 : -1, balc = L() < 0.7;
+  F.skirt(B.concrete, 0, W, 0, D, sk);
   const doors = [];
-  if (shop) for (let u = 0.5; u < W - 3; u += 9) {
-    const name = pick(R, SIGNS.shop);
-    F.sign3D(B.signs, B.plain, kit, sign(kit, name), u, u + 5, -0.18, 2.9, 3.45, C("#ffffff"));
-    doors.push({ u: u + 2.5, v: 0, kind: SHOP_KIND[name] || "store", name: title(name), u0: Math.max(0, u - 0.5), u1: Math.min(W, u + 5.5), depth: D, face: "shop", ws: 0 });
-  }
-  const lu = shop ? (doors.length > 1 ? (doors[0].u + doors[1].u) / 2 : W - 1.6) : W / 2;
-  const lu0 = shop ? (doors.length > 1 ? doors[0].u1 : Math.max(0, W - 3.2)) : 0;
-  const lu1 = shop ? (doors.length > 1 ? doors[1].u0 : W) : W;
-  if (lu > 1 && lu < W - 1 && lu1 - lu0 > 2) doors.push({ u: (lu0 + lu1) / 2, v: 0, kind: "apartment", name: "Apartments", u0: lu0, u1: lu1, depth: D, face: shop ? "shop" : "stucco", ws: 0 });
-  parapet(kit, F, 0, W, 0, D, H, wall);
-  // proper 4-legged rooftop water tower (fixed from old 1-leg floating box)
-  if (R() < 0.65 && W > 7 && D > 7) {
-    const u = 2 + R() * (W - 6.5), v = 2 + R() * (D - 6.5);
-    for (const [du, dv] of [[0, 0], [1.8, 0], [0, 1.8], [1.8, 1.8]]) {
-      F.box(B.plain, null, u + du, u + du + 0.18, v + dv, v + dv + 0.18, H, H + 2.1, C("#3a3c40"), null, 4, 4);
+  // ---- ground storey
+  const lu0 = li * bw, lu1 = lu0 + bw, ldu = lu0 + bw / 2;
+  storefront(F, B, lu0 + 0.2, lu1 - 0.2, ldu, wall, kick);
+  for (const e of [lu0, lu1]) pier(F, B.plain, e - (e > 0 ? 0.2 : 0), e + (e < W ? 0.2 : 0), 0.22, 0, 3.6, trim);
+  ledge(F, B.plain, ldu - 1.4, ldu + 1.4, -1.1, 0, 2.95, 3.12, trim);       // entry canopy
+  if (shop) {
+    const groups = [[0, li], [li + 1, nb]], units = [];
+    for (const [g0, g1] of groups) { let k = g0; while (k < g1) { const n = g1 - k === 3 || g1 - k === 1 ? g1 - k : 2; units.push([k, k + n]); k += n; } }
+    units.forEach(([k0, k1], i) => {
+      const a = k0 * bw, b = k1 * bw, du = (a + b) / 2, name = names[i % names.length];
+      storefront(F, B, a + 0.2, b - 0.2, du, wall, kick);
+      if (L() < 0.6) awning(F, B.awning, a + 0.3, b - 0.3, 3.0, 1.3, 0.5, C(pick(L, PALETTES.awning)));
+      const sw = Math.min(b - a - 0.9, 4.6);
+      F.sign3D(B.signs, B.plain, kit, sign(kit, name), du - sw / 2, du + sw / 2, -0.2, 3.16, 3.9, C("#ffffff"));
+      doors.push({ u: du, v: 0, kind: SHOP_KIND[name] || "store", name: title(name), u0: a, u1: b, depth: D, face: "shop", ws: 0 });
+      for (const e of [a, b]) if (e !== lu0 && e !== lu1) pier(F, B.plain, Math.max(0, e - 0.2), Math.min(W, e + 0.2), 0.14, 0, 3.6, wall);
+    });
+    band(F, B.plain, 0, 0, W, 0, 3.6, G, wall);
+  } else {
+    for (const [a, b] of [[0, lu0], [lu1, W]]) if (b - a > 0.1) {
+      facade(F, upperB, a, 0, b, 0, 0.65, G, wall, bw, 0.65);
+      band(F, B.plain, a, 0, b, 0, 0, 0.65, kick);
     }
-    F.arc(B.wood, u + 0.98, v + 0.98, 1.45, 0, Math.PI * 2, H + 2.1, H + 4.4, C("#8c7358"), B.shingle, C("#4a4c50"), 8, 6, 4);
+    band(F, B.plain, lu0, 0, lu1, 0, 3.6, G, wall);
   }
-  F.box(B.concrete, B.roof, W - 4, W - 1, D - 4, D - 1, H, H + 2.6, wall, C("#6e6a64"), 4, 4);
-  return { h: H + 4.5, doors };
+  doors.push({ u: ldu, v: 0, kind: "apartment", name: "Apartments", u0: lu0, u1: lu1, depth: D, face: shop ? "shop" : "stucco", ws: 0 });
+  // ---- upper floors: whole bays, balconies stacked over alternate windows, sills elsewhere
+  ledge(F, B.plain, -0.05, W + 0.05, -0.22, 0, G - 0.15, G, trim);
+  facade(F, upperB, 0, 0, W, 0, G, yT, wall, bw, G);
+  const hasBalc = (k) => balc && k % 2 === 1 && k !== esc;
+  for (let f = 0; f < nf; f++) {
+    const yb = G + f * 3.5;
+    sills(F, B.plain, 0, nb, bw, yb, trim, (k) => hasBalc(k));
+    for (let k = 0; k < nb; k++) if (hasBalc(k)) {
+      const c = (k + 0.5) * bw, a = c - 1.35, b = c + 1.35;
+      ledge(F, B.plain, a, b, -1.15, 0, yb + 0.02, yb + 0.18, C("#b5afa4"));
+      band(F, B.plain, a, -1.15, b, -1.15, yb + 0.18, yb + 1.05, rail);
+      band(F, B.plain, a, 0, a, -1.15, yb + 0.18, yb + 1.05, rail); band(F, B.plain, b, -1.15, b, 0, yb + 0.18, yb + 1.05, rail);
+    }
+  }
+  if (escape) ironEscape(F, B.plain, (nb - 0.5) * bw, Array.from({ length: nf }, (_, f) => G + f * 3.5 + 0.02));
+  // ---- crown
+  band(F, B.plain, 0, 0, W, 0, yT, H + P, wall);
+  ledge(F, B.plain, -0.08, W + 0.08, -0.4, 0, H - 0.14, H + 0.08, trim);
+  for (const [a0, b0, a1, b1, w] of [[W, 0, W, D, bd], [W, D, 0, D, bw], [0, D, 0, 0, bd]]) {
+    facade(F, upperB, a0, b0, a1, b1, 0, yT, wall, w, G);
+    band(F, B.plain, a0, b0, a1, b1, yT, H + P, wall);
+  }
+  F.top(B.roof, 0, W, 0, D, H, C("#6e6a64"));
+  parapetRing(F, B.plain, W, D, H, P, wall);
+  // rooftop: stair hut back-right, water tank set back on the left, AC clutter front-right
+  stairHut(F, kit, W - 4.2, W - 1.0, D - 4.2, D - 1.0, H, wall);
+  let th = H;
+  if (tank && W >= 14) {
+    const u = 1.1 + tank[0] * Math.max(0, W * 0.5 - 4.2), v = Math.max(1.1, D * 0.45) + tank[1] * Math.max(0, D - 3.1 - Math.max(1.1, D * 0.45));
+    waterTower(F, kit, u, Math.min(v, D - 3.1), H); th = H + 5.2;
+  }
+  clutter(kit, F, L, W * 0.5, W - 0.4, 0.4, D - 4.6, H);
+  return { h: Math.max(H + 2.75, th), doors };
 }
 
 export function theatre(kit, F, W, D, R, o = {}) {
-  const B = kit.B, H = 13.5, wall = C("#B28C72");
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
-  F.box(B.brick, B.roof, 0, W, 0, D, 0, H, wall, C("#6e6a64"));
-  F.wall(B.shop, 2, -0.02, W - 2, -0.02, 0, 3.6, wall, 16, 3.6);
-  F.slab(B.plain, B.plain, 0.8, W - 0.8, -3.2, 0, 3.6, 4.35, C("#D8D0C2"));
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "PALM SQUARE THEATRE"), 1.6, W - 1.6, -3.22, 4.35, 6.2, C("#ffffff"));
-  const doors = [{ u: W / 2, v: 0, kind: "theatre", name: "Palm Square Theatre", u0: 0, u1: W, depth: D, face: "shop", ws: 2 }];
-  F.vblade(B.blades, B.plain, kit, "THEATRE", W / 2, 0, 6.4, H + 3.6, 1.55, C("#ffffff"));
-  return { h: H + 4, doors };
+  const B = kit.B, H = 13.5, wall = C("#B28C72"), face = C("#D2B48E"), trim = C("#E6DCC6"), red = C("#7A1E1E"), dark = C("#2a2422");
+  const sk = o.skirt || 0, du = W / 2, P = 1.0;
+  F.skirt(B.concrete, 0, W, 0, D, sk);
+  // brick flanks & back with whole bays; the street front is a smooth deco stucco face
+  const [, bd] = bays(D), [, bw] = bays(W);
+  for (const [a0, b0, a1, b1, w] of [[W, 0, W, D, bd], [W, D, 0, D, bw], [0, D, 0, 0, bd]]) {
+    facade(F, B.brick, a0, b0, a1, b1, 0, H - 0.5, wall, w, -0.5);
+    band(F, B.plain, a0, b0, a1, b1, H - 0.5, H + P, wall);
+  }
+  // ground: glass entrance doors in the middle, lit poster cases either side, piers at the ends
+  storefront(F, B, du - 4.4, du + 4.4, du, face, dark);
+  for (const [a, b] of [[0, du - 4.4], [du + 4.4, W]]) band(F, B.plain, a, 0, b, 0, 0, 3.7, face);
+  for (const pu of [1.7, 4.3, W - 6.1, W - 3.5]) {
+    F.box(B.plain, B.plain, pu - 0.1, pu + 1.9, -0.14, 0, 0.75, 2.85, dark, dark, 4, 4, "flr");
+    quad(F, B.lamp, pu + 0.05, -0.15, pu + 1.75, -0.15, 0.9, 2.7, C("#e8c890"), 0, 1, 0, 1, false);
+  }
+  for (const e of [0, du - 4.4, du + 4.4, W]) pier(F, B.plain, Math.max(0, e - 0.3), Math.min(W, e + 0.3), 0.2, 0, 3.7, trim);
+  // upper face with deco pilasters
+  // upper face: plain band over the marquee, brick window bays either side of a smooth centre panel
+  const fb = W / 5, yw = 6.5;
+  band(F, B.plain, 0, 0, W, 0, 3.7, yw, face);
+  for (const [a, b] of [[0, 2 * fb], [3 * fb, W]]) facade(F, B.brick, a, 0, b, 0, yw, H, wall, fb, yw);
+  band(F, B.plain, 2 * fb, 0, 3 * fb, 0, yw, H, face);
+  band(F, B.plain, 0, 0, W, 0, H, H + P, face);
+  for (const y of [yw - 0.12]) ledge(F, B.plain, 0, W, -0.22, 0, y, y + 0.14, trim);
+  for (const pu of [0.0, fb - 0.3, 2 * fb - 0.3, 3 * fb - 0.3, 4 * fb - 0.3, W - 0.6]) pier(F, B.plain, Math.max(0, pu), Math.min(W, pu + 0.6), 0.3, 4.6, H + P + 0.3, trim);
+  for (const fu of [du - 1.7, du + 1.4]) pier(F, B.plain, fu, fu + 0.3, 0.35, 6.8, H + 4.2, trim);
+  ledge(F, B.plain, -0.1, W + 0.1, -0.35, 0, H + P, H + P + 0.25, trim);
+  // stepped central pylon the vertical blade hangs from
+  F.box(B.plain, B.plain, du - 2.6, du + 2.6, 0, 1.4, H, H + 4.2, face, trim, 4, 4);
+  F.box(B.plain, B.plain, du - 1.6, du + 1.6, 0.1, 1.2, H + 4.2, H + 4.9, trim, trim, 4, 4);
+  F.top(B.roof, 0, W, 0, D, H, C("#6e6a64"));
+  parapetRing(F, B.plain, W, D, H, P + 0.25, wall);
+  // marquee: canopy box, chaser-light strips, soffit lamps, readerboard, tie rods
+  const m0 = 2.2, m1 = W - 2.2;
+  F.box(B.plain, B.plain, m0, m1, -3.2, 0, 3.75, 4.45, red, dark, 4, 4, "flr");
+  F.under(B.plain, m0, m1, -3.2, 0, 3.75, C("#d8cfbe"));
+  for (const y of [3.8, 4.3]) quad(F, B.lamp, m0, -3.22, m1, -3.22, y, y + 0.1, C("#ffe6a0"), 0, 1, 0, 1, false);
+  for (let i = 0; i < 5; i++) { const lu = m0 + 1.4 + i * (m1 - m0 - 2.8) / 4; F.under(B.lamp, lu - 0.35, lu + 0.35, -2.2, -1.5, 3.73, C("#fff0c8")); }
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "PALM SQUARE THEATRE"), du - 4.8, du + 4.8, -3.0, 4.5, 6.45, C("#ffffff"));
+  for (const [lu, wu] of [[m0 + 0.6, m0 + 0.6], [m1 - 0.6, m1 - 0.6]]) rod(F, B.plain, [lu, -2.9, 4.45], [wu, -0.05, 6.3], 0.12, IRON);
+  F.vblade(B.blades, B.plain, kit, "THEATRE", du, 0, 6.8, H + 3.8, 1.55, C("#ffffff"));
+  // ticket booth tucked beside the doors
+  F.box(B.plain, B.plain, du - 3.9, du - 2.3, -1.3, 0, 0, 2.6, trim, red, 4, 4, "flr");
+  quad(F, B.lamp, du - 3.75, -1.31, du - 2.45, -1.31, 1.2, 2.1, C("#f2d8a0"), 0, 1, 0, 1, false);
+  const solid = [[0, W, 0, D, H + 4.9], [du - 3.9, du - 2.3, -1.3, 0, 2.6]];
+  const doors = [{ u: du, v: 0, kind: "theatre", name: "Palm Square Theatre", u0: 0, u1: W, depth: D, face: "shop", ws: 2 }];
+  return { h: H + 4.9, solid, doors };
 }
 
 export function gasStation(kit, F, W, D, R, o = {}) {
-  const B = kit.B, sh = 10;
-  F.skirt(B.concrete, 2, W - 2, D - sh, D - 1, o.skirt || 0);
-  F.box(B.shop, B.roof, 2, W - 2, D - sh, D - 1, 0, 3.9, C("#DAD3C6"), C("#6e6a64"), 16, 3.9);
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "GAS OPEN 24"), W / 2 - 3.4, W / 2 + 3.4, D - sh - 0.18, 3.95, 4.95, C("#ffffff"));
-  const c0 = 3, c1 = D - sh - 3;
-  // canopy fascia + bright underside lamps
-  F.slab(B.plain, B.plain, 2.5, W - 2.5, c0, c1, 4.6, 5.35, C("#9A2B20"));
-  F.slab(B.plain, B.plain, 2.7, W - 2.7, c0 + 0.2, c1 - 0.2, 4.5, 4.6, C("#D6D2C8"));
-  const sk = o.skirt || 0, solid = [[2, W - 2, D - sh, D - 1, 3.9]], avoid = [];
-  for (const [u, v] of [[4.8, c0 + 2], [W - 4.8, c0 + 2], [4.8, c1 - 2], [W - 4.8, c1 - 2]]) {
-    F.box(B.plain, null, u - 0.28, u + 0.28, v - 0.28, v + 0.28, -sk, 4.6, C("#c4c0b8"), null, 8, 8);
-    solid.push([u - 0.28, u + 0.28, v - 0.28, v + 0.28, 4.6]); avoid.push([u - 0.4, u + 0.4, v - 0.4, v + 0.4]);
-  }
-  // detailed concrete pump islands & fuel dispensers
-  for (let u = 7; u < W - 6; u += 6.5) {
-    const vm = (c0 + c1) / 2;
-    F.skirt(B.concrete, u - 0.7, u + 1.5, vm - 1.2, vm + 1.2, sk);
-    F.slab(B.concrete, B.concrete, u - 0.7, u + 1.5, vm - 1.2, vm + 1.2, 0, 0.2, C("#9c968c"));
-    avoid.push([u - 0.8, u + 1.6, vm - 1.3, vm + 1.3]);
-    F.box(B.plain, B.plain, u, u + 0.8, vm - 0.42, vm + 0.42, 0.2, 1.75, C("#d0ccc4"), C("#9A2B20"), 8, 8);
-    F.box(B.lamp, null, u + 0.12, u + 0.68, vm - 0.44, vm - 0.42, 1.15, 1.5, C("#a8e8d0"), null, 4, 4);
-    solid.push([u - 0.5, u + 1.3, vm - 0.8, vm + 0.8, 1.75]);
-  }
-  // price totem pole
-  F.box(B.plain, B.plain, 0.6, 1.0, 0.6, 1.0, -sk, 6.4, C("#2a2d32"), C("#2a2d32"), 8, 8);
-  solid.push([0.6, 1.0, 0.6, 1.0, 6.4]); avoid.push([0.2, 3.5, 0.3, 1.2]);
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "GAS OPEN 24"), 0.2, 3.4, 0.5, 4.5, 6.2, C("#ffffff"));
+  const B = kit.B, sh = 10, sk = o.skirt || 0, kv = D - sh, red = C("#9A2B20"), white = C("#E4E0D6"), kw = C("#DAD3C6");
+  // ---- kiosk: glazed front, red fascia, roof overhang, ice chest & propane cage
+  const k0 = 2, k1 = W - 2, du = W / 2;
+  F.skirt(B.concrete, k0, k1, kv, D - 1, sk);
+  const K = shifted(F, 0, kv);
+  storefront(K, B, k0 + 0.3, k1 - 0.3, du, kw, C("#7a7468"));
+  for (const e of [k0, k1]) pier(K, B.plain, e - (e === k0 ? 0 : 0.3), e + (e === k0 ? 0.3 : 0), 0.12, 0, 3.6, kw);
+  band(F, B.plain, k0, kv, k1, kv, 3.6, 4.4, red);
+  for (const [a0, b0, a1, b1] of [[k1, kv, k1, D - 1], [k1, D - 1, k0, D - 1], [k0, D - 1, k0, kv]]) F.wall(B.plain, a0, b0, a1, b1, 0, 3.6, kw, 4, 4);
+  for (const [a0, b0, a1, b1] of [[k1, kv, k1, D - 1], [k1, D - 1, k0, D - 1], [k0, D - 1, k0, kv]]) band(F, B.plain, a0, b0, a1, b1, 3.6, 4.4, red);
+  F.top(B.roof, k0, k1, kv, D - 1, 4.4, C("#6e6a64"));
+  F.box(B.plain, B.plain, k0 - 0.3, k1 + 0.3, kv - 1.0, kv, 4.4, 4.62, white, white, 4, 4, "flr"); F.under(B.plain, k0 - 0.3, k1 + 0.3, kv - 1.0, kv, 4.4, white);
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "GAS OPEN 24"), du - 3.0, du + 3.0, kv - 0.2, 3.7, 4.3, C("#ffffff"));
+  F.box(B.plain, B.plain, k0 + 1.0, k0 + 2.6, kv - 0.9, kv, 0, 1.1, C("#e8ecee"), C("#c8ccd0"), 4, 4, "flr");
+  F.box(B.plain, B.plain, k1 - 2.4, k1 - 0.8, kv - 1.0, kv, 0, 1.7, C("#3a4a3c"), C("#3a4a3c"), 4, 4, "flr");
+  const solid = [[k0, k1, kv, D - 1, 4.62], [k0 + 1.0, k0 + 2.6, kv - 0.9, kv, 1.1], [k1 - 2.4, k1 - 0.8, kv - 1.0, kv, 1.7]], avoid = [];
+  // ---- canopy: white deck, red stripe all round, lamp panels underneath
+  const c0 = 3, c1 = kv - 3, a0 = 2.5, a1 = W - 2.5, cy = 4.6, ct = 5.45;
+  F.box(B.plain, B.plain, a0, a1, c0, c1, cy, ct, white, C("#bcb8b0"), 4, 4);
+  F.under(B.plain, a0, a1, c0, c1, cy, C("#d6d2c8"));
+  const sy0 = cy + 0.25, sy1 = cy + 0.55;
+  band(F, B.plain, a0, c0 - 0.02, a1, c0 - 0.02, sy0, sy1, red); band(F, B.plain, a1 + 0.02, c0, a1 + 0.02, c1, sy0, sy1, red);
+  band(F, B.plain, a1, c1 + 0.02, a0, c1 + 0.02, sy0, sy1, red); band(F, B.plain, a0 - 0.02, c1, a0 - 0.02, c0, sy0, sy1, red);
+  const vm = (c0 + c1) / 2, isl = [];
+  for (let u = 7; u < W - 6; u += 6.5) isl.push(u + 0.4);
+  for (const iu of isl) for (const lv of [vm - 2.6, vm + 2.6]) F.under(B.lamp, iu - 1.6, iu + 1.6, lv - 0.6, lv + 0.6, cy - 0.02, C("#fff4d8"));
+  // ---- pump islands (long, along the fuelling lanes), dispensers, bollards, canopy columns
+  isl.forEach((iu, i) => {
+    F.skirt(B.concrete, iu - 0.6, iu + 0.6, vm - 2.3, vm + 2.3, sk);
+    F.slab(B.concrete, B.concrete, iu - 0.6, iu + 0.6, vm - 2.3, vm + 2.3, 0, 0.2, C("#9c968c"));
+    avoid.push([iu - 0.8, iu + 0.8, vm - 2.5, vm + 2.5]);
+    F.box(B.plain, B.plain, iu - 0.35, iu + 0.35, vm - 0.55, vm + 0.55, 0.2, 1.7, C("#d0ccc4"), red, 4, 4);
+    F.box(B.plain, B.plain, iu - 0.38, iu + 0.38, vm - 0.58, vm + 0.58, 1.7, 2.05, red, red, 4, 4);
+    for (const s of [-1, 1]) quad(F, B.lamp, iu + s * 0.36, vm - s * 0.38, iu + s * 0.36, vm + s * 0.38, 1.1, 1.45, C("#a8e8d0"), 0, 1, 0, 1, false);
+    solid.push([iu - 0.6, iu + 0.6, vm - 2.3, vm + 2.3, 2.05]);
+    const outer = i === 0 || i === isl.length - 1;
+    for (const pv of [vm - 1.85, vm + 1.85]) {
+      if (outer) { F.box(B.plain, null, iu - 0.25, iu + 0.25, pv - 0.25, pv + 0.25, 0.2, cy, C("#c4c0b8"), null, 4, 4); solid.push([iu - 0.25, iu + 0.25, pv - 0.25, pv + 0.25, cy]); }
+      else F.box(B.plain, B.plain, iu - 0.12, iu + 0.12, pv - 0.12, pv + 0.12, 0.2, 1.1, C("#d8b02a"), C("#d8b02a"), 4, 4);
+    }
+  });
+  // ---- price pylon: two legs, price panel with lit rows, logo sign on top
+  for (const lu of [0.45, 3.15]) { F.box(B.plain, null, lu, lu + 0.3, 0.6, 0.9, -sk, 4.4, C("#2a2d32"), null, 4, 4); solid.push([lu, lu + 0.3, 0.6, 0.9, 6.3]); }
+  F.box(B.plain, B.plain, 0.3, 3.6, 0.55, 0.95, 2.4, 4.4, C("#1e2024"), C("#1e2024"), 4, 4);
+  for (const y of [2.65, 3.25, 3.85]) quad(F, B.lamp, 0.6, 0.53, 3.3, 0.53, y, y + 0.35, C("#ffb040"), 0, 1, 0, 1, false);
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "GAS OPEN 24"), 0.3, 3.6, 0.5, 4.5, 6.15, C("#ffffff"));
+  F.box(B.plain, B.plain, 0.2, 3.7, 0.5, 0.92, 6.23, 6.4, red, red, 4, 4);
+  avoid.push([0.1, 3.8, 0.3, 1.2]);
   return {
-    h: 5.4, lot: { u0: 1, u1: W - 1, v0: 1, v1: D - sh - 0.5, avoid }, solid,
-    doors: [{ u: W / 2, v: D - sh, kind: "store", name: "Gas Open 24", u0: 2, u1: W - 2, depth: sh - 1, face: "shop", ws: 2 }]
+    h: 5.45, lot: { u0: 1, u1: W - 1, v0: 1, v1: kv - 1.5, avoid }, solid,
+    doors: [{ u: du, v: kv, kind: "store", name: "Gas Open 24", u0: 2, u1: W - 2, depth: sh - 1, face: "shop", ws: 2 }]
   };
 }
 
@@ -432,34 +565,55 @@ export function house(kit, F, W, D, R, o = {}) {
 
 /* ---------- 5 Authored Landmarks (Hospital, Precinct, Club Velvet, Gun Shop, Chop Shop) ---------- */
 export function hospital(kit, F, W, D, R, o = {}) {
-  const B = kit.B, H = 15, main = C("#CED4D6"), accent = C("#2E6D76"), red = C("#B82626");
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
-  // 4-story brutalist medical block
-  F.wall(B.shop, 0, 0, W, 0, 0, 3.8, main, 16, 3.8);
-  F.wall(B.concrete_wall, 0, 0, W, 0, 3.8, H, main);
-  F.wall(B.concrete_wall, W, 0, W, D, 0, H, main);
-  F.wall(B.concrete_wall, W, D, 0, D, 0, H, main);
-  F.wall(B.concrete_wall, 0, D, 0, 0, 0, H, main);
+  const B = kit.B, FH = 3.8, H = FH * 4, main = C("#CED4D6"), white = C("#E8ECEC"), accent = C("#2E6D76"), red = C("#B82626");
+  const sk = o.skirt || 0, du = W / 2, P = 1.0, T = 3.2;   // T = width of the white stair towers at each end
+  F.skirt(B.concrete, 0, W, 0, D, sk);
+  // ---- front: glazed lobby, concrete wings, floors aligned to the 3.8 m bands
+  const [, bw] = bays(W - 2 * T, 3.6), [, bd] = bays(D);
+  storefront(F, B, du - 5, du + 5, du, main, C("#8c9498"), FH);
+  for (const [a, b] of [[T, du - 5], [du + 5, W - T]]) facade(F, B.concrete_wall, a, 0, b, 0, 0, FH, main, bw, 0, FH);
+  facade(F, B.concrete_wall, T, 0, W - T, 0, FH, H, main, bw, 0, FH);
+  for (const pu of [du - 5, du + 5]) pier(F, B.plain, pu - 0.25, pu + 0.25, 0.2, 0, FH, white);
+  band(F, B.plain, T, 0, W - T, 0, H, H + P, main);
+  // end stair towers rise above the parapet; bands run between them (and stop either side of the cross)
+  for (const [a, b] of [[0, T], [W - T, W]]) {
+    F.box(B.plain, B.plain, a, b, -0.6, 0, 0, H + P + 1.4, white, white, 4, 4, "flr");
+    for (let f = 0; f < 4; f++) quad(F, B.glass, a + 1.1, -0.62, b - 1.1, -0.62, f * FH + 1.0, f * FH + 3.2, C("#9fb8c4"), 0, 1, 0, 1, false);
+  }
+  for (let f = 1; f < 4; f++) {
+    const y = f * FH, segs = f === 1 ? [[T, W - T]] : [[T, du - 2.9], [du + 2.9, W - T]];
+    for (const [a, b] of segs) ledge(F, B.plain, a, b, -0.35, 0, y - 0.15, y + 0.15, accent);
+  }
+  // ---- sides & back
+  for (const [a0, b0, a1, b1, w] of [[W, 0, W, D, bd], [W, D, 0, D, bw], [0, D, 0, 0, bd]]) {
+    facade(F, B.concrete_wall, a0, b0, a1, b1, 0, H, main, w, 0, FH);
+    band(F, B.plain, a0, b0, a1, b1, H, H + P, main);
+  }
   F.top(B.roof, 0, W, 0, D, H, C("#5c6064"));
-  // turquoise horizontal window bands & rooftop parapet
-  for (let f = 1; f < 4; f++) F.slab(B.plain, B.plain, -0.25, W + 0.25, -0.35, 0.05, f * 3.8 - 0.15, f * 3.8 + 0.15, accent);
-  parapet(kit, F, 0, W, 0, D, H, main);
-  // ambulance ER drive-under canopy + columns
-  const du = W / 2;
-  F.slab(B.plain, B.plain, du - 6.5, du + 6.5, -4.8, 0, 3.7, 4.3, C("#E2E6E8"));
-  F.slab(B.plain, B.plain, du - 6.5, du + 6.5, -4.9, -4.65, 3.75, 4.25, red);
-  for (const pu of [du - 6.0, du + 5.7]) F.box(B.concrete, null, pu, pu + 0.35, -4.5, -4.15, -(o.skirt || 0), 3.7, main, null, 4, 4);
-  // illuminated red medical cross on facade + ER marquee
-  F.box(B.lamp, B.lamp, du - 0.55, du + 0.55, -0.25, 0.05, 8.2, 12.6, red, red, 4, 4);
-  F.box(B.lamp, B.lamp, du - 2.2, du + 2.2, -0.25, 0.05, 9.85, 10.95, red, red, 4, 4);
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "MARLOWE GENERAL EMERGENCY"), du - 5.5, du + 5.5, -4.95, 4.35, 5.55, C("#ffffff"));
-  clutter(kit, F, R, 2, W - 2, 2, D - 2, H);
-  const solid = [
-    [0, W, 0, D, H + 1.5],
-    [du - 6.0, du - 5.65, -4.5, -4.15, 4.3],
-    [du + 5.7, du + 6.05, -4.5, -4.15, 4.3]
-  ];
-  return { h: H + 1.5, solid, doors: [{ u: du, v: 0, kind: "hospital", name: "Marlowe General ER", u0: 0, u1: W, depth: D, face: "shop", ws: 0 }] };
+  parapetRing(F, B.plain, W, D, H, P, main);
+  // ---- ER drive-under canopy, red fascia, sign standing on it, columns at the outer corners
+  const e0 = du - 7, e1 = du + 7;
+  F.box(B.plain, B.plain, e0, e1, -5.0, 0, 3.95, 4.55, white, C("#b8bcbe"), 4, 4, "flr");
+  F.under(B.plain, e0, e1, -5.0, 0, 3.95, C("#dfe3e4"));
+  for (const [a0, b0, a1, b1] of [[e0, -5.02, e1, -5.02], [e1 + 0.02, -5.0, e1 + 0.02, 0], [e0 - 0.02, 0, e0 - 0.02, -5.0]]) band(F, B.plain, a0, b0, a1, b1, 4.08, 4.34, red);
+  for (const lu of [du - 4, du, du + 4]) F.under(B.lamp, lu - 0.8, lu + 0.8, -3.2, -1.8, 3.93, C("#f4f8ff"));
+  const cols = [[e0 + 0.4, -4.6], [e1 - 0.85, -4.6]];
+  for (const [pu, pv] of cols) F.box(B.concrete, null, pu, pu + 0.45, pv, pv + 0.45, -sk, 3.95, main, null, 4, 4);
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "MARLOWE GENERAL EMERGENCY"), du - 5.5, du + 5.5, -4.95, 4.62, 5.9, C("#ffffff"));
+  // ---- lit red cross on a white plate
+  F.box(B.plain, B.plain, du - 2.7, du + 2.7, -0.22, 0, 7.95, 12.95, white, white, 4, 4, "flr");
+  F.box(B.lamp, B.lamp, du - 0.6, du + 0.6, -0.34, -0.22, 8.4, 12.5, red, red, 4, 4, "flr");
+  for (const [a, b] of [[du - 2.2, du - 0.6], [du + 0.6, du + 2.2]]) F.box(B.lamp, B.lamp, a, b, -0.34, -0.22, 9.85, 11.05, red, red, 4, 4, "flr");
+  // ---- roof: mechanical penthouse, helipad with an H, AC units in front of the penthouse
+  F.box(B.metal, B.roof, 3.6, 10.6, D - 8, D - 2, H, H + 3.2, C("#a8aca8"), C("#5c6064"), 8, 6);
+  const hp0 = W - 12.5, hp1 = W - 3.5, hv0 = 4.5, hv1 = 13.5, hy = H + 0.3;
+  F.box(B.concrete, B.concrete, hp0, hp1, hv0, hv1, H, hy, C("#8c8c88"), C("#7a7c7a"), 4, 4);
+  const hm = (hp0 + hp1) / 2, hvm = (hv0 + hv1) / 2;
+  for (const [a, b, c, d] of [[hm - 2, hm - 1.3, hvm - 2.5, hvm + 2.5], [hm + 1.3, hm + 2, hvm - 2.5, hvm + 2.5], [hm - 1.3, hm + 1.3, hvm - 0.35, hvm + 0.35]]) F.top(B.plain, a, b, c, d, hy + 0.02, white);
+  for (const [a, b, c, d] of [[hp0, hp1, hv0, hv0 + 0.3], [hp0, hp1, hv1 - 0.3, hv1], [hp0, hp0 + 0.3, hv0 + 0.3, hv1 - 0.3], [hp1 - 0.3, hp1, hv0 + 0.3, hv1 - 0.3]]) F.top(B.plain, a, b, c, d, hy + 0.02, C("#d8b02a"));
+  clutter(kit, F, R, 3.6, hp0 - 0.6, 1.0, D - 8.6, H);
+  const solid = [[0, W, 0, D, H + P + 1.4], ...cols.map(([pu, pv]) => [pu, pu + 0.45, pv, pv + 0.45, 4.55])];
+  return { h: H + P + 1.4, solid, doors: [{ u: du, v: 0, kind: "hospital", name: "Marlowe General ER", u0: 0, u1: W, depth: D, face: "shop", ws: 0 }] };
 }
 
 export function precinct(kit, F, W, D, R, o = {}) {
@@ -525,18 +679,28 @@ export function club(kit, F, W, D, R, o = {}) {
 }
 
 export function gunshop(kit, F, W, D, R, o = {}) {
-  const B = kit.B, H = 5.4, wall = C("#7c7468");
-  F.skirt(B.concrete, 0, W, 0, D, o.skirt || 0);
-  F.box(B.brick, B.roof, 0, W, 0, D, 0, H, wall, C("#585450"));
-  F.wall(B.shop, 1, -0.02, W - 1, -0.02, 0, 3.5, wall, 16, 3.5);
-  // steel security shutter grille accent over display bays
-  for (const gu of [1.4, W - 4.2]) F.box(B.door, null, gu, gu + 2.8, -0.1, 0, 0.9, 2.7, C("#4a4e54"), null, 4, 4);
-  const du = W / 2;
-  F.slab(B.plain, B.plain, 0.5, W - 0.5, -1.6, 0, 3.5, 3.85, C("#2a2c30"));
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "KEYS GUN & TACKLE"), du - 4.4, du + 4.4, -1.65, 3.9, 5.1, C("#ffffff"));
-  F.vblade(B.blades, B.plain, kit, "GUNS", 1.2, 0, 4.0, H + 2.4, 1.2, C("#ffffff"));
-  parapet(kit, F, 0, W, 0, D, H, C("#4a4640"));
-  return { h: H + 2.4, doors: [{ u: du, v: 0, kind: "gunshop", name: "Keys Gun & Tackle", u0: 0, u1: W, depth: D, face: "shop", ws: 1 }] };
+  const B = kit.B, H = 5.4, wall = C("#A09886"), paint = C("#8a7f70"), iron = C("#1e2024"), sk = o.skirt || 0, du = W / 2;
+  F.skirt(B.concrete, 0, W, 0, D, sk);
+  // concrete-block shell and parapet; the front gets a raised false front carrying the sign and blade
+  for (const [a0, b0, a1, b1] of [[W, 0, W, D], [W, D, 0, D], [0, D, 0, 0]]) F.wall(B.concrete, a0, b0, a1, b1, 0, H + 0.7, wall, 4, 4);
+  F.top(B.roof, 0, W, 0, D, H, C("#585450"));
+  parapetRing(F, B.plain, W, D, H, 0.7, paint);
+  const FT = H + 2.1;
+  band(F, B.plain, 0, 0, W, 0, 3.4, FT, paint);
+  ledge(F, B.plain, -0.1, W + 0.1, -0.3, 0.3, FT, FT + 0.2, iron, true);
+  // barred display windows either side of the door, steel bulkheads, rolled-shutter housings
+  for (const [a, b] of [[0.9, du - 1.0], [du + 1.0, W - 0.9]]) {
+    storefront(F, B, a, b, null, wall, C("#4a4e54"), 3.4);
+    for (let u = a + 0.25; u < b - 0.1; u += 0.32) quad(F, B.plain, u, -0.14, u + 0.06, -0.14, 0.5, 2.6, iron, 0, 0.1, 0, 1, false);
+    for (const y of [0.5, 2.55]) F.box(B.plain, B.plain, a, b, -0.18, 0, y, y + 0.08, iron, iron, 4, 4, "f");
+    ledge(F, B.plain, a - 0.05, b + 0.05, -0.32, 0, 2.85, 3.25, C("#5a5e64"));
+  }
+  for (const [a, b] of [[0, 0.9], [du - 1.0, du + 1.0], [W - 0.9, W]]) band(F, B.plain, a, 0, b, 0, 0, 3.4, paint);
+  for (const [a, b] of [[0, 0.9], [W - 0.9, W]]) pier(F, B.concrete, a, b, 0.12, 0, 3.4, wall);
+  F.slab(B.plain, B.plain, 0.5, W - 0.5, -1.4, 0, 3.5, 3.8, C("#2a2c30"));
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "KEYS GUN & TACKLE"), du - 4.3, du + 4.3, -0.2, 4.35, 6.4, C("#ffffff"));
+  F.vblade(B.blades, B.plain, kit, "GUNS", 0.95, 0, 3.95, FT - 0.15, 1.2, C("#ffffff"));
+  return { h: FT + 0.2, solid: [[0, W, 0, D, FT + 0.2]], doors: [{ u: du, v: 0, kind: "gunshop", name: "Keys Gun & Tackle", u0: 0, u1: W, depth: D, face: "shop", ws: 1 }] };
 }
 
 export function chopshop(kit, F, W, D, R, o = {}) {
