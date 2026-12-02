@@ -4,7 +4,7 @@
     "title": "Offshore",
     "tagline": "Everything washes up eventually.",
     "studio": "Cloak Studios",
-    "city": "Marlowe Keys",
+    "city": "Vela Keys",
     "protagonist": "hollis",
     "startCash": 4820,
     "startTime": "23:20",
@@ -164,7 +164,7 @@
           "lines": [
             {
               "speaker": "forecast",
-              "text": "Winds northeast, ten to fifteen knots. High water, Marlowe Keys, twelve-eighteen."
+              "text": "Winds northeast, ten to fifteen knots. High water, Vela Keys, twelve-eighteen."
             },
             {
               "speaker": "hollis",
@@ -488,7 +488,7 @@
               "lines": [
                 {
                   "speaker": "forecast",
-                  "text": "Winds northeast, ten to fifteen knots. High water, Marlowe Keys, twelve-eighteen."
+                  "text": "Winds northeast, ten to fifteen knots. High water, Vela Keys, twelve-eighteen."
                 },
                 {
                   "speaker": "hollis",
@@ -3589,7 +3589,7 @@
         "the_flats"
       ],
       "brief": "Dead low at 2:10. Everything's coming up.",
-      "summary": "Saturday, 2:10 AM. The bay is gone, and half of Marlowe Keys is out on the flats with flashlights looking at what the water gave back. Hollis drives Bernie's yard truck out to the Knuckle, finds Manny's skiff in the mud and the orange capsule under the bow seat, and holds the wreck against Ashby's salvage crew until the tide turns. Then the water comes back fast, Ashby makes his last offer, and she has to get off the flats and decide who gets the box.",
+      "summary": "Saturday, 2:10 AM. The bay is gone, and half of Vela Keys is out on the flats with flashlights looking at what the water gave back. Hollis drives Bernie's yard truck out to the Knuckle, finds Manny's skiff in the mud and the orange capsule under the bow seat, and holds the wreck against Ashby's salvage crew until the tide turns. Then the water comes back fast, Ashby makes his last offer, and she has to get off the flats and decide who gets the box.",
       "requires": [
         "man_overboard"
       ],
@@ -4193,7 +4193,7 @@
     {
       "id": "pruitt",
       "name": "Detective Odette Pruitt",
-      "role": "Marine Recovery and Found Property, Marlowe Keys Public Safety. Everyone calls it the Wash-Up Desk.",
+      "role": "Marine Recovery and Found Property, Vela Keys Public Safety. Everyone calls it the Wash-Up Desk.",
       "faction": "public_safety",
       "look": "Rain jacket in all weather, reading glasses pushed up, a face like a bait shop after closing.",
       "voice": "Patient and level. Asks the second question first.",
@@ -4295,7 +4295,7 @@
     {
       "id": "tibbs",
       "name": "Chief Warren Tibbs",
-      "role": "Chief of Marlowe Keys Public Safety. Fishes with Ashby.",
+      "role": "Chief of Vela Keys Public Safety. Fishes with Ashby.",
       "faction": "public_safety"
     },
     {
@@ -4391,12 +4391,12 @@
     },
     {
       "id": "port_commission",
-      "name": "Marlowe Keys Port Commission",
+      "name": "Vela Keys Port Commission",
       "kind": "government"
     },
     {
       "id": "public_safety",
-      "name": "Marlowe Keys Public Safety",
+      "name": "Vela Keys Public Safety",
       "kind": "police",
       "street": "Safety"
     },

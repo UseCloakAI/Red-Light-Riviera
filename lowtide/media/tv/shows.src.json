@@ -14,7 +14,7 @@
   },
   "shows": [
     { "id": "news", "title": "WMK 6 News at Eleven", "set": "news", "lines": [
-      ["dale", "Good evening, Marlowe Keys. I'm Dale Vance, and this is W M K Six News at eleven. The only newscast legally allowed in this county.", 0.5],
+      ["dale", "Good evening, Vela Keys. I'm Dale Vance, and this is W M K Six News at eleven. The only newscast legally allowed in this county.", 0.5],
       ["dale", "Our top story. A tide warning for Tideline Beach tonight. Public Safety says stay off the sand. I say the sand was never your friend.", 0.5, "cut:story1"],
       ["dale", "At Port Salt, the longshore strike enters day three. Union steward Bernie Szabo says her people want a fair wage. Calvin Ashby says her people want to be careful. Draw your own conclusions. I've drawn mine. They're in my lawyer's safe.", 0.5, "cut:story2"],
       ["dale", "And in lighter news, a man on Ashby Boulevard was arrested for getting intimate with a parking meter. He told officers it was consensual. The meter has declined to comment.", 0.6, "cut:story3"],
@@ -28,7 +28,7 @@
     { "id": "cola", "title": "Tide Cola", "set": "cola", "lines": [
       ["chet", "Hey. I'm Chet Gaines. Two time Gulf Coast champion. One time acquitted.", 0.4],
       ["chet", "When I need to feel alive, I reach for an ice cold Tide Cola.", 0.4, "cue:sip"],
-      ["chet", "Brewed with real Marlowe Keys water. Mostly the clean part.", 0.4],
+      ["chet", "Brewed with real Vela Keys water. Mostly the clean part.", 0.4],
       ["chet", "It's got sugar. It's got caffeine. It's got a chemical the government hasn't named yet.", 0.3],
       ["announcer", "Tide Cola may cause jitters, rashes, regret, and in rare cases, a second set of teeth. Not for sale in three states or to anyone on parole.", 0.3],
       ["chet", "Tide Cola. Taste the tide. {Damn} right.", 1.0, "cue:logo"]

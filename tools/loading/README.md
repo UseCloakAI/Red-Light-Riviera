@@ -1,7 +1,7 @@
 # Loading-screen art
 
 The loading screen's slides are pre-rendered: placeholder locals (seeded `randomPerson`),
-built with `lowtide/game/human.js`, posed in Marlowe Keys, shot through an
+built with `lowtide/game/human.js`, posed in Vela Keys, shot through an
 ink-and-paint pass (ink from depth and normals, banded shading, halftone
 shadows, paper grain). Each slide is two layers with the same camera:
 

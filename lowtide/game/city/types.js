@@ -1,4 +1,4 @@
-/* Building types for Marlowe Keys: weathered gritty Florida Gothic architecture,
+/* Building types for Vela Keys: weathered gritty Florida Gothic architecture,
    proper 3D detail (porch posts, fire escapes, 4-leg water towers, true vertical
    neon blades, hill foundation skirts, walkable Bellwether backyards), and 5
    authored landmark builders (Hospital, Precinct, Club Velvet, Gun Shop, Chop Shop). */
@@ -37,7 +37,7 @@ export const SHOP_KIND = {
   "BAR OPEN": "bar", "DONUTS": "cafe", "SODA COLD 75c": "store",
   "KEYS GUN & TACKLE": "gunshop", "CLUB VELVET": "club",
   "SALT LINE CHOP SHOP": "garage", "MARLOWE GENERAL EMERGENCY": "hospital",
-  "MARLOWE KEYS POLICE DEPT": "precinct"
+  "VELA KEYS POLICE DEPT": "precinct"
 };
 const title = (s) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).replace(" C", " c");
 

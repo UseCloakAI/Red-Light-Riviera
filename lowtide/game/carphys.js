@@ -1,4 +1,4 @@
-/* How the cars of Marlowe Keys move. A rigid body on the ground plane (x, z, heading a, velocity vx/vz, yaw rate om)
+/* How the cars of Vela Keys move. A rigid body on the ground plane (x, z, heading a, velocity vx/vz, yaw rate om)
    on four tyres, each one simulated on its own. The aim is the middle ground between a sim and an arcade racer: the
    forces are real, and on top of them sits a light layer of driver aids so it stays fun on a keyboard.
 

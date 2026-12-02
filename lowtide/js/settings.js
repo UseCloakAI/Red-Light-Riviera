@@ -3,14 +3,18 @@
 (function () {
   "use strict";
   var KEY = "lowtide_settings";
-  var DEF = { master: 100, music: 70, sfx: 100, voices: 100, sens: 100, aimMode: "partial", aimStrength: 80, aimZone: "chest", invert: false, fov: 70, shake: true, motionBlur: true, subtitles: true, pixels: 270, quality: "auto", ps1: true, ps1Grit: "classic", fps: false };
+  var isChromeOS = /\bCrOS\b/i.test(navigator.userAgent || "") || !!(navigator.userAgentData && /Chrome\s*OS/i.test(navigator.userAgentData.platform || ""));
+  var DEF = { master: 100, music: 70, sfx: 100, voices: 100, sens: 100, aimMode: "partial", aimStrength: 80, aimZone: "chest", invert: false, fov: 70, shake: true, motionBlur: true, subtitles: true, pixels: 270, quality: isChromeOS ? "low" : "auto", ps1: true, ps1Grit: "classic", fps: false };
   var S = {}, subs = [];
   Object.keys(DEF).forEach(function (k) { S[k] = DEF[k]; });
   try { var saved = JSON.parse(localStorage.getItem(KEY) || "{}"); Object.keys(DEF).forEach(function (k) { if (saved[k] !== undefined) S[k] = saved[k]; }); } catch (e) { /* defaults */ }
+  function syncLowUI() { if (document.body) document.body.classList.toggle("low-ui", isChromeOS || S.quality === "low" || S.quality === "verylow"); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", syncLowUI); else syncLowUI();
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* not kept */ } }
-  function tell(k) { subs.forEach(function (f) { try { f(k, S[k], S); } catch (e) { console.warn(e); } }); }
+  function tell(k) { syncLowUI(); subs.forEach(function (f) { try { f(k, S[k], S); } catch (e) { console.warn(e); } }); }
   window.LT_SET = {
     defaults: DEF,
+    isChromebook: isChromeOS,
     get: function (k) { return S[k]; },
     all: function () { return S; },
     set: function (k, v) { S[k] = v; save(); tell(k); },

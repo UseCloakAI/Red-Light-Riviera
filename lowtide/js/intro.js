@@ -293,7 +293,7 @@
     "The causeway patrol changes at midnight. So do the rules.",
     "Port Salt runs on containers and nobody asks what's in them.",
     "Tideline Avenue looks best from the pier. Most things do.",
-    "Press Esc for the map. Marlowe Keys is smaller than it acts."
+    "Press Esc for the map. Vela Keys is smaller than it acts."
   ];
   /* ---- the loading screen: the cast, pre-rendered in two layers (tools/loading) ---- */
   var LD = [   // placeholder locals until the cast is re-shot
@@ -369,16 +369,36 @@
     var tipT = setInterval(function () { tip.textContent = TIPS[(++k + (Math.random() * 3 | 0)) % TIPS.length]; }, 4200);
     play(el.loading, [{ opacity: 0 }, { opacity: 1 }], 600, cueNow(), E.out);
     show("loading");
+    var errEl = $(".ld-err"), errDetail = $(".ld-err-detail"), errBtn = $(".ld-err-btn");
+    if (errEl) errEl.classList.remove("on");
     // the screen stays up 15 to 25 s whatever the real load takes; the bar follows the slower of the two
-    var t0 = performance.now(), hold = 15000 + Math.random() * 10000, real = 0;
-    var barT = setInterval(function () { bar.style.transform = "scaleX(" + Math.min(real, (performance.now() - t0) / hold) + ")"; }, 200);
-    import(new URL("game/main.js?v=dev", document.baseURI).href).then(function (m) {
-      return m.start({
-        mount: $("#gl"), hud: $("#game .hud"),
-        progress: function (p) { real = p; },
-        sfx: LT.sfx, onLock: onLock, character: character
+    var t0 = performance.now(), hold = 15000 + Math.random() * 10000, real = 0, barShown = 0, fails = 0;
+    var barT = setInterval(function () {
+      var target = Math.min(real, (performance.now() - t0) / hold);
+      if (target > barShown) barShown = target;
+      bar.style.transform = "scaleX(" + barShown + ")";
+    }, 200);
+    function attemptLoad() {
+      var gl = $("#gl");
+      while (gl && gl.firstChild) gl.removeChild(gl.firstChild);
+      real = 0;
+      var q = fails ? "game/main.js?v=dev&retry=" + fails + "_" + Date.now() : "game/main.js?v=dev";
+      return import(new URL(q, document.baseURI).href).then(function (m) {
+        return m.start({
+          mount: gl, hud: $("#game .hud"),
+          progress: function (p) { real = p; },
+          sfx: LT.sfx, onLock: onLock, character: character
+        });
+      }).catch(function (e) {
+        console.warn("Vela Keys load attempt " + (fails + 1) + " failed:", e);
+        fails++;
+        if (fails <= 3) {
+          return new Promise(function (r) { setTimeout(r, 900 * fails); }).then(attemptLoad);
+        }
+        throw e;
       });
-    }).then(function (g) {
+    }
+    attemptLoad().then(function (g) {
       GAME = g;
       real = 1;
       return new Promise(function (r) { setTimeout(r, Math.max(0, hold - (performance.now() - t0))); });
@@ -394,7 +414,22 @@
       clickToPlay(true);
     }).catch(function (e) {
       clearInterval(tipT); clearInterval(barT); slideStop(); console.error(e);
-      tip.textContent = "Marlowe Keys didn't load. Refresh to try again.";
+      state = "load-error";
+      // stop all music and play the error SFX
+      if (LT.song && LT.song.stop) LT.song.stop(0.2);
+      if (LT.music && LT.music.stop) LT.music.stop();
+      if (LT.amb && LT.amb.stop) LT.amb.stop();
+      if (LT.bed) LT.bed(0, 0.2);
+      if (LT.ui && LT.ui.error) LT.ui.error();
+      if (errDetail) {
+        var msg = (e && (e.message || String(e))) || "Unknown error";
+        errDetail.textContent = "Details: " + msg;
+      }
+      if (errEl) errEl.classList.add("on");
+      if (errBtn && !errBtn._wired) {
+        errBtn._wired = true;
+        errBtn.addEventListener("click", function () { location.reload(); });
+      }
     });
   }
   function clickToPlay(on) { $(".clickplay").classList.toggle("on", on); }
@@ -522,6 +557,8 @@
   }
   function evPos(e) { var r = pmap.getBoundingClientRect(); return [(e.clientX - r.left) * pmap.width / r.width, (e.clientY - r.top) * pmap.height / r.height]; }
   pmap.addEventListener("mousedown", function (e) { if (!MV.T) return; var p = evPos(e); drag = { x: p[0], y: p[1], cx: MV.T.cx, cz: MV.T.cz, moved: false }; });
+  var mapRaf = 0;
+  function mapSchedule() { if (mapRaf) return; mapRaf = requestAnimationFrame(function () { mapRaf = 0; mapDraw(); }); }
   addEventListener("mousemove", function (e) {
     if (state !== "pause" || tab !== 0 || !MV.T) return;
     var p = evPos(e);
@@ -529,7 +566,7 @@
       if (Math.abs(p[0] - drag.x) + Math.abs(p[1] - drag.y) > 6) { drag.moved = true; pmap.classList.add("drag"); }
       if (drag.moved) { MV.cx = drag.cx - (p[0] - drag.x) / MV.T.scale; MV.cz = drag.cz - (p[1] - drag.y) / MV.T.scale; }
     }
-    MV.hover = e.target === pmap ? MV.T.toWorld(p[0], p[1]) : null; mapDraw();
+    MV.hover = e.target === pmap ? MV.T.toWorld(p[0], p[1]) : null; mapSchedule();
   });
   addEventListener("mouseup", function (e) {
     if (!drag) return; var d = drag; drag = null; pmap.classList.remove("drag");
@@ -576,7 +613,7 @@
     { k: "shake", label: "Camera shake", bool: true },
     { k: "motionBlur", label: "Motion blur", bool: true, note: "Slight directional & speed blur when turning fast or sprinting" },
     { k: "subtitles", label: "Subtitles", bool: true },
-    { k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High"], ["low", "Low"]], note: "Auto switches to low if the game runs slow. Low saves the most after a reload" },
+    { k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High"], ["low", "Low"], ["verylow", "Very Low"]], note: "Auto detects Chromebooks & slow GPUs and targets 60 FPS (drops to 30 if needed)" },
     { k: "ps1", label: "PS1 look", bool: true, note: "Crisp nearest-neighbour PS1 textures & retro shading (zero screen gridlines or wobble)" },
     { k: "fps", label: "Show FPS", bool: true },
     { act: "tips", label: "Show tips again" },
@@ -624,7 +661,7 @@
   var gsel = 0;
   function gacts() {
     return ingame() ? [
-      { label: "Resume", sub: "Back to Marlowe Keys", go: function () { closePause(); } },
+      { label: "Resume", sub: "Back to Vela Keys", go: function () { closePause(); } },
       { label: "Map and fast travel", sub: GAME.travelBlock() || "Ready", go: function () { setTab(0); } },
       { label: "Quit to title", sub: "Unsaved progress on the island is lost", go: function () { location.href = location.pathname + "?scene=menu"; } }
     ] : [{ label: "Back", sub: "To the main menu", go: function () { closePause(); } }];
@@ -658,6 +695,7 @@
       else if ((k === "m" || k === "M") && !e.repeat && GAME && !GAME.traveling) openPause(0);   // the map
       return;
     }
+    if (state === "load-error") { if (k === "Enter" || k === " " || k === "r" || k === "R") location.reload(); return; }
     if (state === "creator" || state === "loading-game") return;
     if (state === "pause") {
       var nav = k === "ArrowUp" || k === "ArrowDown" || k === "ArrowLeft" || k === "ArrowRight" || k === "Enter" || k === " " || k === "w" || k === "W" || k === "s" || k === "S" || k === "a" || k === "A" || k === "d" || k === "D";

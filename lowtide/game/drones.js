@@ -126,8 +126,8 @@ export class Drones {
     const dir = sp > 2 ? DIRS[((Math.round(Math.atan2(v.x, -v.z) / (Math.PI / 4)) % 8) + 8) % 8] : null;
     const carDesc = this.vehicles.car && this.police && this.police.carKnown !== false ? describeCar(this.vehicles.car) : null;
     const lines = [
-      `Attention Marlowe Keys. An armed and dangerous suspect is at large: ${desc}. Last seen on ${street}. Do not approach. Stay indoors.`,
-      `This is the Marlowe Keys Police Department. We are looking for ${desc}. ${dir ? `Heading ${dir} on ${street}.` : `Near ${street}.`} If you see this person, call 911.`,
+      `Attention Vela Keys. An armed and dangerous suspect is at large: ${desc}. Last seen on ${street}. Do not approach. Stay indoors.`,
+      `This is the Vela Keys Police Department. We are looking for ${desc}. ${dir ? `Heading ${dir} on ${street}.` : `Near ${street}.`} If you see this person, call 911.`,
       `Citywide alert. The suspect is ${desc}. Clear the streets. Lethal force is authorised.`,
       `${carDesc ? `The suspect is driving ${carDesc}. ` : ""}Suspect: ${desc}. ${street}. All residents remain indoors.`
     ];

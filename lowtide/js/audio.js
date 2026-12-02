@@ -293,10 +293,13 @@
     var sl = F("lowpass", 400, 0.4), sg = G(0.15), fh = F("highpass", 2200), fl = F("lowpass", 9000), fg = G(0.02);
     [-0.6, 0.6].forEach(function (pan) { var b = noise("brown", t, 0, true); chain(b, P(pan), sl); W.nodes.push(b); });
     [-0.5, 0.5].forEach(function (pan) { var w = noise("white", t, 0, true); chain(w, P(pan), fh); W.nodes.push(w); });
-    chain(sl, sg, B.amb); chain(fh, fl, fg, B.amb);
+    // sea (surf + foam) and land (wind + far rumble) get their own faders so the game can pull the surf
+    // back as you head inland (sfx.ambience); both start at whatever the last in-game mix asked for
+    W.seaG = G(AMB.sea); W.landG = G(AMB.land); W.seaG.connect(B.amb); W.landG.connect(B.amb);
+    chain(sl, sg, W.seaG); chain(fh, fl, fg, W.seaG);
     var pk = noise("pink", t, 0, true), wb = F("bandpass", 520, 0.5), wg = G(0.05), lfo = O("sine", 0.06, t), lg = G(260);
-    chain(lfo, lg); lg.connect(wb.frequency); chain(pk, wb, wg, B.amb); lfo.start(t);
-    var cb = noise("brown", t, 0, true), cg = G(0.1); chain(cb, F("lowpass", 140, 0.5), cg, B.amb);
+    chain(lfo, lg); lg.connect(wb.frequency); chain(pk, wb, wg, W.landG); lfo.start(t);
+    var cb = noise("brown", t, 0, true), cg = G(0.1); chain(cb, F("lowpass", 140, 0.5), cg, W.landG);
     W.nodes.push(pk, lfo, cb);
     W.surf = sl; W.surfG = sg; W.fizz = fg;
     B.amb.gain.cancelScheduledValues(t); B.amb.gain.setValueAtTime(0, t); B.amb.gain.linearRampToValueAtTime(W.level, t + 2.6);
@@ -312,6 +315,136 @@
     if (!ctx || !W.on) return; t = t || now(); W.on = false;
     B.amb.gain.cancelScheduledValues(t); B.amb.gain.setTargetAtTime(0, t, 0.3);
     W.nodes.forEach(function (n) { n.stop(t + 2); });
+  }
+
+  /* ---------------- the neighbourhood ----------------
+     Quiet district beds under the street: a traffic rumble and tyre wash
+     downtown, rooftop HVAC hum, leaves and crickets in the suburbs and parks,
+     and sparse far-off one-shots (horns, dogs, birds, gulls, dock clanks, a
+     ship's horn). sfx.ambience() crossfades between district profiles every
+     frame and also sets how much surf you hear by your distance to the water. */
+  var AMB = { sea: 1, land: 1, built: false, last: 0, mix: null };
+  //            rumble wash  hum   leaves crick  birds  horn   dog    gull   clank  ship
+  var AMB_P = {
+    downtown:    [1.0,  0.85, 0.55, 0.0,  0.1,  0.02,  0.07,  0.0,   0.01,  0.01,  0],
+    midtown:     [0.7,  0.6,  0.35, 0.15, 0.3,  0.05,  0.04,  0.015, 0.0,   0.0,   0],
+    port:        [0.45, 0.2,  0.9,  0.0,  0.05, 0.0,   0.012, 0.0,   0.06,  0.09,  0.006],
+    tideline:    [0.35, 0.3,  0.12, 0.4,  0.6,  0.1,   0.014, 0.03,  0.03,  0.0,   0],
+    bellwether:  [0.18, 0.12, 0.05, 0.7,  1.0,  0.14,  0.004, 0.045, 0.0,   0.0,   0],
+    park:        [0.4,  0.3,  0.05, 0.75, 0.8,  0.18,  0.02,  0.01,  0.0,   0.0,   0],
+    centralpark: [0.2,  0.12, 0.0,  0.9,  1.0,  0.22,  0.006, 0.02,  0.0,   0.0,   0],
+    marina:      [0.15, 0.08, 0.2,  0.2,  0.3,  0.03,  0.004, 0.0,   0.08,  0.035, 0.002],
+    beach:       [0.12, 0.05, 0.0,  0.1,  0.2,  0.0,   0.003, 0.0,   0.07,  0.0,   0.002],
+    pier:        [0.1,  0.04, 0.0,  0.0,  0.1,  0.0,   0.002, 0.0,   0.09,  0.0,   0.003],
+    bridge:      [0.5,  0.9,  0.0,  0.0,  0.0,  0.0,   0.01,  0.0,   0.03,  0.0,   0.002]
+  };
+  // a looping bed of cricket chirps, rendered once (pulse trains of a ~4.4 kHz tone, jittered)
+  function cricketBuf(sec, f, seed) {
+    var sr = ctx.sampleRate, n = Math.floor(sr * sec), b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0), r = seeded(seed);
+    for (var c = 0.05 + r() * 0.1; c < sec - 0.25; c += 0.32 + r() * 0.28) {
+      var pulses = 2 + Math.floor(r() * 3), ff = f * (0.97 + r() * 0.06), amp = 0.5 + r() * 0.5;
+      for (var p = 0; p < pulses; p++) {
+        var s0 = Math.floor((c + p * 0.034) * sr), len = Math.floor(0.02 * sr);
+        for (var i = 0; i < len && s0 + i < n; i++) { var e = Math.sin(Math.PI * i / len); d[s0 + i] += Math.sin(2 * Math.PI * ff * i / sr) * e * e * amp; }
+      }
+    }
+    return b;
+  }
+  function buildAmb(t) {
+    var bus = G(1); bus.connect(B.under); AMB.bus = bus;
+    // traffic rumble: low brown noise
+    var rb = noise("brown", t, 0, true), rg = G(0); chain(rb, F("lowpass", 240, 0.5), rg, bus);
+    // tyre wash: pink band that swells as unseen cars pass
+    var wn = noise("pink", t, 0, true), wf = F("bandpass", 700, 0.6), wl = O("sine", 0.09, t), wlg = G(380), wsw = G(0.7), wsl = O("sine", 0.13, t), wslg = G(0.3), wg = G(0);
+    chain(wl, wlg); wlg.connect(wf.frequency); chain(wsl, wslg); wslg.connect(wsw.gain); chain(wn, wf, wsw, wg, P(0.15), bus); wl.start(t); wsl.start(t);
+    // rooftop HVAC / transformer hum
+    var h1 = O("sine", 60, t), h2 = O("sine", 120, t), h3 = noise("brown", t, 0, true), hg = G(0), h2g = G(0.5), h3f = F("bandpass", 170, 1.4), h3g = G(1.6);
+    chain(h1, hg); chain(h2, h2g, hg); chain(h3, h3f, h3g, hg); hg.connect(bus); h1.start(t); h2.start(t);
+    // leaves in the wind: airy pink with slow gusts
+    var ln = noise("pink", t, 0, true), lgust = G(0.55), lgo = O("sine", 0.11, t), lgog = G(0.45), lg = G(0);
+    chain(lgo, lgog); lgog.connect(lgust.gain); chain(ln, F("highpass", 1600, 0.5), F("lowpass", 6500, 0.5), lgust, lg, P(-0.2), bus); lgo.start(t);
+    // crickets: two looping chirp beds, panned apart
+    var cg = G(0);
+    [[2.3, 4400, 11, -0.55], [3.1, 4750, 23, 0.6]].forEach(function (q) {
+      var s = ctx.createBufferSource(); s.buffer = cricketBuf(q[0], q[1], q[2]); s.loop = true; chain(s, F("highpass", 2500), P(q[3]), cg); s.start(t, rnd() * q[0]);
+    });
+    cg.connect(bus);
+    AMB.g = [rg, wg, hg, lg, cg]; AMB.lvl = [0.055, 0.02, 0.009, 0.016, 0.006];
+    AMB.mix = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    AMB.built = true;
+  }
+  // one-shots, always distant: v is 0..1 loudness, pan -1..1
+  function ambOut(v, pan, wet) { var g = G(v); chain(g, P(pan), AMB.bus); if (wet) send(g, street(), wet); return g; }
+  function ambHorn(t) {
+    var v = 0.006 + rnd() * 0.008, out = ambOut(v, rnd() * 2 - 1, 0.5), lp = F("lowpass", 700 + rnd() * 500, 0.7), f = 330 + rnd() * 90, n = rnd() < 0.35 ? 2 : 1;
+    lp.connect(out);
+    for (var k = 0; k < n; k++) {
+      var t0 = t + k * 0.28, d = n > 1 ? 0.16 : 0.3 + rnd() * 0.5, g = G(0); g.connect(lp);
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(1, t0 + 0.02); g.gain.setValueAtTime(1, t0 + d); g.gain.linearRampToValueAtTime(0, t0 + d + 0.05);
+      [f, f * 1.26].forEach(function (ff) { var o = O("sawtooth", ff, t0); o.connect(g); o.start(t0); o.stop(t0 + d + 0.08); });
+    }
+  }
+  function ambDog(t) {
+    var out = ambOut(0.012 + rnd() * 0.01, rnd() * 2 - 1, 0.35), lp = F("lowpass", 1400, 0.7), n = 1 + Math.floor(rnd() * 3), f = 300 + rnd() * 160;
+    lp.connect(out);
+    for (var k = 0; k < n; k++) {
+      var t0 = t + k * (0.28 + rnd() * 0.14), o = O("sawtooth", f * 1.3, t0), og = G(0), nz = noise("pink", t0, 0.14), bp = F("bandpass", 800, 2.5), ng = G(0);
+      o.frequency.exponentialRampToValueAtTime(f * 0.75, t0 + 0.12); perc(og, t0, 0.008, 0.5, 0.12); chain(o, F("bandpass", 650, 1.2), og, lp); o.start(t0); o.stop(t0 + 0.16);
+      perc(ng, t0, 0.004, 0.7, 0.09); chain(nz, bp, ng, lp);
+    }
+  }
+  function ambBird(t) {
+    var out = ambOut(0.004 + rnd() * 0.005, rnd() * 2 - 1, 0.15), n = 3 + Math.floor(rnd() * 5), base = 2400 + rnd() * 1800, up = rnd() < 0.5;
+    for (var k = 0; k < n; k++) {
+      var t0 = t + k * (0.07 + rnd() * 0.06), o = O("sine", base * (0.9 + rnd() * 0.2), t0), g = G(0), dur = 0.04 + rnd() * 0.05;
+      o.frequency.exponentialRampToValueAtTime(base * (up ? 1.45 : 0.7), t0 + dur); perc(g, t0, 0.006, 1, dur); chain(o, g, out); o.start(t0); o.stop(t0 + dur + 0.03);
+    }
+  }
+  function ambGull(t) {
+    var out = ambOut(0.006 + rnd() * 0.007, rnd() * 2 - 1, 0.3), bp = F("bandpass", 1500, 1.5), n = 2 + Math.floor(rnd() * 3), f = 900 + rnd() * 300;
+    bp.connect(out);
+    for (var k = 0; k < n; k++) {
+      var t0 = t + k * (0.3 + rnd() * 0.15), d = k === 0 ? 0.45 : 0.24, o = O("sawtooth", f, t0), g = G(0);
+      o.frequency.linearRampToValueAtTime(f * 1.7, t0 + d * 0.3); o.frequency.exponentialRampToValueAtTime(f * 0.85, t0 + d);
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(1, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t0 + d); chain(o, g, bp); o.start(t0); o.stop(t0 + d + 0.02);
+    }
+  }
+  function ambClank(t) {
+    var out = ambOut(0.008 + rnd() * 0.01, rnd() * 2 - 1, 0.7), k = 0.7 + rnd() * 0.6;
+    [523, 1187, 1873, 2711].forEach(function (f, i) { var o = O("sine", f * k, t), g = G(0); perc(g, t, 0.001, [0.6, 0.4, 0.25, 0.15][i], 0.5 + rnd() * 0.5); chain(o, F("lowpass", 2600), g, out); o.start(t); o.stop(t + 1.1); });
+    var n = noise("white", t, 0.03), ng = G(0); perc(ng, t, 0.001, 0.4, 0.03); chain(n, F("bandpass", 2000, 1), ng, out);
+  }
+  function ambShip(t) {
+    var out = ambOut(0.02, rnd() * 1.2 - 0.6, 0.8), lp = F("lowpass", 320, 0.8), g = G(0), d = 2.2 + rnd() * 1.2;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 0.25); g.gain.setValueAtTime(1, t + d); g.gain.linearRampToValueAtTime(0, t + d + 0.8);
+    chain(g, lp, out); [72, 108.5].forEach(function (f) { var o = O("sawtooth", f, t); o.connect(g); o.start(t); o.stop(t + d + 1); });
+  }
+  var AMB_FX = [null, null, null, null, null, ambBird, ambHorn, ambDog, ambGull, ambClank, ambShip];
+  // per frame: o = { district, shore (metres to open water), indoors, night (0..1) }
+  function ambience(o) {
+    if (!ctx || paused) return;
+    var t = now(); o = o || {};
+    if (!AMB.built) buildAmb(t);
+    var dt = AMB.last ? Math.min(0.25, Math.max(0, t - AMB.last)) : 0; AMB.last = t;
+    var ind = !!o.indoors, nt = Math.max(0, Math.min(1, o.night || 0));
+    // surf: full on the sand, gone a couple of blocks inland; a faint wash through the walls of a seafront building
+    var near = Math.max(0, Math.min(1, 1 - ((o.shore === undefined ? 0 : o.shore) - 14) / 105)); near = near * near * (3 - 2 * near);
+    AMB.sea = ind ? near * 0.08 : near; AMB.land = ind ? 0.12 : 0.45 + 0.55 * near;
+    if (W.seaG) { W.seaG.gain.setTargetAtTime(AMB.sea, t, 0.5); W.landG.gain.setTargetAtTime(AMB.land, t, 0.5); }
+    // crossfade toward this district's profile (~3 s), shaped by the hour
+    var p = AMB_P[o.district] || AMB_P.midtown, k = Math.min(1, dt / 3);
+    for (var i = 0; i < p.length; i++) {
+      var tgt = p[i];
+      if (i === 0 || i === 1) tgt *= 1 - 0.35 * nt;              // fewer cars at night
+      else if (i === 4) tgt *= 0.08 + 0.92 * nt;                 // crickets come out after dusk
+      else if (i === 5) tgt *= 1 - nt;                           // birds sleep
+      else if (i === 6) tgt *= 1 - 0.5 * nt;
+      AMB.mix[i] += (tgt - AMB.mix[i]) * k;
+    }
+    var gate = ind ? 0 : 1;
+    for (var j = 0; j < 5; j++) AMB.g[j].gain.setTargetAtTime(AMB.mix[j] * AMB.lvl[j] * gate, t, 0.4);
+    if (ind || !dt) return;
+    for (var e = 5; e < AMB_FX.length; e++) if (rnd() < AMB.mix[e] * dt) AMB_FX[e](t + 0.02);
   }
 
   function pump(until) {
@@ -1012,6 +1145,8 @@
       else { hum(60, 0.008); bed("pink", 200, 800, 0.01); if (kind === "apartment" || kind === "house" || kind === "motel") radio(1200, 0.25); }
       return { stop: function () { var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.08); timers.forEach(clearInterval); setTimeout(function () { taps.forEach(function (q) { try { q[0].disconnect(q[1]); } catch (e) { /* */ } }); }, 600); nodes.forEach(function (n) { try { n.stop(t2 + 0.5); } catch (e) { /* */ } }); } };
     },
+    // district beds + surf-by-distance (see "the neighbourhood")
+    ambience: ambience,
     // dynamic coastal rain bed (lazy-created, continuously modulated by sky.rainLevel)
     weather: function (rainLevel, indoors) {
       if (!ctx) return;
@@ -1309,7 +1444,21 @@
       var n = noise("white", t, 0.03), bp = F("bandpass", 3000, 2), g = G(0); perc(g, t, 0.0008, 0.13, 0.02); chain(n, bp, g, B.ui);
     },
     select: function () { if (!ctx) return; var t = now(); rhodes(81, t, 0.42, 0.22, B.ui, -0.1); rhodes(86, t + 0.055, 0.38, 0.32, B.ui, 0.1); },
-    back: function () { if (!ctx) return; var t = now(); rhodes(86, t, 0.36, 0.2, B.ui, 0.1); rhodes(81, t + 0.055, 0.34, 0.3, B.ui, -0.1); }
+    back: function () { if (!ctx) return; var t = now(); rhodes(86, t, 0.36, 0.2, B.ui, 0.1); rhodes(81, t + 0.055, 0.34, 0.3, B.ui, -0.1); },
+    error: function () {
+      if (!ctx) return; var t = now();
+      // descending two-tone low buzzer + sub thud
+      [[196, 0, 0.16], [146.8, 0.13, 0.32]].forEach(function (q) {
+        var t0 = t + q[1], d = q[2];
+        var o1 = O("sawtooth", q[0], t0), o2 = O("triangle", q[0] * 0.5, t0), lp = F("lowpass", 920, 1.4), g = G(0);
+        g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.24, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+        chain(o1, lp, g, B.ui); chain(o2, lp);
+        o1.start(t0); o1.stop(t0 + d + 0.03); o2.start(t0); o2.stop(t0 + d + 0.03);
+      });
+      var n = noise("white", t, 0.045), bp = F("bandpass", 1800, 1.8), ng = G(0);
+      perc(ng, t, 0.002, 0.12, 0.035); chain(n, bp, ng, B.ui);
+    }
   };
 
   /* ---------------- cue sheets ---------------- */

@@ -56,7 +56,7 @@ export class Travel {
   }
   // where a pick at (x, z) would land you
   check(x, z) {
-    const P = this.player.pos, name = (gx, gz) => DISTRICT_NAMES[this.world.districtAt(gx, gz)] || "Marlowe Keys";
+    const P = this.player.pos, name = (gx, gz) => DISTRICT_NAMES[this.world.districtAt(gx, gz)] || "Vela Keys";
     const out = (gx, gz, kind, snapped) => ({ ok: true, x: gx, z: gz, kind, snapped, name: name(gx, gz), dist: Math.hypot(gx - P.x, gz - P.z) });
     const kind = this.ground(x, z);
     if (kind && this.free(x, z)) return out(x, z, kind, false);
@@ -160,9 +160,29 @@ export class Travel {
     F.lensV += (-260 * (F.lens - rest) - 15 * F.lensV) * dt; F.lens += F.lensV * dt;
     F.rollV += (-120 * F.roll - 11 * F.rollV) * dt; F.roll += F.rollV * dt;
     if (F.shake > 0.01) pos.add(new V(Math.sin(this.t * 91), Math.sin(this.t * 73 + 1), Math.sin(this.t * 67 + 2)).multiplyScalar(F.shake * F.shake * 0.25 * (1 + pos.y / 60)));
+    const prevPos = this._prevPos ? this._prevPos.clone() : pos.clone();
+    this._prevPos = pos.clone();
     cam.position.copy(pos); cam.lookAt(look); if (Math.abs(F.roll) > 1e-4) cam.rotateZ(F.roll * 0.5);
     // altitude: colour drains, the frame closes in, the haze thins so the island reads
     const alt = Math.max(0, Math.min(1, (pos.y - 10) / 120)); this.alt = alt; this.clock += dt;
+    // true screen-space motion blur: camera velocity divided by distance to the look target
+    if (dt > 1e-4) {
+      const vx = (pos.x - prevPos.x) / dt, vy = (pos.y - prevPos.y) / dt, vz = (pos.z - prevPos.z) / dt;
+      cam.updateMatrixWorld();
+      const m = cam.matrixWorld.elements;
+      const dist = Math.max(18, pos.distanceTo(look));
+      const sx = (vx * m[0] + vy * m[1] + vz * m[2]) / dist;
+      const sy = (vx * m[4] + vy * m[5] + vz * m[6]) / dist;
+      const sz = (vx * m[8] + vy * m[9] + vz * m[10]) / dist;
+      const tx = Math.max(-0.032, Math.min(0.032, -sx * 0.032));
+      const ty = Math.max(-0.032, Math.min(0.032, -sy * 0.032));
+      const sm = Math.min(1, dt * 18);
+      F.bx = (F.bx || 0) + (tx - (F.bx || 0)) * sm;
+      F.by = (F.by || 0) + (ty - (F.by || 0)) * sm;
+      // radial zoom blur only when actually moving along the view axis (climbing/diving)
+      const zVel = Math.min(0.4, Math.abs(sz) * 0.16);
+      if (zVel > F.zoom) F.zoom = zVel;
+    }
     // the city at night, from up here: a light layer and an exposure lift so it reads
     const night = this.sky ? Math.max(0, Math.min(1, (this.sky.nightFactor - 0.12) / 0.5)) : 0;
     if (this.lights) this.lights.set(night * Math.min(1, alt * 1.6), this.clock, this.blit && this.blit.mat.uniforms.res.value.y);
@@ -171,7 +191,6 @@ export class Travel {
     F.flash = Math.max(0, F.flash - dt * 4.5); F.ab = Math.max(0, F.ab - dt * 3.2); F.fov = Math.max(0, F.fov - dt * 2.6);
     F.expo = Math.max(0, F.expo - dt * 5.5); F.tear = Math.max(0, F.tear - dt * 9); F.zoom = Math.max(0, F.zoom - dt * 3.4);
     F.streak -= F.streak * Math.min(1, dt * 5); F.shake = Math.max(0, F.shake - dt * 3);
-    if (sg.cue === "glide") F.zoom = Math.max(F.zoom, 0.22 * Math.sin(Math.PI * k));   // speed across the sky
     F.tilt += (alt * alt - F.tilt) * Math.min(1, dt * 4); F.grade += (Math.min(1, 0.35 + alt) - F.grade) * Math.min(1, dt * 8);
     const fov = (this.rig.baseFov || 70) - 14 * F.fov * F.fov;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
@@ -182,13 +201,14 @@ export class Travel {
   apply() {
     const u = this.blit && this.blit.mat.uniforms, F = this.fx; if (!u) return;
     u.uFlash.value = F.flash * F.flash; u.uAb.value = F.ab; u.uDesat.value = F.desat; u.uVig.value = F.vig;
+    if (u.uBlurVec) u.uBlurVec.value.set(F.bx || 0, F.by || 0);
     if (!u.uTravel) return;
     u.uLens.value = F.lens; u.uZoom.value = F.zoom * F.zoom; u.uStreak.value = F.streak * Math.abs(F.streak);
     u.uLift.value = F.lift || 0; u.uTilt.value = F.tilt; u.uGrade.value = F.grade; u.uExpo.value = F.expo * F.expo; u.uTear.value = F.tear;
   }
   finish() {
-    this.active = false; this.ready = performance.now() / 1000 + COOLDOWN;
-    Object.assign(this.fx, { flash: 0, ab: 0, desat: 0, vig: 0, fov: 0, lens: 0, lensV: 0, zoom: 0, streak: 0, tilt: 0, grade: 0, expo: 0, tear: 0, roll: 0, rollV: 0, shake: 0, pre: 0 }); this.apply();
+    this.active = false; this.ready = performance.now() / 1000 + COOLDOWN; this._prevPos = null;
+    Object.assign(this.fx, { flash: 0, ab: 0, desat: 0, vig: 0, fov: 0, lens: 0, lensV: 0, zoom: 0, streak: 0, tilt: 0, grade: 0, expo: 0, tear: 0, roll: 0, rollV: 0, shake: 0, pre: 0, bx: 0, by: 0 }); this.apply();
     if (this.blit) this.blit.mat.uniforms.uTravel.value = 0;
     this.alt = 0; this.fx.lift = 0; if (this.lights) { this.lights.on = 0; this.lights.set(0, 0); }
     if (this.setFog) this.setFog(0);

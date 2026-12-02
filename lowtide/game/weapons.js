@@ -213,24 +213,32 @@ class Fx {
       P.s.position.addScaledVector(P.v, dt); P.v.multiplyScalar(1 - dt * 1.5); P.v.y += dt * 0.15;
       P.s.scale.setScalar(P.grow * (0.3 + 0.7 * Math.sqrt(k))); P.s.material.opacity = P.a * (1 - k) * Math.min(1, k * 8);
     }
+    let spDirty = false;
     const pa = this.points.geometry.attributes.position, ca = this.points.geometry.attributes.color;
     for (let i = 0; i < this.N; i++) {
       const s = this.sp[i];
-      if (s.life > 0) { s.life -= dt; s.v.y -= 9.8 * dt; s.p.addScaledVector(s.v, dt); if (s.life <= 0) s.p.y = -999; }
-      pa.setXYZ(i, s.p.x, s.p.y, s.p.z); const f = Math.max(0, Math.min(1, s.life * 6)); ca.setXYZ(i, s.c.r * f, s.c.g * f, s.c.b * f);
-    }
-    pa.needsUpdate = ca.needsUpdate = true;
-    for (const s of this.shells.concat(this.hullS)) {
-      if (!s || s.rest) continue; s.mesh.instanceMatrix.needsUpdate = true;
-      s.v.y -= 9.8 * dt; s.p.addScaledVector(s.v, dt); s.r.x += s.w.x * dt; s.r.y += s.w.y * dt; s.r.z += s.w.z * dt;
-      const g = world.heightAt(s.p.x, s.p.z) + s.r0;
-      if (s.p.y < g) {
-        s.p.y = g; if (s.v.y < -0.6 && onTink) onTink(Math.min(1, -s.v.y / 3), s.p, s.kind);
-        s.v.y *= -0.35; s.v.x *= 0.5; s.v.z *= 0.5; s.w.multiplyScalar(0.5); s.bounced++;
-        if (s.bounced > 3 || Math.abs(s.v.y) < 0.2) { s.rest = true; s.r.x = Math.PI / 2; }
+      if (s.life > 0) {
+        spDirty = true;
+        s.life -= dt; s.v.y -= 9.8 * dt; s.p.addScaledVector(s.v, dt); if (s.life <= 0) s.p.y = -999;
+        pa.setXYZ(i, s.p.x, s.p.y, s.p.z); const f = Math.max(0, Math.min(1, s.life * 6)); ca.setXYZ(i, s.c.r * f, s.c.g * f, s.c.b * f);
       }
-      this.q.setFromEuler(s.r); this.m.compose(s.p, this.q, this.one); s.mesh.setMatrixAt(s.i, this.m);
     }
+    if (spDirty) pa.needsUpdate = ca.needsUpdate = true;
+    const stepShells = (arr) => {
+      for (let i = 0; i < arr.length; i++) {
+        const s = arr[i];
+        if (!s || s.rest) continue; s.mesh.instanceMatrix.needsUpdate = true;
+        s.v.y -= 9.8 * dt; s.p.addScaledVector(s.v, dt); s.r.x += s.w.x * dt; s.r.y += s.w.y * dt; s.r.z += s.w.z * dt;
+        const g = world.heightAt(s.p.x, s.p.z) + s.r0;
+        if (s.p.y < g) {
+          s.p.y = g; if (s.v.y < -0.6 && onTink) onTink(Math.min(1, -s.v.y / 3), s.p, s.kind);
+          s.v.y *= -0.35; s.v.x *= 0.5; s.v.z *= 0.5; s.w.multiplyScalar(0.5); s.bounced++;
+          if (s.bounced > 3 || Math.abs(s.v.y) < 0.2) { s.rest = true; s.r.x = Math.PI / 2; }
+        }
+        this.q.setFromEuler(s.r); this.m.compose(s.p, this.q, this.one); s.mesh.setMatrixAt(s.i, this.m);
+      }
+    };
+    stepShells(this.shells); stepShells(this.hullS);
   }
 }
 

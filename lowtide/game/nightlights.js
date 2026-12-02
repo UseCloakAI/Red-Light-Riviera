@@ -47,7 +47,7 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 const _f = new THREE.Vector3(), _v = new THREE.Vector3(), _d = new THREE.Vector3();
 
 export const NIGHT = {
-  night: 0, indoors: false, lamps: [], cars: [], searchlights: new Set(), _sel: [], _t: 0,
+  night: 0, indoors: false, maxLights: 16, lamps: [], cars: [], searchlights: new Set(), _sel: [], _t: 0,
   // the street lamps (world.js props.lamps): their heads, over the road on the arm; the old flat glow decals go
   setLamps(list, meshes) {
     this.lamps = (list || []).map((L) => { const l = Math.hypot(L.dx, L.dz) || 1, a = Math.atan2(L.dx / l, L.dz / l), y = L.obj && L.obj.top !== undefined ? L.obj.top - 0.3 : null; return { L, x: L.x + Math.sin(a) * 1.5, z: L.z + Math.cos(a) * 1.5, y }; });
@@ -57,12 +57,13 @@ export const NIGHT = {
   // fill the light list for this frame (call after the cars are drawn, before the scene renders)
   update(cam, heightAt) {
     let n = 0;
-    if (!this.indoors && cam) {
+    const cap = Math.min(NL, this.maxLights || NL);
+    if (!this.indoors && cam && cap > 0) {
       cam.updateMatrixWorld(false);
       cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
       const inv = cam.matrixWorldInverse;
       const put = (x, y, z, r, dx, dy, dz, cos, col, k) => {
-        if (n >= NL || k <= 0.002) return;
+        if (n >= cap || k <= 0.002) return;
         _v.set(x, y, z).applyMatrix4(inv);
         P[n].set(_v.x, _v.y, _v.z, r * r);
         if (cos > -1) { _d.set(dx, dy, dz).transformDirection(inv); D[n].set(_d.x, _d.y, _d.z, cos); }
@@ -82,15 +83,16 @@ export const NIGHT = {
       }
       if (lit > 0) {
         const cars = this.cars.sort((a, b) => a.d2 - b.d2);
-        for (let i = 0; i < cars.length && i < 8; i++) { const h = cars[i]; put(h.x, h.y, h.z, 28, h.dx, h.dy, h.dz, 0.84, HEAD, 3.4 * lit * h.k); }
+        const maxCars = Math.min(8, Math.max(2, (cap * 0.4) | 0));
+        for (let i = 0; i < cars.length && i < maxCars; i++) { const h = cars[i]; put(h.x, h.y, h.z, 28, h.dx, h.dy, h.dz, 0.84, HEAD, 3.4 * lit * h.k); }
         // the street: re-chosen a few times a second (they don't move), faded out toward the edge of the chosen set
         if ((this._t -= 1) <= 0 || !this._sel.length) {
-          this._t = 6; const sel = this._sel; sel.length = 0;
-          for (const l of this.lamps) { if (l.L.broken) continue; const d2 = (l.x - fx) ** 2 + (l.z - fz) ** 2; if (d2 < 150 * 150) sel.push([d2, l]); }
+          this._t = 8; const sel = this._sel; sel.length = 0;
+          for (const l of this.lamps) { if (l.L.broken) continue; const d2 = (l.x - fx) ** 2 + (l.z - fz) ** 2; if (d2 < 140 * 140) sel.push([d2, l]); }
           sel.sort((a, b) => a[0] - b[0]);
         }
-        const room = NL - n, far = this._sel.length > room ? Math.sqrt(this._sel[room - 1][0]) : 150;
-        for (let i = 0; i < this._sel.length && n < NL; i++) {
+        const room = cap - n, far = this._sel.length > room ? Math.sqrt(this._sel[room - 1][0]) : 140;
+        for (let i = 0; i < this._sel.length && n < cap; i++) {
           const [d2, l] = this._sel[i]; if (l.L.broken) continue;
           if (l.y === null) l.y = (heightAt ? heightAt(l.L.x, l.L.z) : 0) + 6.6;
           const fade = 1 - smooth(far * 0.7, far, Math.sqrt(d2));

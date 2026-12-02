@@ -1,11 +1,11 @@
 /* Offshore, in game. Loaded on demand from the main menu (Story Mode).
-   Builds the renderer, Marlowe Keys, the dynamic sky/weather and sea, the player
+   Builds the renderer, Vela Keys, the dynamic sky/weather and sea, the player
    and HUD, then runs the loop. The picture is authentic indie PS1 horror (ps1.js):
    clean full-resolution display (zero screen gridlines), with vertex jitter,
    affine UV swim, nearest-neighbour posterized textures, baked vertex AO, and
    contact shadows living directly on the 3D models & textures. */
 import * as THREE from "three";
-import { buildWorld, DISTRICT_NAMES } from "./world.js?v=dev";
+import { buildWorld, DISTRICT_NAMES, promenade, MARINA } from "./world.js?v=dev";
 import { buildSky } from "./sky.js?v=dev";
 import { Player, CamRig, Input } from "./player.js?v=dev";
 import { Hud } from "./hud.js?v=dev";
@@ -56,23 +56,43 @@ export async function start(o) {
   const SET = window.LT_SET || { get: () => undefined, on: () => {} };
   const ps1Load = SET.get("ps1") !== false;
   const gritLoad = ps1Load ? (SET.get("ps1Grit") || "classic") : "off";
-  const weakGPU = (() => { try { const c = document.createElement("canvas"), gl = c.getContext("webgl2") || c.getContext("webgl"); const ext = gl && gl.getExtension("WEBGL_debug_renderer_info"); const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ""; gl && gl.getExtension("WEBGL_lose_context") && gl.getExtension("WEBGL_lose_context").loseContext();
-    return /Intel|Iris|HD Graphics|Radeon (HD|R[579] M|Pro [45]\d\d)|GeForce (GT|9\d\d|[3-7]\d\dM)|Mali|Adreno|PowerVR|SwiftShader|llvmpipe/i.test(name) && !/Apple M|Radeon Pro [5-9]\d{3}/i.test(name) || (navigator.hardwareConcurrency || 8) <= 2; } catch (e) { return false; } })();
+  const isChromebook = !!SET.isChromebook || /\bCrOS\b/i.test(navigator.userAgent || "");
+  const hw = (() => {
+    try {
+      const c = document.createElement("canvas"), gl = c.getContext("webgl2") || c.getContext("webgl");
+      const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+      const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "") : "";
+      gl && gl.getExtension("WEBGL_lose_context") && gl.getExtension("WEBGL_lose_context").loseContext();
+      const cores = navigator.hardwareConcurrency || 8;
+      const mem = navigator.deviceMemory || 8;
+      const sw = /SwiftShader|llvmpipe|Software|Basic Render/i.test(name);
+      const weak = sw || (/Intel|Iris|HD Graphics|UHD Graphics|Radeon (HD|R[579] M|Pro [45]\d\d)|GeForce (GT|9\d\d|[3-7]\d\dM)|Mali|Adreno|PowerVR|Mesa/i.test(name) && !/Apple M|Radeon Pro [5-9]\d{3}/i.test(name)) || cores <= 2;
+      const veryWeak = sw || (isChromebook && (cores <= 4 || mem <= 4 || /Celeron|Pentium|Mali|PowerVR|UHD Graphics 600|HD Graphics 500|HD Graphics 400/i.test(name))) || cores <= 2;
+      return { weak: weak || isChromebook, veryWeak };
+    } catch (e) { return { weak: isChromebook, veryWeak: isChromebook }; }
+  })();
   try { localStorage.removeItem("lowtide_slow"); } catch (e) { /* private window */ }
-  const lowLoad = SET.get("quality") === "low" || (SET.get("quality") !== "high" && weakGPU);
+  const qLoad = SET.get("quality") || (isChromebook ? "low" : "auto");
+  const veryLowLoad = qLoad === "verylow" || (qLoad === "auto" && hw.veryWeak);
+  const lowLoad = veryLowLoad || qLoad === "low" || (qLoad === "auto" && hw.weak);
   configure(innerWidth / innerHeight, gritLoad);
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", logarithmicDepthBuffer: !lowLoad, stencil: false });
+  // logarithmicDepthBuffer=false preserves hardware Early-Z / TBDR HSR (major GPU speedup on Apple Silicon & Chromebooks)
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", logarithmicDepthBuffer: false, stencil: false });
   const ratio = 1;
   renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   o.mount.appendChild(renderer.domElement);
-  // Full-resolution render target (ZERO display gridlines or 270p lattice; PS1 lives on models & textures!)
-  const rtW = Math.max(320, Math.round(innerWidth * (lowLoad ? 0.72 : 1))), rtH = Math.max(200, Math.round(innerHeight * (lowLoad ? 0.72 : 1)));
-  const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: lowLoad ? THREE.UnsignedByteType : THREE.HalfFloatType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });
+  // Render target matched 1:1 to display on High (no wasted 2.25x Retina supersampling) and scaled down on Low/Very Low
+  const rtScale = veryLowLoad ? 0.58 : lowLoad ? 0.72 : 1;
+  const rtW = Math.max(320, Math.round(innerWidth * rtScale)), rtH = Math.max(200, Math.round(innerHeight * rtScale));
+  // HDR target on every tier when the GPU can render to it: an 8-bit linear target clips highlights before ACES
+  // and crushes the darks, so Low/Very Low looked dark and off-colour next to High
+  const hdrOk = renderer.capabilities.isWebGL2 && (renderer.extensions.has("EXT_color_buffer_half_float") || renderer.extensions.has("EXT_color_buffer_float"));
+  const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: hdrOk || !lowLoad ? THREE.HalfFloatType : THREE.UnsignedByteType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });
   const blit = makeBlit(); blit.mat.uniforms.tSrc.value = rt.texture;
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, lowLoad ? 0.18 : 0.12, 2800);
+  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.2, veryLowLoad ? 650 : lowLoad ? 900 : 2200);
   await step(0.12);
 
   const charP = loadCharacter(o.character);   // download while the city builds
@@ -87,7 +107,7 @@ export async function start(o) {
   player.onStep = (n, surface) => o.sfx && o.sfx.step && o.sfx.step(0.45 + n * 0.55, surface);
   player.onLand = (v) => o.sfx && o.sfx.step && o.sfx.step(Math.min(1.4, v / 6), player.surface);
   await step(0.82);
-  // Stage 2: the people of Marlowe Keys
+  // Stage 2: the people of Vela Keys
   let peds = null;
   const gore = new Gore(scene, world);
   const voice = makeVoice(o.sfx);   // eSpeak reads the lines (and does the screaming)
@@ -100,12 +120,12 @@ export async function start(o) {
     const rx = Math.cos(rig.yaw), rz = -Math.sin(rig.yaw);
     return Math.max(-0.8, Math.min(0.8, ((dx * rx + dz * rz) / d) * Math.min(1, d / 4)));
   };
-  const pedHooks = { gore, sfx: o.sfx, count: o.peds || (lowLoad ? 10 : 18), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
+  const pedHooks = { gore, sfx: o.sfx, count: o.peds || (veryLowLoad ? 6 : lowLoad ? 10 : 18), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
   try { peds = await spawnPeds(scene, world, Object.assign(pedHooks, { onSpeak: (t, pd, mood) => { if (pd) voice.speak(t, pd.voice, heard(pd), mood, { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); }, progress: (k) => o.progress && o.progress(0.82 + k * 0.14) })); }
   catch (e) { console.warn("Offshore: pedestrians failed to load", e); }
-  const cops = [];   // the Marlowe Keys PD: eight officers, kept out of sight until they're needed
-  if (peds) try { for (let i = 0; i < (lowLoad ? 6 : 12); i++) { cops.push(await peds.makeCop()); await frame(); } } catch (e) { console.warn("Offshore: police failed to load", e); }
-  const npcs = [];   // the people behind counters, three of them, reused room to room
+  const cops = [];   // the Vela Keys PD: officers, kept out of sight until they're needed
+  if (peds) try { for (let i = 0; i < (veryLowLoad ? 4 : lowLoad ? 6 : 12); i++) { cops.push(await peds.makeCop()); await frame(); } } catch (e) { console.warn("Offshore: police failed to load", e); }
+  const npcs = [];   // the people behind counters, reused room to room
   if (peds) try { for (let i = 0; i < (lowLoad ? 3 : 6); i++) { npcs.push(await peds.makeNpc()); await frame(); } } catch (e) { console.warn("Offshore: interior people failed to load", e); }
   let police = null;
 
@@ -114,9 +134,9 @@ export async function start(o) {
   const carry = new Carry({ player, camera, gore, peds, world, root: o.hud, sfx: o.sfx, arsenal });   // after the arsenal: its arms go on after the guns'
   const NO_INPUT = { hit: () => false, down: () => false, keys: new Set(), take: () => [0, 0] };
   // Stage 5, early: the parked cars drive
-  const traffic = new Traffic(scene, world, { count: lowLoad ? 10 : 16, sfx: o.sfx });
+  const traffic = new Traffic(scene, world, { count: veryLowLoad ? 6 : lowLoad ? 10 : 16, sfx: o.sfx });
   // the people at the wheel of the cars near you (real people, seated by vehicles.js)
-  if (peds) try { for (let i = 0; i < (lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Offshore: drivers failed to load", e); }
+  if (peds) try { for (let i = 0; i < (veryLowLoad ? 2 : lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Offshore: drivers failed to load", e); }
   NIGHT.setLamps(world.props.lamps, world.props.lampMeshes);
   const vehicles = new Vehicles({ world, player, rig, camera, hud, peds, sfx: o.sfx, prompt: o.hud.querySelector(".prompt"), scene, fx: arsenal.fx, traffic, low: lowLoad });
   // your health; cars and blasts take it
@@ -190,7 +210,7 @@ export async function start(o) {
       else if (police) police.crime(crimeKind, pd.rag ? pd.rag.p[0] : pd.h.group.position);
     }
     return r; }; }
-  let clockMin = 19 * 60 + 12;   // dusk on Marlowe Keys; a game minute every two seconds (cycles through sunny day & foggy night)
+  let clockMin = 19 * 60 + 12;   // dusk on Vela Keys; a game minute every two seconds (cycles through sunny day & foggy night)
   const advanceTime = (mins) => { clockMin = ((clockMin + mins) % 1440 + 1440) % 1440; };
   const clockStr = () => { const m = Math.floor(clockMin) % 1440, h = Math.floor(m / 60), mm = m % 60; return ((h + 11) % 12 + 1) + ":" + String(mm).padStart(2, "0") + (h < 12 ? " AM" : " PM"); };
   const brief = [];
@@ -273,7 +293,7 @@ export async function start(o) {
   vehicles.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); };
   // the street's small life: bins, litter, people sleeping rough, cats, and talking to people
   const HOLLIS = { female: true, pitch: 1.04, age: 30 };
-  const street = new StreetLife({ scene, world, player, rig, peds, vehicles, sfx: o.sfx || {}, root: o.hud, low: lowLoad,
+  const street = new StreetLife({ scene, world, player, rig, peds, vehicles, sfx: o.sfx || {}, root: o.hud, low: lowLoad, veryLow: veryLowLoad,
     say: (t, pd, mood) => { voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood, { pan: panOf(pd), priority: true, onPlay: () => hud.subtitle(t) }); } });
   street.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); };
   try { await street.load(); await street.makePeople(); } catch (e) { console.warn("Offshore: street life failed to load", e); }
@@ -308,7 +328,15 @@ export async function start(o) {
   // warm up: compile every shader before the first real frame
   rig.update(0, input, player); sky.update(0, player.pos, camera.position, clockMin, 0);
   const seen = { calls: 0, tris: 0 };
-  const draw = () => { vehicles.draw(Math.max(0, (performance.now() - (draw.t || performance.now())) / 1000)); draw.t = performance.now(); NIGHT.update(camera, world.heightAt); renderer.setRenderTarget(rt); renderer.render(scene, camera); seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles; renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam); };
+  let tier = 0, low = false, veryLow = false, ps1 = SET.get("ps1") !== false;
+  const draw = () => {
+    vehicles.draw(Math.max(0, (performance.now() - (draw.t || performance.now())) / 1000)); draw.t = performance.now();
+    NIGHT.update(camera, world.heightAt);
+    // every tier goes through the blit (one quad at <=400p on Very Low) so the grade/tint matches High
+    renderer.setRenderTarget(rt); renderer.render(scene, camera);
+    seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
+    renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
+  };
   await step(0.96, "people");
   renderer.setRenderTarget(rt);
   if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera);
@@ -323,21 +351,29 @@ export async function start(o) {
   await step(1);
 
   let running = false, last = 0, t = 0, raf = 0;
-  const perf = { n: 0, sum: 0, stage: 0 }, work = { ms: 0, n: 0 };   // work: time spent per frame (for testing)
+  const perf = { n: 0, sum: 0, stage: 0, cap30: false }, work = { ms: 0, n: 0 };   // work: time spent per frame (for testing)
   const PEDS0 = peds ? peds.limit : 0, CARS0 = traffic.limit;
-  let low = false, ps1 = SET.get("ps1") !== false;
-  if (lowLoad && SET.get("quality") !== "low") perf.stage = 2;   // Auto on a weak GPU: start low
+  if (veryLowLoad && qLoad === "auto") perf.stage = 3;
+  else if (lowLoad && qLoad === "auto") perf.stage = 2;   // Auto on a Chromebook/weak GPU: start low
   const applyRes = () => {
-    // Always render cleanly at native/scaled resolution — ZERO 270p pixel lattice or screen gridlines.
-    // PS1 look is driven directly on 3D geometry & textures via setPs1Grit() and nearest-neighbour maps.
-    const k = low ? 0.72 : Math.min(1.5, devicePixelRatio || 1);
-    const w = Math.max(320, Math.round(innerWidth * k));
-    const h = Math.max(200, Math.round(innerHeight * k));
+    // 1:1 native display resolution on High (eliminates wasted 2.25x Retina supersampling into a 1x canvas);
+    // scaled down on Low (0.72x) and Very Low (0.50x capped at 400p) for smooth 60 FPS on Chromebooks.
+    const asp = innerWidth / Math.max(1, innerHeight);
+    let w, h;
+    if (veryLow) {
+      h = Math.max(200, Math.min(Math.round(innerHeight * 0.5), 400));
+      w = Math.max(320, Math.round(h * asp));
+    } else {
+      const k = low ? 0.72 : 1;
+      w = Math.max(320, Math.round(innerWidth * k));
+      h = Math.max(200, Math.round(innerHeight * k));
+    }
     rt.setSize(w, h);
     blit.mat.uniforms.res.value.set(w, h);
     blit.mat.uniforms.uRetro.value = ps1 ? 1 : 0;
+    blit.mat.uniforms.uFastBlit.value = veryLow ? 1 : 0;
     const grit = ps1 ? (SET.get("ps1Grit") || "classic") : "off";
-    setPs1Grit(grit, innerWidth / Math.max(1, innerHeight));
+    setPs1Grit(grit, asp);
     const cv = renderer.domElement;
     if (low) { renderer.setSize(w, h, false); cv.style.imageRendering = "auto"; }
     else { renderer.setSize(innerWidth, innerHeight, false); cv.style.imageRendering = ""; }
@@ -359,16 +395,25 @@ export async function start(o) {
       else if (!on && m.userData.hi) { if (m.color && m.userData.hi.color) m.userData.hi.color.copy(m.color); o.material = m.userData.hi; }
     });
   };
-  let fpsCap = 0, viewR = Infinity, cullT = 0;
-  const lowKit = (on) => {
-    fpsCap = 0; viewR = on ? 300 : Infinity;
-    FOG0 = sky.fogDensity * (on ? 1.45 : 1); setFog(0);
-    camera.far = on ? 900 : 2800; camera.updateProjectionMatrix(); if (sky.sky) sky.sky.scale.setScalar(on ? 0.36 : 1);
-    ROOMS_ON.value = on ? 45 : 1e6;
-    if (sky.seaDetail) sky.seaDetail(on);
-    liteHumans(on || ps1);
-    if (peds) peds.lod = on; if (window.LT && LT.lowAudio) LT.lowAudio(on);
-    if (!on) for (const m of world.chunks) m.visible = true;
+  let fpsCap = 0, viewR = Infinity, cullT = 0, lastCullX = 1e9, lastCullZ = 1e9;
+  const lowKit = (lv) => {
+    const isLow = lv >= 1, isVLow = lv >= 2;
+    viewR = isVLow ? 135 : isLow ? 260 : Infinity;
+    lastCullX = 1e9; lastCullZ = 1e9;
+    FOG0 = sky.fogDensity * (isVLow ? 1.9 : isLow ? 1.4 : 1); setFog(0);
+    camera.far = isVLow ? 480 : isLow ? 900 : 2200; camera.updateProjectionMatrix();
+    if (sky.sky) sky.sky.scale.setScalar(isVLow ? 0.2 : isLow ? 0.36 : 0.85);
+    ROOMS_ON.value = isVLow ? 0 : isLow ? 45 : 140;
+    NIGHT.maxLights = isVLow ? 4 : isLow ? 10 : 16;
+    if (sky.seaDetail) sky.seaDetail(lv);
+    if (vehicles.fleet) { vehicles.fleet.range = isVLow ? 105 : isLow ? 165 : 260; vehicles.fleet.veryLow = isVLow; }
+    liteHumans(isLow || ps1);
+    if (peds) peds.lod = lv;
+    if (hud) { hud.low = isLow; hud.veryLow = isVLow; }
+    if (street) { street.low = isLow; street.veryLow = isVLow; }
+    if (window.LT && LT.lowAudio) LT.lowAudio(isLow);
+    if (document.body) document.body.classList.toggle("low-ui", isLow || isChromebook);
+    if (!isLow) for (const m of world.chunks) m.visible = true;
   };
   /* static scenery drawn as instances: on low quality, compact both instanceMatrix AND instanceColor */
   const dynamic = new Set([world.props.hydrantMesh, world.props.redMesh, world.props.amberMesh, world.props.greenMesh, ...vehicles.fleet.meshes, ...street.meshes, gore.splats, gore.gibMesh, arsenal.fx.holes, arsenal.fx.brass, arsenal.fx.hulls]);
@@ -382,13 +427,13 @@ export async function start(o) {
     }
   });
   const cull = (dt) => {
-    if ((cullT -= dt) > 0) return; cullT = 0.25;
-    if ((viewR !== Infinity || ps1) && (cull.k = (cull.k || 0) + 1) % 4 === 0) liteHumans(low || ps1);
+    if ((cullT -= dt) > 0) return; cullT = veryLow ? 0.4 : 0.25;
     // fast travel: nothing culled while up in the air (the cull ring is centred under the camera, so it pops at the frame edges)
     const cx = camera.position.x, cz = camera.position.z, R = travel.active ? Infinity : viewR;
     if (R === Infinity) {
       if (cull.on) {
-        cull.on = false; for (const m of world.chunks) m.visible = true;
+        cull.on = false; lastCullX = 1e9; lastCullZ = 1e9;
+        for (const m of world.chunks) m.visible = true;
         for (const S of statics) {
           S.o.instanceMatrix.array.set(S.all);
           if (S.col && S.o.instanceColor) { S.o.instanceColor.array.set(S.col); S.o.instanceColor.needsUpdate = true; }
@@ -397,9 +442,12 @@ export async function start(o) {
       }
       return;
     }
+    // skip redundant GPU buffer uploads if camera barely moved
+    if (cull.on && (cx - lastCullX) ** 2 + (cz - lastCullZ) ** 2 < (veryLow ? 36 : 16)) return;
+    lastCullX = cx; lastCullZ = cz;
     cull.on = true;
     for (const m of world.chunks) { const sp = m.geometry.boundingSphere; m.visible = Math.hypot(sp.center.x - cx, sp.center.z - cz) - sp.radius < R; }
-    const R2 = (R * 0.55) ** 2;
+    const R2 = (R * (veryLow ? 0.45 : 0.55)) ** 2;
     for (const S of statics) {
       const arr = S.o.instanceMatrix.array;
       const cArr = S.col && S.o.instanceColor ? S.o.instanceColor.array : null;
@@ -416,29 +464,44 @@ export async function start(o) {
       if (cArr) S.o.instanceColor.needsUpdate = true;
     }
   };
-  const crowd = (stage) => { const f = [1, 0.75, 0.55, 0.45][stage]; if (peds) peds.limit = Math.round(PEDS0 * f); traffic.limit = Math.round(CARS0 * f); };
+  const crowd = (stage) => { const f = [1, 0.75, 0.55, 0.4, 0.35][Math.min(4, stage)]; if (peds) peds.limit = Math.round(PEDS0 * f); traffic.limit = Math.round(CARS0 * f); };
   const applyQuality = () => {
     const q = SET.get("quality") || "auto";
-    if (q === "high") { perf.stage = 0; low = false; crowd(0); try { localStorage.removeItem("lowtide_slow"); } catch (e) { /* */ } }
-    else if (q === "low") { low = true; crowd(2); }
-    else { low = perf.stage >= 2; crowd(perf.stage); }
-    applyRes(); lowKit(low);
+    if (q === "high") { perf.stage = 0; perf.cap30 = false; tier = 0; fpsCap = 0; crowd(0); try { localStorage.removeItem("lowtide_slow"); } catch (e) { /* */ } }
+    else if (q === "low") { tier = 1; fpsCap = perf.cap30 ? 30 : 0; crowd(2); }
+    else if (q === "verylow") { tier = 2; fpsCap = perf.cap30 ? 30 : 0; crowd(3); }
+    else { tier = perf.stage >= 3 ? 2 : perf.stage >= 2 ? 1 : 0; fpsCap = perf.stage >= 4 ? 30 : 0; crowd(perf.stage); }
+    low = tier >= 1; veryLow = tier >= 2;
+    applyRes(); lowKit(tier);
   };
   SET.on((k, v, S) => {
     if (k && k !== "quality" && k !== "ps1" && k !== "ps1Grit") return;
     if (k === "ps1" || k === null) { const on = S.ps1 !== false; if (on !== ps1) { ps1 = on; crunch(scene, on); } }
-    if (k === "quality") perf.n = 0;
+    if (k === "quality") { perf.n = 0; perf.sum = 0; perf.cap30 = false; }
     applyQuality();
   });
-  function adapt(dt) {   // auto: after a warm-up, measure; if slow, step quality down
-    if ((SET.get("quality") || "auto") !== "auto" || perf.stage > 2) return;
-    perf.n++; if (perf.n < 45) return;
-    perf.sum += dt; if (perf.n < 135) return;
+  function adapt(dt) {   // target 60 FPS; step down quality in Auto, and drop to steady 30 FPS if even Low/Very Low can't hold 60
+    const q = SET.get("quality") || "auto";
+    if (q === "high") return;
+    if (q === "auto" && perf.stage >= 4) return;
+    if ((q === "low" || q === "verylow") && perf.cap30) return;
+    perf.n++; if (perf.n < 60) return;
+    perf.sum += dt; if (perf.n < 150) return;
     const avg = perf.sum / 90; perf.n = 0; perf.sum = 0;
-    if (avg < 0.036) return;
-    perf.stage++; applyQuality();
-    if (perf.stage === 2) hud.tip("The game was running slow, so it switched to low quality. You can change that in Settings.");
-    console.info("Offshore quality step", perf.stage, "avg frame", (avg * 1000).toFixed(1), "ms");
+    if (q === "auto") {
+      // >22 ms (<45 FPS): step down toward Low -> Very Low -> steady 30 FPS
+      if (avg < 0.022) return;
+      perf.stage++; applyQuality();
+      if (perf.stage === 2) hud.tip("Switched to Low quality to hold 60 FPS. Change anytime in Settings.");
+      else if (perf.stage === 3) hud.tip("Switched to Very Low quality for smoother performance.");
+      else if (perf.stage === 4) hud.tip("Capped frame rate to a steady 30 FPS.");
+      console.info("Offshore quality step", perf.stage, "avg frame", (avg * 1000).toFixed(1), "ms");
+    } else if (avg > 0.026) {
+      // Low or Very Low couldn't hold ~60 FPS (<38 FPS sustained): drop to steady 30 FPS
+      perf.cap30 = true; fpsCap = 30;
+      hud.tip("Capped frame rate to a steady 30 FPS for smoother pacing.");
+      console.info("Offshore 30fps fallback on", q, "avg frame", (avg * 1000).toFixed(1), "ms");
+    }
   }
   /* the FPS readout (Settings > Show FPS): frames counted over half a second, top-left */
   const fpsEl = document.createElement("div");
@@ -455,14 +518,16 @@ export async function start(o) {
   const syncAtmosphere = (dt, indoors) => {
     const inLight = indoors && interiors && interiors.inside ? interiors.inside.light : null;
     sky.update(t, player.pos, camera.position, clockMin, dt, inLight);
-    FOG0 = sky.fogDensity * (low ? 1.45 : 1);
+    FOG0 = sky.fogDensity * (veryLow ? 1.9 : low ? 1.4 : 1);
     setFog(travel.active ? travel.alt : 0);   // after sky.update, which resets the fog every frame
     blit.mat.uniforms.uTime.value = t;
     const baseVig = indoors ? 0.28 : Math.max(0.24, sky.moodVig);
     blit.mat.uniforms.uMoodVig.value = Math.min(0.62, baseVig + (rig.dynVig || 0));
-    blit.mat.uniforms.uBlurVec.value.copy(rig.blurVec);
-    blit.mat.uniforms.uBlurRad.value = rig.blurRad || 0;
-    if (!vehicles.driving && !travel.active) {
+    if (!travel.active) {
+      blit.mat.uniforms.uBlurVec.value.copy(rig.blurVec);
+      blit.mat.uniforms.uBlurRad.value = rig.blurRad || 0;
+    }
+    if (!veryLow && !vehicles.driving && !travel.active) {
       camera.updateMatrixWorld(false);
       const pDist = Math.max(0.8, camera.position.distanceTo(player.pos));
       const pBot = _flashDir.set(player.pos.x, player.pos.y + 0.28, player.pos.z).project(camera);
@@ -477,11 +542,25 @@ export async function start(o) {
     if (indoors && interiors && interiors.inside && interiors.inside.alarmFlash > 0 && interiors.inside.alarmTint) {
       blit.mat.uniforms.uMoodTint.value.lerp(interiors.inside.alarmTint, Math.min(0.65, interiors.inside.alarmFlash * 0.52));
     }
-    if (travel.active && travel.alt > 0) { blit.mat.uniforms.uMoodTint.value.lerp(_white, travel.alt); blit.mat.uniforms.uMoodVig.value *= 1 - 0.6 * travel.alt; blit.mat.uniforms.uBlurVec.value.set(0, 0); blit.mat.uniforms.uBlurRad.value = 0; }
+    if (travel.active && travel.alt > 0) { blit.mat.uniforms.uMoodTint.value.lerp(_white, travel.alt); blit.mat.uniforms.uMoodVig.value *= 1 - 0.6 * travel.alt; blit.mat.uniforms.uBlurRad.value = 0; }
     vehicles.env.wetness = sky.wetness;
     if (vehicles.fleet && vehicles.fleet.setNight) vehicles.fleet.setNight(sky.nightFactor);
     NIGHT.night = sky.nightFactor; NIGHT.indoors = !!(interiors && interiors.inside);   // street lamps and headlights (nightlights.js)
     if (o.sfx && o.sfx.weather) o.sfx.weather(sky.rainLevel, indoors);
+    if (o.sfx && o.sfx.ambience) {
+      const px = player.pos.x, pz = player.pos.z;
+      const dSouth = Math.max(0, promenade(px) + 18 - pz);
+      const dNorth = Math.max(0, pz + 386);
+      const dWest = Math.max(0, px + 422);
+      const dEast = Math.max(0, 414 - px);
+      const dMarina = Math.hypot(Math.max(0, MARINA.x0 - px, px - MARINA.x1), Math.max(0, MARINA.z0 - pz));
+      o.sfx.ambience({
+        district: world.districtAt(px, pz),
+        shore: Math.min(dSouth, dNorth, dWest, dEast, dMarina),
+        indoors,
+        night: sky.nightFactor
+      });
+    }
     if (world.props.lampMeshes && world.props.lampMeshes.lI) {
       world.props.lampMeshes.lI.material.opacity = 0.04 + 0.54 * sky.nightFactor;
     }
@@ -597,7 +676,7 @@ export async function start(o) {
     travelBlock() { return travel.blocked(); },
     get traveling() { return travel.active; },
     fastTravel(spot, done) { const ok = travel.start(spot, done); if (ok) { input.keys.clear(); api.resume(); } return ok; },
-    header() { return { area: DISTRICT_NAMES[world.districtAt(player.pos.x, player.pos.z)] || "Marlowe Keys", clock: clockStr(), cash: "$" + hud.cash.toLocaleString("en-US") }; },
+    header() { return { area: DISTRICT_NAMES[world.districtAt(player.pos.x, player.pos.z)] || "Vela Keys", clock: clockStr(), cash: "$" + hud.cash.toLocaleString("en-US") }; },
     brief() { return brief; },
     stats() {
       const mi = (m) => (m / 1609.34).toFixed(1) + " mi", tm = (s) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? h + "h " + m + "m" : m + "m " + Math.floor(s % 60) + "s"; };

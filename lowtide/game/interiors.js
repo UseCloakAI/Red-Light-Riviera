@@ -1,5 +1,5 @@
 /* Interiors (Overhauled): 20+ distinct venues + 6 new authored landmarks
-   (Keys Gun & Tackle, Club Velvet, Marlowe Keys PD, Marlowe General ER, Salt Line
+   (Keys Gun & Tackle, Club Velvet, Vela Keys PD, Marlowe General ER, Salt Line
    Chop Shop, Ruelas Bait & Ice), subdivided per-vertex multi-color baked light
    pools + corner AO, variable ceiling heights, grounded multi-part furniture,
    fixed shared-material Map disposal & indoor gore cleanup, plus a complete
@@ -45,7 +45,7 @@ export const LABEL = {
   hotel: "Hotel", motel: "Seagrape Motor Inn", apartment: "Apartments", office: "Lobby",
   warehouse: "Warehouse", garage: "Salt Line Chop Shop", house: "House", hall: "Longshore Hall",
   theatre: "Palm Square Theatre", gunshop: "Keys Gun & Tackle", club: "Club Velvet",
-  precinct: "Marlowe Keys PD", hospital: "Marlowe General ER", baitshop: "Ruelas Bait & Ice"
+  precinct: "Vela Keys PD", hospital: "Marlowe General ER", baitshop: "Ruelas Bait & Ice"
 };
 
 const GREET = {
@@ -70,7 +70,7 @@ const GREET = {
   theatre: ["Show's already started.", "Find a seat, quietly."],
   gunshop: ["Looking for iron, shells, or Kevlar?", "Everything's legal till you walk out the door."],
   club: ["VIP's in the back. Keep it moving.", "Drink specials at the bar, sweetheart."],
-  precinct: ["Marlowe Keys PD. State your business.", "Don't touch the holding cells."],
+  precinct: ["Vela Keys PD. State your business.", "Don't touch the holding cells."],
   hospital: ["Triage desk. Need stitching up?", "Patch-up's a hundred twenty, cash upfront."],
   garage: ["Shop's busy. Don't lean on the lift.", "Parts and work are cash only."],
   baitshop: ["Fresh shrimp and cold ice.", "Storm's rolling in off the shelf, careful out there."]
@@ -2588,11 +2588,11 @@ const FURNISH = {
     for (const px of [0.15, w - 0.35]) for (let z = 3.5; z < d - 2.5; z += 4.2) {
       o.box(px, px + 0.2, 0, H, z, z + 0.2, px < 1 ? "#ff2ea8" : "#2ce8ff", { glow: true, solid: false });
     }
-    o.plaque("b", w / 2, Math.min(3.2, w - 1.2), 0.65, H - 1.1, o.board(["CLUB VELVET", "MARLOWE KEYS"], { bg: "#140a1e", fg: "#ff38a4", big: 14 }), true);
+    o.plaque("b", w / 2, Math.min(3.2, w - 1.2), 0.65, H - 1.1, o.board(["CLUB VELVET", "VELA KEYS"], { bg: "#140a1e", fg: "#ff38a4", big: 14 }), true);
     o.spots.worker = [(bx0 + w - 0.8) / 2, Math.min(d - 0.5, zc1 + 0.52), Math.PI];
   },
 
-  // NEW: Marlowe Keys PD Precinct — booking desk, evidence boards, officer desks, holding cells
+  // NEW: Vela Keys PD Precinct — booking desk, evidence boards, officer desks, holding cells
   precinct(o) {
     const { w, d, H } = o, dx = o.door ?? w / 2;
     // Front-center booking & dispatch desk
@@ -2628,7 +2628,7 @@ const FURNISH = {
     // Waiting bench + precinct TV
     sofa(o, w - 3.2, 2.2, 2.4, "#24364e", true, "watch");
     tvSet(o, w - 0.14, w - 0.02, 1.9, 2.55, 3.5, 4.6, "-x", true);
-    o.plaque("b", w / 2, Math.min(3.4, w - 1.2), 0.6, 2.55, o.board(["MARLOWE KEYS POLICE DEPT", "SERVING THE KEYS SINCE 1962"], { bg: "#14243e", fg: "#72b4ff", big: 11 }), true);
+    o.plaque("b", w / 2, Math.min(3.4, w - 1.2), 0.6, 2.55, o.board(["VELA KEYS POLICE DEPT", "SERVING THE KEYS SINCE 1962"], { bg: "#14243e", fg: "#72b4ff", big: 11 }), true);
     o.plaque("l", 4.5, 1.6, 1.0, 1.35, o.board(["MOST WANTED", "OTTOLINE INQUIRY · PORT SALT"], { bg: "#b48a58", fg: "#1a1410", border: "#4a321e" }));
     o.spots.worker = [cx0 + cw / 2, 5.55, Math.PI];
   },
@@ -3163,7 +3163,7 @@ const FURNISH = {
         o.act("sit", (bx0 + bx1) / 2, z + 0.24, { y: 0.32, seat: 0.48, face: 0, does: "wait" });
       }
     }
-    o.plaque("b", w / 2, Math.min(3.4, w - 1.2), 0.65, 2.6, o.board(["LONGSHORE HALL", "LOCAL 412 · MARLOWE KEYS"], { bg: "#202834", fg: "#e8c458", big: 12 }));
+    o.plaque("b", w / 2, Math.min(3.4, w - 1.2), 0.65, 2.6, o.board(["LONGSHORE HALL", "LOCAL 412 · VELA KEYS"], { bg: "#202834", fg: "#e8c458", big: 12 }));
     o.spots.worker = [w / 2, d - 1.1, Math.PI];
   },
 

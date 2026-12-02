@@ -18,7 +18,7 @@ const VMAX = 30;   // fastest anyone plans to go (m/s), for the heuristic
 function heading(a, b) { return Math.atan2(b.x - a.x, b.z - a.z); }
 function turnCost(l, m) {
   const P = l.pts, Q = m.pts, h0 = heading(P[P.length - 2], P[P.length - 1]), h1 = heading(Q[0], Q[1]);
-  const d = Math.atan2(Math.sin(h1 - h0), Math.cos(h1 - h0));   // >0: turning left (Marlowe Keys drives on the right)
+  const d = Math.atan2(Math.sin(h1 - h0), Math.cos(h1 - h0));   // >0: turning left (Vela Keys drives on the right)
   if (m.e === l.e) return 12;              // turning round at a dead end
   if (Math.abs(d) < 0.4) return 0;         // straight on
   return d > 0 ? 3.5 : 1.5;                // left across the traffic, right on the inside

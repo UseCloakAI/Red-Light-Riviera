@@ -275,7 +275,8 @@ export class Fleet {
     for (const c of cars) {
       if (c.hidden || !c.m) { if (c.detail) c.detail.hide(); continue; }
       const dx = c.x - cx, dz = c.z - cz;
-      if (dx * dx + dz * dz > R2) { if (c.detail) c.detail.hide(); continue; }
+      const d2 = dx * dx + dz * dz;
+      if (d2 > R2) { if (c.detail) c.detail.hide(); continue; }
       _sp.center.set(c.x, (c.y || 0) + 0.8, c.z); _sp.radius = c.S ? c.S.hl + 0.6 : 3;
       if (!_fr.intersectsSphere(_sp)) { if (c.detail) c.detail.hide(); continue; }
       const M = this.matrix(c, _w), m = c.m, G = this.byId[m.id].G;
@@ -285,18 +286,19 @@ export class Fleet {
         let b = this.byId[m.id]; if (b.n >= b.cap) { b.cap *= 2; this.grow(b, "body", b.cap); this.grow(b, "glass", b.cap); }
         b.body.setMatrixAt(b.n, M); b.glass.setMatrixAt(b.n, M); b.body.setColorAt(b.n, _c.set(c.paint ?? 0xffffff)); b.n++;
       }
+      const vlow = !!this.veryLow;
       // grounded contact shadow underneath the car
-      if (ns < this.shadows.instanceMatrix.count && (c.airT || 0) < 0.35) {
+      if ((!vlow || d2 < 45 * 45) && ns < this.shadows.instanceMatrix.count && (c.airT || 0) < 0.35) {
         const gy = c.gy !== undefined ? c.gy : (c.y || 0);
         _e.set(-(c.gp || 0), c.a, c.gr || 0); _q.setFromEuler(_e);
         _l.compose(_p.set(c.x, gy + 0.04, c.z), _q, _v.set(m.W * 1.18, 1, m.L * 1.08));
         this.shadows.setMatrixAt(ns++, _l);
       }
       // someone at the wheel, far off
-      if (c.dummy) { const d = this.dummyBy[m.id]; if (d.n >= d.cap) { d.cap *= 2; d.im = this.grow(d, "im", d.cap); } d.im.setMatrixAt(d.n, M); d.im.setColorAt(d.n, _c.set(c.shirt ?? 0x405060)); d.n++; }
+      if (c.dummy && (!vlow || d2 < 40 * 40)) { const d = this.dummyBy[m.id]; if (d.n >= d.cap) { d.cap *= 2; d.im = this.grow(d, "im", d.cap); } d.im.setMatrixAt(d.n, M); d.im.setColorAt(d.n, _c.set(c.shirt ?? 0x405060)); d.n++; }
       // the wheels, on the road under each corner
       const WS = this.wheelOf[m.id] || this.wheelSets.alloy;
-      if (WS.n + 4 <= WS.im.instanceMatrix.count) {
+      if ((!vlow || d2 < 60 * 60) && WS.n + 4 <= WS.im.instanceMatrix.count) {
         const sn = Math.sin(c.a), cs = Math.cos(c.a), Rw = m.wheelR * (c.flats ? 0.86 : 1);
         for (let i = 0; i < 4; i++) {
           const [lx, lz] = G.wheels[i], front = i < 2, yaw = c.a + (front ? (c.steer || 0) : 0) + (c.bent && c.bent[i] ? c.bent[i] : 0);
@@ -312,24 +314,24 @@ export class Fleet {
       const lamps = c.detail ? c.detail.lamps : null;
       // headlights: at night on a car with someone driving it (a dead engine leaves them weak and flickering); each
       // working lamp is handed to nightlights.js, which lights whatever's in front of it
-      if (lit > 0 && c.lightsOn && !c.charred && dx * dx + dz * dz < 120 * 120) {
+      if (lit > 0 && c.lightsOn && !c.charred && d2 < (vlow ? 60 * 60 : 120 * 120)) {
         const k = c.stalled ? 0.3 * (0.6 + 0.4 * Math.sin(this.t * 31 + (c.i || 0))) : 1, [, hy, hx] = m.lamps.head, hzF = G.ind[0][2];
         _e.set(0.07, 0, 0, "XYZ"); _q.setFromEuler(_e); _e.order = "YXZ";
         for (let s = 0; s < 2; s++) {
           if (lamps && !lamps["head" + s]) continue;
           _v.set((s ? -1 : 1) * hx, hy, hzF + 0.08).applyMatrix4(M);
           _p.set(0, 0, 1).applyQuaternion(_q).transformDirection(M);
-          NIGHT.cars.push({ x: _v.x, y: _v.y, z: _v.z, dx: _p.x, dy: _p.y, dz: _p.z, k, d2: dx * dx + dz * dz + (c === this.player ? -1e6 : 0) });
+          NIGHT.cars.push({ x: _v.x, y: _v.y, z: _v.z, dx: _p.x, dy: _p.y, dz: _p.z, k, d2: d2 + (c === this.player ? -1e6 : 0) });
         }
       }
-      if (!c.charred && nb + 2 <= this.brakes.instanceMatrix.count) for (let k = 0; k < 2; k++) {
+      if (!c.charred && (!vlow || d2 < 50 * 50) && nb + 2 <= this.brakes.instanceMatrix.count) for (let k = 0; k < 2; k++) {
         if (lamps && !lamps["tail" + k]) continue;
         const [tx, ty, tz] = G.tails[k];
         _l.compose(_v.set(tx, ty, tz - 0.012), _q.identity(), _p.set(0.36, 0.11, 0.03)); _m.multiplyMatrices(M, _l);
         this.brakes.setMatrixAt(nb, _m); this.brakes.setColorAt(nb, c.brake ? _c.setRGB(1, 0.12, 0.06) : _c.setRGB(0.42, 0.04, 0.03)); nb++;
       }
       // indicators: front and back on the side it's turning (+1 right is -x), both for hazards
-      if (c.ind && blink(c.i || 0) && !c.charred && ni + 4 <= this.inds.instanceMatrix.count) {
+      if (c.ind && (!vlow || d2 < 45 * 45) && blink(c.i || 0) && !c.charred && ni + 4 <= this.inds.instanceMatrix.count) {
         const [fx, fy, fz] = G.ind[0], [rx, ry, rz] = G.ind[1], sides = c.ind === 2 ? [1, -1] : [c.ind < 0 ? 1 : -1];
         for (const s of sides) for (const [x, y, z] of [[fx * s, fy, fz + 0.01], [rx * s, ry, rz - 0.01]]) { _l.compose(_v.set(x, y, z), _q.identity(), _p.set(0.13, 0.09, 0.05)); _m.multiplyMatrices(M, _l); this.inds.setMatrixAt(ni++, _m); }
       }

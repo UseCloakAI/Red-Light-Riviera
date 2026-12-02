@@ -1,4 +1,4 @@
-/* The cars of Marlowe Keys: six original models (and two liveries), each built from its side profile.
+/* The cars of Vela Keys: six original models (and two liveries), each built from its side profile.
 
    A model is cut along its length into sections. The nose and the tail are solid extrusions of the profile with
    rounded edges; the cabin is a tub (door skins each side, sills, a floor) so you can see into it; over the cabin
@@ -12,7 +12,7 @@
    lies exactly on the clean one (flat shading, the same faces split), so a car never changes model or looks any
    cheaper when it's hurt, it only dents.
 
-   Car frame: +z forward, +y up, +x the driver's side (Marlowe Keys drives on the right, wheel on the left). */
+   Car frame: +z forward, +y up, +x the driver's side (Vela Keys drives on the right, wheel on the left). */
 import * as THREE from "three";
 import { bakePS1Canvas } from "./ps1.js?v=dev";
 

@@ -109,12 +109,13 @@ export function makeBlit() {
       // tilt-shift at altitude, cold switch grade, exposure kick, frame tear
       uTravel: { value: 0 }, uLens: { value: 0 }, uZoom: { value: 0 }, uStreak: { value: 0 },
       uTilt: { value: 0 }, uGrade: { value: 0 }, uExpo: { value: 0 }, uTear: { value: 0 }, uLift: { value: 0 },
+      uFastBlit: { value: 0 },
       uMoodTint: { value: new THREE.Color(0.96, 0.98, 1.02) }
     },
     vertexShader: "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader: `
       uniform sampler2D tSrc; uniform vec2 res;
-      uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig, uLowHp, uBeat, uBlurRad, uPlayerRad;
+      uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig, uLowHp, uBeat, uBlurRad, uPlayerRad, uFastBlit;
       uniform vec2 uBlurVec, uPlayerBot, uPlayerTop;
       uniform float uTravel, uLens, uZoom, uStreak, uTilt, uGrade, uExpo, uTear, uLift;
       uniform vec3 uMoodTint;
@@ -139,14 +140,20 @@ export function makeBlit() {
         vec2 q0 = dc * (1.0 + uLens * r2) / (1.0 + max(uLens, 0.0) * 1.05);
         float ca = uAb * 0.014 + abs(uLens) * 0.018 + uZoom * 0.01 + 0.004 * uGrade;
         float tb = uTilt * 0.0075 * smoothstep(0.06, 0.46, abs(dc.y) + 0.25 * abs(dc.x));
+        float mbMag = length(uBlurVec);
+        tb *= 1.0 - clamp(mbMag * 28.0, 0.0, 0.85);
+        float jit = grain(vUv * res, uTime) / 11.0;
         vec3 acc = vec3(0.0); float wsum = 0.0;
         for (int i = 0; i < 12; i++) {
-          float f = float(i) / 11.0, w = 1.0 - 0.55 * f, ang = float(i) * 2.39996;
-          vec2 q = q0 * (1.0 - uZoom * 0.16 * f) + vec2(0.0, uStreak * 0.075 * f);
+          float f = clamp(float(i) / 11.0 + jit, 0.0, 1.0);
+          float t = f - 0.5;
+          float w = 1.0 - 1.1 * abs(t);
+          float ang = float(i) * 2.39996;
+          vec2 q = q0 * (1.0 - uZoom * 0.14 * f) + vec2(0.0, uStreak * 0.06 * f) + uBlurVec * t;
           q += vec2(cos(ang) / a.x, sin(ang)) * sqrt(f + 0.05) * tb;
-          acc.r += texture2D(tSrc, 0.5 + q * (1.0 + ca)).r * w;
-          acc.g += texture2D(tSrc, 0.5 + q).g * w;
-          acc.b += texture2D(tSrc, 0.5 + q * (1.0 - ca)).b * w;
+          acc.r += texture2D(tSrc, clamp(0.5 + q * (1.0 + ca), 0.001, 0.999)).r * w;
+          acc.g += texture2D(tSrc, clamp(0.5 + q, 0.001, 0.999)).g * w;
+          acc.b += texture2D(tSrc, clamp(0.5 + q * (1.0 - ca), 0.001, 0.999)).b * w;
           wsum += w;
         }
         return acc / wsum;
@@ -221,7 +228,7 @@ export function makeBlit() {
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         // ultra-fine native-pixel analog film grain (completely grid-free)
-        if (uRetro > 0.5) gl_FragColor.rgb += grain(gl_FragCoord.xy, uTime) * 0.02;
+        if (uRetro > 0.5 && uFastBlit < 0.5) gl_FragColor.rgb += grain(gl_FragCoord.xy, uTime) * 0.02;
       }`,
     depthTest: false, depthWrite: false
   });

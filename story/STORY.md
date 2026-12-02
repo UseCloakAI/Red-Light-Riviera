@@ -8,7 +8,7 @@ Cloak Studios. Story bible, draft 1. The mission data that goes with it is in `s
 
 ## 1. Logline and premise
 
-**Logline.** A harbor pilot who lost her license when a container ship ran aground on her watch takes one night job for an old friend and finds the ship's "lost" cargo in the back of the van. In Marlowe Keys, everything she was blamed for is coming back in with the tide.
+**Logline.** A harbor pilot who lost her license when a container ship ran aground on her watch takes one night job for an old friend and finds the ship's "lost" cargo in the back of the van. In Vela Keys, everything she was blamed for is coming back in with the tide.
 
 **Premise.** Three years ago the container ship *Ottoline* ran onto the Knuckle, the shoal at the mouth of the Marlowe Channel, with Hollis Vane on the bridge. The inquiry called it pilot error. The insurer paid out on eleven containers lost overboard. The channel stayed shut for 38 days, long enough for the shipping lines to move to the mainland and for the families of Port Salt to start selling their dock leases for cash in envelopes. Hollis stayed. She washes dishes at a truck stop across the causeway and lives on a sailboat on blocks in a boatyard she can't pay. When her friend Dez Ruelas offers $1,500 to drive a van to Pier 9 before the tide turns, she takes it, and the crates in the back are stenciled with the *Ottoline*'s hold numbers. The grounding wasn't an accident. It was a land deal. Working for a dock crew, a tired detective, a nervous motel owner and finally the developer himself, Hollis follows the cargo through the port, the police and the glass towers toward the one thing that can prove what happened that night: a small orange box on the bottom of the bay, which the lowest tide in forty years is about to give back.
 
@@ -20,7 +20,7 @@ The full timeline of the grounding is in Appendix A.
 
 ### Themes
 
-- **What you sink comes back.** Cargo, money, bodies, lies. Everyone in Marlowe Keys has put something in the water and hoped. The *Ottoline* cargo is the first thing to come back. It isn't the last.
+- **What you sink comes back.** Cargo, money, bodies, lies. Everyone in Vela Keys has put something in the water and hoped. The *Ottoline* cargo is the first thing to come back. It isn't the last.
 - **Silence is a choice.** Every main character made one quiet decision to let something sink. Hollis stopped arguing. Pruitt typed what she was handed. Bernie lifted what came and didn't read the label. Dez took an envelope. Moss always votes yes. The crime story is about the loud things. The drama is about the quiet ones.
 - **The tide is a clock.** The city lives by it and Hollis lives by it better than anyone. Missions run on tide windows: high water to get a boat out, low water to drive a road that isn't there at noon.
 - **Who owns the waterfront.** The developers want the coast without the water: marinas, shade, "walkable." The people who work the water get a buyout envelope and a rendering of a park.
@@ -52,7 +52,7 @@ Act 1, the cargo washes up, literally, at Tower 4 on Tideline Beach. Act 2, the 
 
 **Who she is.** Hollis grew up in Port Salt, the daughter of a tug engineer. She knows every channel, cut and bar in the bay by feel and reads water the way other people read faces. Calm hands. She can drive anything with a wheel, and she shoots like someone who practiced alone.
 
-**Why she's in Marlowe Keys.** She never left. Leaving would have been agreeing with them, and the boat doesn't float.
+**Why she's in Vela Keys.** She never left. Leaving would have been agreeing with them, and the boat doesn't float.
 
 **What she wants.** $22,400 to get the *Ida May* off the blocks and sail out past the Knuckle for good.
 
@@ -91,7 +91,7 @@ Act 1, the cargo washes up, literally, at Tower 4 on Tideline Beach. Act 2, the 
 - **Lines.** "I'm not threatening you. I'm describing you." / "Port Salt gave this city its name. We're going to give it a future."
 
 ### Detective Odette Pruitt (the cop who matters)
-- **Role.** Marine Recovery and Found Property, Marlowe Keys Public Safety. Everybody calls it the Wash-Up Desk: anything that comes out of the water, from a cooler to a body, lands on her desk. A few months from retirement.
+- **Role.** Marine Recovery and Found Property, Vela Keys Public Safety. Everybody calls it the Wash-Up Desk: anything that comes out of the water, from a cooler to a body, lands on her desk. A few months from retirement.
 - **Look.** Rain jacket in all weather, reading glasses pushed up, a face like a bait shop after closing.
 - **Voice.** Patient and level. Asks the second question first.
 - **Wants.** To close one case properly before she goes.
@@ -155,7 +155,7 @@ Act 1, the cargo washes up, literally, at Tower 4 on Tideline Beach. Act 2, the 
 | Faction | Who | What they want | Home turf |
 |---|---|---|---|
 | **Ashby Tidewater** | Calvin and June Ashby, Rafi Castellan, Tidewater Security (polo shirts, earpieces, a lot of golf carts) | Port Salt Commons: condos, a marina and "real shade" where the docks are | Meridian Tower, Northpoint Marina, Bellwether Key |
-| **Marlowe Keys Port Commission** | Five seats. Ashby chairs. Moss is the swing. | Whatever the chair wants, with a public comment period first | The Old Customs House |
+| **Vela Keys Port Commission** | Five seats. Ashby chairs. Moss is the swing. | Whatever the chair wants, with a public comment period first | The Old Customs House |
 | **The Lanyards** | Bernie Szabo and the night shift. Named for the port ID lanyards they never take off. | Steady work, a cut of every box, and the docks to still be there next year | Longshore Hall, Warehouse 6, the Ballast |
 | **The Scrub** | A mainland crew from the pines past Gannet Landing. Car theft, arson, standing outside your house. | Whoever paid last | The Mill |
 | **Tideline Hospitality Association** | The hotel owners. Meets in the Coquina's bar, mostly about parking. Lionel is treasurer, which is the problem. | Tourists, and fewer questions about Room 12 | Tideline Avenue |
@@ -163,7 +163,7 @@ Act 1, the cargo washes up, literally, at Tower 4 on Tideline Beach. Act 2, the 
 | **Purcell Salvage & Tow** | Wade Purcell, a barge, three wreckers and the dog | To be left alone | Gannet Landing |
 | **Cormorant Mutual** | The marine insurer that paid $41 million. Offstage. | Its money back, if it ever finds out | Nowhere near here |
 
-### The police: Marlowe Keys Public Safety
+### The police: Vela Keys Public Safety
 
 Locals just say **Safety**, as in "Safety's on the causeway." Sand-colored cruisers with a coral stripe; the light bars are the brightest thing on Tideline after dark. Headquarters is Central Station in Midtown. The Marine Unit and the Wash-Up Desk work out of Harbor Station in Port Salt. A causeway detail sits at the toll plaza. Chief Warren Tibbs runs the place and fishes with Ashby.
 
@@ -185,7 +185,7 @@ Losing them: break line of sight, get outside the search circle, wait it out.
 
 ### The lay of it
 
-Marlowe Keys is an island in Marlowe Bay. Downtown is the north end. Midtown and Palm Square fill the middle. Port Salt is the west shore, on the channel. Tideline is the south beach, with its pier. The causeway runs east from the island across the bay to Gannet Landing on the mainland. Two small keys sit off the east side: Bellwether Key to the northeast, gated, and Gull Key to the southeast at the end of the Stilts. The Salt Flats run along the south shore from Gull Key to the Knuckle at the mouth of the channel.
+Vela Keys is an island in Marlowe Bay. Downtown is the north end. Midtown and Palm Square fill the middle. Port Salt is the west shore, on the channel. Tideline is the south beach, with its pier. The causeway runs east from the island across the bay to Gannet Landing on the mainland. Two small keys sit off the east side: Bellwether Key to the northeast, gated, and Gull Key to the southeast at the end of the Stilts. The Salt Flats run along the south shore from Gull Key to the Knuckle at the mouth of the channel.
 
 The tide matters everywhere, and on the flats it's the whole map. Two highs and two lows a day. The Bar Road is above water for about two hours either side of low tide. The blowout in Act 3 is the only time in forty years the Knuckle is dry.
 
@@ -383,7 +383,7 @@ The wind comes out of the north for three days and the bay starts to empty. Ever
 
 **17. Dead Low**
 - **Giver.** None. Hollis goes on her own. **District.** The Salt Flats.
-- **Summary.** Saturday, 2:10 AM. The bay is gone, and half of Marlowe Keys is out on the flats with flashlights, looking at what the water gave back. Hollis drives Bernie's yard truck out to the Knuckle, finds Manny's skiff in the mud and the orange capsule under the bow seat, and holds the wreck against Ashby's salvage crew until the tide turns. Then the water comes back fast, Ashby makes his last offer, and she has to get off the flats and decide who gets the box.
+- **Summary.** Saturday, 2:10 AM. The bay is gone, and half of Vela Keys is out on the flats with flashlights, looking at what the water gave back. Hollis drives Bernie's yard truck out to the Knuckle, finds Manny's skiff in the mud and the orange capsule under the bow seat, and holds the wreck against Ashby's salvage crew until the tide turns. Then the water comes back fast, Ashby makes his last offer, and she has to get off the flats and decide who gets the box.
 - **Systems.** Off-road driving on mud, collect, survive, talk, a timed escape from the flood tide, and a deliver with two destinations that picks the ending.
 - **Plot.** The ending. See section 10.
 
@@ -405,7 +405,7 @@ The wind comes out of the north for three days and the bay starts to empty. Ever
 
 *INT. GANNET TRUCK PLAZA, KITCHEN. 11:20 PM. A dish pit, steam, a weather radio on the shelf. Hollis Vane, sleeves pushed up, scrapes a plate. Her phone buzzes on the steel counter: DEZ. She lets it buzz twice.*
 
-- **Forecast:** Winds northeast, ten to fifteen knots. High water, Marlowe Keys, twelve-eighteen.
+- **Forecast:** Winds northeast, ten to fifteen knots. High water, Vela Keys, twelve-eighteen.
 - **Hollis:** I'm at work, Dez.
 - **Dez:** You're at a sink.
 - **Hollis:** It's a job.
@@ -526,7 +526,7 @@ Every fail screen reads **JOB FAILED** with the line below and **Retry** / **Qui
 Same brief, same timer, same ending beat. Only these change:
 
 - **Opening.** *EXT. SALT WORKS BOATYARD. The* Ida May *on blocks. Hollis on deck in the dark, phone on the hatch cover.* No Arlo.
-  - **Forecast:** Winds northeast, ten to fifteen knots. High water, Marlowe Keys, twelve-eighteen.
+  - **Forecast:** Winds northeast, ten to fifteen knots. High water, Vela Keys, twelve-eighteen.
   - **Hollis:** It's late, Dez.
   - **Dez:** It's high water at twelve-twenty.
   - **Hollis:** Twelve-eighteen.
@@ -603,7 +603,7 @@ Same brief, same timer, same ending beat. Only these change:
 
 ### On the screen: WMK 6 and the late-night lineup
 
-Every TV on the island is tuned to the same few channels, and they are louder than the city they broadcast to. The story is told dry; the television isn't. It's the one place in Marlowe Keys where people say the quiet part out loud, swear on air and get bleeped late. Played on sets in apartments, the Seagrape's rooms, bars, laundromats and the diner's corner TV, and on the Palm Square Theatre's screen. Shows and scripts: `lowtide/media/tv/shows.src.json`. How they're made: `lowtide/tools/tv/README.md`.
+Every TV on the island is tuned to the same few channels, and they are louder than the city they broadcast to. The story is told dry; the television isn't. It's the one place in Vela Keys where people say the quiet part out loud, swear on air and get bleeped late. Played on sets in apartments, the Seagrape's rooms, bars, laundromats and the diner's corner TV, and on the Palm Square Theatre's screen. Shows and scripts: `lowtide/media/tv/shows.src.json`. How they're made: `lowtide/tools/tv/README.md`.
 
 #### Dale Vance
 - **Role.** Anchor, *WMK 6 News at Eleven*, for twenty-six years. The only local newscast left, which he takes to mean he can't be fired. He has been fired twice. They hired him back both times because nobody else would read the tide tables.
@@ -629,7 +629,7 @@ Every TV on the island is tuned to the same few channels, and they are louder th
 - **Lines.** "Two time Gulf Coast champion. One time acquitted." / "Taste the tide. Damn right."
 
 #### Tide Cola
-- **What it is.** The island's cola, bottled at Tidewater Bottling in Port Salt, "with real Marlowe Keys water, mostly the clean part." Sweet, flat by the second sip, faintly salty. Thirty-five cents. Its ads carry a disclaimer longer than the ad. Tidewater Bottling is a subsidiary of a subsidiary of Ashby Tidewater, which nobody on the island has looked up.
+- **What it is.** The island's cola, bottled at Tidewater Bottling in Port Salt, "with real Vela Keys water, mostly the clean part." Sweet, flat by the second sip, faintly salty. Thirty-five cents. Its ads carry a disclaimer longer than the ad. Tidewater Bottling is a subsidiary of a subsidiary of Ashby Tidewater, which nobody on the island has looked up.
 
 #### Rex Fontaine
 - **Role.** Host of *Spin City*, the island's only game show, filmed in an old bowling alley in Midtown. The wheel has one jet ski on it. It has never landed there.
@@ -757,7 +757,7 @@ What actually happened, three years before the game. Only Ashby knows all of it.
 - **The Knuckle.** The shoal at the mouth of the Marlowe Channel.
 - **Lagan.** Cargo sunk on purpose with a marker so it can be picked up later. What the eleven boxes were.
 - **Pilot.** A licensed local mariner who boards ships at the sea buoy and brings them through the channel. Not the person who flies the plane.
-- **Safety.** Marlowe Keys Public Safety, the police.
+- **Safety.** Vela Keys Public Safety, the police.
 - **Slack water.** The still moment between tides.
 - **The Wash-Up Desk.** Marine Recovery and Found Property. Pruitt's desk.
 - **Wrack line.** The line of seaweed and junk the tide leaves on the beach. Where the city's secrets come back.

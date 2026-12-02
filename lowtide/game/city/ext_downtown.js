@@ -1,4 +1,4 @@
-/* Downtown exteriors (towers, mid-rise offices, the Pier 9 parking garage, the Marlowe Keys PD
+/* Downtown exteriors (towers, mid-rise offices, the Pier 9 parking garage, the Vela Keys PD
    precinct). Frame space: u along the street front, v into the lot (v < 0 is the sidewalk side),
    y up. Floors are 3.5 m so every facade wall starts on a multiple of 3.5 (texture rows line up),
    every piece sits on something (no floating parts), and anything that would share a plane with
@@ -249,7 +249,7 @@ export function garage(kit, F, W, D, R0, o = {}) {
   return { h: Y + bh, solid, doors: [{ u: T / 2, v: -0.12, kind: "garage", name: "Pier 9 Garage", u0: 0, u1: W, depth: D, face: "none", ws: 0 }] };
 }
 
-/* ---------------- Marlowe Keys PD precinct ---------------- */
+/* ---------------- Vela Keys PD precinct ---------------- */
 export function precinct(kit, F, W, D, R0, o = {}) {
   const B = kit.B, P = B.plain, sk = o.skirt || 0, H = 10.5, PH = 14;
   const stone = C("#B8B2A4"), lime = C("#CBC4B4"), navy = C("#1E324C"), grey = C("#6a6660");
@@ -286,7 +286,7 @@ export function precinct(kit, F, W, D, R0, o = {}) {
   F.box(P, P, pc - 5, pc + 5, -2.8, 0, 4.0, 4.7, stone, stone, 8, 8, "flr");
   F.under(P, pc - 5, pc + 5, -2.8, 0, 4.0, stone.clone().multiplyScalar(0.85));
   F.box(P, null, pc - 5, pc + 5, -2.86, -2.8, 4.4, 4.7, navy, null, 8, 8, "f");
-  F.sign3D(B.signs, P, kit, sign(kit, "MARLOWE KEYS POLICE DEPT"), pc - 4.4, pc + 4.4, -2.6, 4.78, 6.58, C("#ffffff"));
+  F.sign3D(B.signs, P, kit, sign(kit, "VELA KEYS POLICE DEPT"), pc - 4.4, pc + 4.4, -2.6, 4.78, 6.58, C("#ffffff"));
   // twin blue precinct globes flanking the doors
   const globes = [pc - 1.5, pc + 1.25];
   for (const gu of globes) {
@@ -333,5 +333,5 @@ export function precinct(kit, F, W, D, R0, o = {}) {
     [pc - 5, pc + 5, -2.8, 0.1, 0.32],
     [pc - 3.6, pc + 3.6, -3.35, -2.75, 0.16]
   ];
-  return { h: H + 1.0, solid, platforms, doors: [{ u: pc, v: 0, kind: "precinct", name: "Marlowe Keys PD", u0: 0, u1: W, depth: D, face: "shop", ws: 0 }] };
+  return { h: H + 1.0, solid, platforms, doors: [{ u: pc, v: 0, kind: "precinct", name: "Vela Keys PD", u0: 0, u1: W, depth: D, face: "shop", ws: 0 }] };
 }
