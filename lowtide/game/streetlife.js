@@ -104,33 +104,158 @@ function atlasMaterial(map) {
   return m;
 }
 
-/* ---------------- the cat ---------------- */
-async function loadCat(base) {
-  const [txt, tex] = await Promise.all([fetch(base + "cat.obj").then((r) => r.text()), new THREE.TextureLoader().loadAsync(base + "cat.png")]);
-  tex.magFilter = THREE.NearestFilter; tex.colorSpace = THREE.SRGBColorSpace;
-  const V = [], T = [], pos = [], uv = [];
-  for (const line of txt.split("\n")) {
-    const p = line.trim().split(/\s+/);
-    if (p[0] === "v") V.push([+p[1], +p[2], +p[3]]); else if (p[0] === "vt") T.push([+p[1], +p[2]]);
-    else if (p[0] === "f") { const f = p.slice(1).map((q) => q.split("/").map((n) => +n - 1)); for (let i = 1; i < f.length - 1; i++) for (const k of [f[0], f[i], f[i + 1]]) { pos.push(...V[k[0]]); uv.push(...(T[k[1]] || [0, 0])); } }
+/* ---------------- articulated low-poly cat ---------------- */
+const CAT_COATS = [
+  { name: "ginger",  body: 0xd9843b, dark: 0xa4521c, belly: 0xf4e3cc, paw: 0xf4e3cc, ear: 0xe6a8a8, eye: 0x8cc84b, nose: 0xe08a8a, stripe: true },
+  { name: "tuxedo",  body: 0x26282e, dark: 0x17181c, belly: 0xf0eee9, paw: 0xf0eee9, ear: 0xd99e9e, eye: 0xe2b838, nose: 0xd98a8a, stripe: false },
+  { name: "calico",  body: 0xf0eae0, dark: 0xc96d2c, belly: 0xf5f2ec, paw: 0xf5f2ec, ear: 0xe6a8a8, eye: 0x76b843, nose: 0xe09090, patch: 0x2a2826 },
+  { name: "grey",    body: 0x7d828a, dark: 0x525760, belly: 0xc8ccd2, paw: 0xd8dce2, ear: 0xd49ea0, eye: 0xe4b840, nose: 0x4e484a, stripe: true },
+  { name: "siamese", body: 0xe6d8c3, dark: 0x4a382c, belly: 0xf2e8d8, paw: 0x4a382c, ear: 0x4a382c, eye: 0x56a8e8, nose: 0x3e2e24, point: true },
+  { name: "tortie",  body: 0x3b2c24, dark: 0xc47232, belly: 0x6e4a32, paw: 0xc47232, ear: 0xc48882, eye: 0xd8a832, nose: 0x4a342c, patch: 0xd89c4c }
+];
+
+function buildCatModel(coat) {
+  const M = (col) => new THREE.MeshLambertMaterial({ color: col, flatShading: true });
+  const mBody = M(coat.body), mDark = M(coat.dark), mBelly = M(coat.belly), mPaw = M(coat.paw);
+  const mEar = M(coat.ear), mEye = M(coat.eye), mPupil = M(0x111214), mNose = M(coat.nose), mWhisk = M(0xe8e4dc);
+  const addM = (parent, geo, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; parent.add(m); return m;
+  };
+  const sph = (r, w = 8, h = 6) => new THREE.SphereGeometry(r, w, h);
+  const cyl = (rt, rb, len, s = 7) => new THREE.CylinderGeometry(rt, rb, len, s);
+
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  body.position.set(0, 0.235, 0);
+  root.add(body);
+
+  // sleek sculpted feline torso (ribcage, tucked waist, rounded haunches, soft belly/chest bib)
+  addM(body, cyl(0.068, 0.064, 0.28, 8).rotateX(Math.PI / 2), mBody, 0, 0.01, -0.01, 1.0, 0.96, 1.0);
+  addM(body, sph(0.072, 8, 6), mBody, 0, 0.014, 0.125, 0.98, 0.98, 1.12);   // chest
+  addM(body, sph(0.074, 8, 6), mBody, 0, 0.016, -0.145, 0.98, 1.0, 1.18);   // haunches
+  addM(body, sph(0.054, 7, 5), mBelly, 0, -0.032, 0.03, 0.95, 0.55, 2.2);   // belly
+  addM(body, sph(0.052, 7, 5), mBelly, 0, -0.005, 0.17, 0.88, 0.95, 0.65);  // chest bib
+  if (coat.stripe) {
+    for (const sz of [0.1, 0.02, -0.06, -0.14]) addM(body, cyl(0.069, 0.069, 0.028, 8).rotateX(Math.PI / 2), mDark, 0, 0.018, sz, 1.02, 0.94, 1.0);
+  } else if (coat.patch) {
+    addM(body, sph(0.068, 7, 5), mDark, 0.02, 0.026, 0.07, 0.85, 0.82, 1.15);
+    addM(body, sph(0.068, 7, 5), M(coat.patch), -0.02, 0.026, -0.11, 0.85, 0.85, 1.15);
   }
-  // to metres, standing on the ground, nose along +z (the end with the ears)
-  let y0 = Infinity, top = -Infinity, topZ = 0; for (let i = 0; i < pos.length; i += 3) { y0 = Math.min(y0, pos[i + 1]); if (pos[i + 1] > top) { top = pos[i + 1]; topZ = pos[i + 2]; } }
-  const S = 0.2, flip = topZ < 0 ? -1 : 1;
-  for (let i = 0; i < pos.length; i += 3) { pos[i] *= S * flip; pos[i + 1] = (pos[i + 1] - y0) * S; pos[i + 2] *= S * flip; }
-  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  if (flip < 0) { const a = g.attributes.position.array, u = g.attributes.uv.array; for (let t = 0; t < a.length / 9; t++) { for (let j = 0; j < 3; j++) { const x = a[t * 9 + 3 + j]; a[t * 9 + 3 + j] = a[t * 9 + 6 + j]; a[t * 9 + 6 + j] = x; } for (let j = 0; j < 2; j++) { const x = u[t * 6 + 2 + j]; u[t * 6 + 2 + j] = u[t * 6 + 4 + j]; u[t * 6 + 4 + j] = x; } } }
-  g.computeBoundingBox();
-  // which bits are legs (and which leg), tail, head: from where they sit on the body
-  const bb = g.boundingBox, h = bb.max.y, len = bb.max.z - bb.min.z, n = g.attributes.position.count, P = g.attributes.position.array;
-  const part = new Int8Array(n), hipY = h * 0.42;
-  for (let i = 0; i < n; i++) {
-    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
-    if (y < hipY) part[i] = (z > 0 ? 1 : 3) + (x > 0 ? 0 : 1);   // 1 FL, 2 FR, 3 BL, 4 BR
-    else if (z < bb.min.z + len * 0.22 && y > h * 0.45) part[i] = 5;   // tail
-    else if (z > bb.max.z - len * 0.3 && y > h * 0.55) part[i] = 6;   // head
+
+  // articulated neck -> sculpted head (rounded cranium, soft cheeks, tapered muzzle, nose, almond eyes, ears, whiskers)
+  const neck = new THREE.Group();
+  neck.position.set(0, 0.052, 0.175);
+  body.add(neck);
+  addM(neck, cyl(0.04, 0.05, 0.085, 7).rotateX(0.32), mBody, 0, 0.022, 0.015);
+
+  const head = new THREE.Group();
+  head.position.set(0, 0.062, 0.042);
+  neck.add(head);
+  const headMat = coat.point ? mDark : mBody;
+  addM(head, sph(0.064, 9, 7), headMat, 0, 0.018, 0.012, 1.05, 0.92, 1.04);  // cranium
+  addM(head, sph(0.034, 7, 5), coat.point ? mDark : mBelly, 0, -0.006, 0.068, 1.08, 0.78, 0.95); // muzzle/cheeks
+  addM(head, sph(0.012, 6, 4), mNose, 0, 0.005, 0.098, 1.15, 0.78, 0.85);   // pink/dark nose
+  if (coat.stripe) addM(head, sph(0.026, 6, 4), mDark, 0, 0.062, 0.02, 0.9, 0.35, 1.35);
+
+  // bright feline eyes with vertical pupils & blink group
+  const eyes = new THREE.Group();
+  head.add(eyes);
+  for (const s of [-1, 1]) {
+    const e = addM(eyes, sph(0.015, 7, 5), mEye, s * 0.032, 0.024, 0.062, 1.05, 0.92, 0.55);
+    e.rotation.y = s * 0.28;
+    const p = addM(eyes, sph(0.009, 6, 4), mPupil, s * 0.034, 0.024, 0.068, 0.45, 1.15, 0.45);
+    p.rotation.y = s * 0.28;
   }
-  return { geo: g, tex, part, hipY, h, len, zF: bb.max.z * 0.6, zB: bb.min.z * 0.6, zT: bb.min.z + len * 0.22, zH: bb.max.z - len * 0.3 };
+
+  // independent twitching pointed ears with pink inner-ear triangles
+  const makeEar = (s) => {
+    const eg = new THREE.Group();
+    eg.position.set(s * 0.04, 0.062, 0.012);
+    eg.rotation.set(0.08, s * 0.16, -s * 0.24);
+    addM(eg, new THREE.ConeGeometry(0.03, 0.068, 5), coat.point ? mDark : mBody, 0, 0.028, 0, 1.0, 1.0, 0.72);
+    addM(eg, new THREE.ConeGeometry(0.017, 0.044, 5), mEar, 0, 0.024, 0.009, 1.0, 1.0, 0.55);
+    head.add(eg);
+    return eg;
+  };
+  const earL = makeEar(1), earR = makeEar(-1);
+
+  // delicate whiskers
+  for (const s of [-1, 1]) {
+    for (const dy of [-0.005, 0.005]) {
+      const w = addM(head, new THREE.BoxGeometry(0.062, 0.003, 0.003), mWhisk, s * 0.048, -0.006 + dy, 0.076);
+      w.rotation.z = s * (dy > 0 ? 0.1 : -0.14);
+      w.rotation.y = -s * 0.18;
+    }
+  }
+
+  // 4 sleek two-segment articulated legs with rounded paws
+  const makeLeg = (x, z, front) => {
+    const hip = new THREE.Group();
+    hip.position.set(x, -0.015, z);
+    body.add(hip);
+    const legM = coat.point ? mDark : mBody;
+    addM(hip, cyl(front ? 0.026 : 0.03, 0.02, 0.115, 6), legM, 0, -0.055, 0);
+    const low = new THREE.Group();
+    low.position.set(0, -0.108, 0);
+    hip.add(low);
+    addM(low, cyl(0.019, 0.016, 0.105, 6), legM, 0, -0.05, 0);
+    addM(low, sph(0.022, 6, 5), mPaw, 0, -0.1, 0.012, 0.95, 0.65, 1.35);
+    return { hip, low };
+  };
+  const legFL = makeLeg(0.046, 0.125, true), legFR = makeLeg(-0.046, 0.125, true);
+  const legBL = makeLeg(0.048, -0.155, false), legBR = makeLeg(-0.048, -0.155, false);
+
+  // 3-segment tapered articulated tail (for happy ? hook, S-sway, purr quiver)
+  const tailMat = coat.point || coat.stripe ? mDark : mBody;
+  const tail0 = new THREE.Group(); tail0.position.set(0, 0.048, -0.205); body.add(tail0);
+  addM(tail0, cyl(0.018, 0.015, 0.115, 6).rotateX(Math.PI / 2), tailMat, 0, 0, -0.055);
+  const tail1 = new THREE.Group(); tail1.position.set(0, 0, -0.105); tail0.add(tail1);
+  addM(tail1, cyl(0.015, 0.013, 0.115, 6).rotateX(Math.PI / 2), tailMat, 0, 0, -0.055);
+  const tail2 = new THREE.Group(); tail2.position.set(0, 0, -0.105); tail1.add(tail2);
+  addM(tail2, cyl(0.013, 0.009, 0.1, 6).rotateX(Math.PI / 2), coat.belly === coat.paw && !coat.point ? mPaw : tailMat, 0, 0, -0.045);
+
+  return { root, body, neck, head, eyes, earL, earR, legFL, legFR, legBL, legBR, tail0, tail1, tail2 };
+}
+
+// lightweight WebAudio cat meow & warm purr (no external audio files required, respects LT_SET volume)
+let _catAC = null;
+function catSound(kind) {
+  try {
+    const S = window.LT_SET;
+    const vol = S ? ((S.get("master") ?? 100) / 100) * ((S.get("sfx") ?? 100) / 100) : 1;
+    if (vol <= 0.01) return;
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    if (!_catAC) _catAC = new AC();
+    if (_catAC.state === "suspended") _catAC.resume();
+    const ac = _catAC, t = ac.currentTime;
+    if (kind === "meow") {
+      const o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
+      o.type = "triangle"; f.type = "bandpass"; f.frequency.setValueAtTime(1150, t); f.Q.value = 3.2;
+      const p0 = 560 + Math.random() * 140;
+      o.frequency.setValueAtTime(p0 * 0.85, t);
+      o.frequency.exponentialRampToValueAtTime(p0 * 1.28, t + 0.11);
+      o.frequency.exponentialRampToValueAtTime(p0 * 0.72, t + 0.34);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.11 * vol, t + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+      o.connect(f); f.connect(g); g.connect(ac.destination);
+      o.start(t); o.stop(t + 0.38);
+    } else if (kind === "purr") {
+      const o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), g = ac.createGain(), f = ac.createBiquadFilter();
+      o.type = "sawtooth"; o.frequency.setValueAtTime(26 + Math.random() * 4, t);
+      lfo.type = "sine"; lfo.frequency.setValueAtTime(24, t);
+      lg.gain.value = 0.035 * vol;
+      f.type = "lowpass"; f.frequency.setValueAtTime(160, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.08 * vol, t + 0.18);
+      g.gain.setValueAtTime(0.075 * vol, t + 1.1);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.65);
+      lfo.connect(lg); lg.connect(g.gain);
+      o.connect(f); f.connect(g); g.connect(ac.destination);
+      o.start(t); lfo.start(t); o.stop(t + 1.7); lfo.stop(t + 1.7);
+    }
+  } catch (e) { /* audio blocked */ }
 }
 
 /* ---------------- streetlife ---------------- */
@@ -141,17 +266,31 @@ export class StreetLife {
     this.buildBins(); this.buildLitter(); this.buildWind(); this.buildBirds();
     this.homeless = []; this.spots = this.findSpots(); this.cats = [];
     this.lock = null; this.holdT = 0; this.cool = 0; this.gest = null; this.begT = 6;
+    this.petting = null; this.petTipped = false;
     // the prompt over whoever you've locked onto
     this.el = document.createElement("div"); this.el.className = "prompt talkp";
     this.el.innerHTML = '<div class="tk"><kbd>Q</kbd><span>Greet</span><kbd>E</kbd><span>Taunt</span></div>'; if (o.root) o.root.appendChild(this.el);
+    // the prompt over a nearby friendly cat
+    this.catEl = document.createElement("div"); this.catEl.className = "prompt talkp";
+    this.catEl.innerHTML = '<div class="tk"><kbd>E</kbd><span>Pet cat</span></div>'; if (o.root) o.root.appendChild(this.catEl);
   }
-  async load(base = "assets/models/cat/") {
-    try { this.cat = await loadCat(base); } catch (e) { console.warn("Offshore: the cats didn't load", e); this.cat = null; return; }
-    this.catMats = [0xffffff, 0x6a6460, 0xd8d0c8, 0x3a3634, 0xe0a070].map((c) => new THREE.MeshLambertMaterial({ map: this.cat.tex, color: c, flatShading: true }));
-    for (let i = 0; i < (this.low ? 3 : 6); i++) {
-      const geo = this.cat.geo.clone(); geo.attributes.position.setUsage(THREE.DynamicDrawUsage);
-      const mesh = new THREE.Mesh(geo, this.catMats[i % this.catMats.length]); mesh.visible = false; mesh.frustumCulled = false; this.scene.add(mesh);
-      this.cats.push({ mesh, rest: this.cat.geo.attributes.position.array.slice(), x: 0, z: 0, y: 0, a: 0, v: 0, mode: "none", t: 0, ph: Math.random() * 6, tgt: null, size: 0.85 + Math.random() * 0.3 });
+  async load() {
+    this.cat = true;
+    const N = this.low ? 4 : 8;
+    for (let i = 0; i < N; i++) {
+      const coat = CAT_COATS[i % CAT_COATS.length];
+      const rig = buildCatModel(coat);
+      rig.root.visible = false;
+      this.scene.add(rig.root);
+      this.cats.push({
+        rig, mesh: rig.root, coat,
+        x: 0, z: 0, y: 0, a: 0, v: 0,
+        mode: "none", t: 0, ph: Math.random() * 6, tgt: null,
+        size: 0.92 + Math.random() * 0.22,
+        sitK: 0, napK: 0, stretchK: 0, petK: 0,
+        headYaw: 0, headPitch: 0, blinkT: 2 + Math.random() * 4, earT: 1 + Math.random() * 3,
+        friendT: 0, meowCd: 0
+      });
     }
   }
 
@@ -428,80 +567,261 @@ export class StreetLife {
     if (sleep && k < 0.4) B.turn("head", new THREE.Vector3(0, 0, 1), 0.3);
   }
 
-  /* ---- cats ---- */
-  stepCats(dt) {
-    if (!this.cat) return;
+  /* ---- cats: friendly, dynamic, pettable ---- */
+  catPrompt(c) {
+    const el = this.catEl; if (!el) return;
+    if (!c) { if (this.catPOn) { el.classList.remove("on"); this.catPOn = false; } return; }
+    _p.set(c.x, c.y + 0.56, c.z); _p.project(this.rig.cam);
+    if (_p.z > 1) { if (this.catPOn) { el.classList.remove("on"); this.catPOn = false; } return; }
+    el.style.transform = `translate(${((_p.x + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - _p.y) / 2 * innerHeight).toFixed(0)}px)`;
+    if (!this.catPOn) { el.classList.add("on"); this.catPOn = true; }
+  }
+  stepCats(dt, input, canPet) {
+    if (!this.cat) return false;
     const P = this.player.pos, V = this.vehicles, W = this.world;
+    let nearCat = null, nearD = 2.15;
     for (const c of this.cats) {
-      // somewhere on a pavement near you (by a sleeper's spot or a bin, or anywhere on a kerb), out of sight
-      if (c.mode === "none" || (Math.hypot(c.x - P.x, c.z - P.z) > 110 && c.mode !== "dead") || (c.mode === "dead" && Math.hypot(c.x - P.x, c.z - P.z) > 60)) {
-        const near = this.bins.filter((b) => { const d = Math.hypot(b.x - P.x, b.z - P.z); return d > 30 && d < 80; });
+      // spawn on pavements near bins/benches around the player
+      if (c.mode === "none" || (Math.hypot(c.x - P.x, c.z - P.z) > 95 && c.mode !== "dead") || (c.mode === "dead" && Math.hypot(c.x - P.x, c.z - P.z) > 60)) {
+        const near = this.bins.filter((b) => { const d = Math.hypot(b.x - P.x, b.z - P.z); return d > 14 && d < 65; });
         if (!near.length) { c.mesh.visible = false; c.mode = "none"; continue; }
-        const b = near[(Math.random() * near.length) | 0], a = Math.random() * 6.28, x = b.x + Math.cos(a) * 1.2, z = b.z + Math.sin(a) * 1.2;
-        if (this.cats.some((o) => o !== c && o.mode !== "none" && Math.hypot(o.x - x, o.z - z) < 4)) { c.mesh.visible = false; c.mode = "none"; continue; }   // one cat to a spot
-        c.x = x; c.z = z; c.a = Math.random() * 6.28; c.mode = "sit"; c.t = 3 + Math.random() * 10; c.v = 0; c.flyV = null; c.spin = 0; c.mesh.visible = true; c.mesh.material.opacity = 1;
+        const b = near[(Math.random() * near.length) | 0], a = Math.random() * 6.28, x = b.x + Math.cos(a) * 1.3, z = b.z + Math.sin(a) * 1.3;
+        if (this.cats.some((o) => o !== c && o.mode !== "none" && Math.hypot(o.x - x, o.z - z) < 4)) { c.mesh.visible = false; c.mode = "none"; continue; }
+        c.x = x; c.z = z; c.a = Math.random() * 6.28; c.mode = Math.random() < 0.45 ? "sit" : Math.random() < 0.5 ? "nap" : "walk";
+        c.t = 4 + Math.random() * 8; c.v = 0; c.flyV = null; c.spin = 0; c.friendT = 0; c.mesh.visible = true;
         c.mesh.scale.setScalar(c.size);
       }
-      if (c.mode === "dead") { this.drawCat(c, dt); continue; }
-      const dx = c.x - P.x, dz = c.z - P.z, dp = Math.hypot(dx, dz);
+      if (c.mode === "dead") { this.drawCat(c, dt, P); continue; }
+      const dx = P.x - c.x, dz = P.z - c.z, dp = Math.hypot(dx, dz);
+      c.friendT = Math.max(0, c.friendT - dt);
+      c.meowCd = Math.max(0, c.meowCd - dt);
       // in the air (a car hit it)
       if (c.flyV) {
         c.flyV.y -= 9.8 * dt; c.x += c.flyV.x * dt; c.z += c.flyV.z * dt; c.y += c.flyV.y * dt; c.spin += c.spinV * dt;
-        const g = W.heightAt(c.x, c.z); if (c.y <= g) { c.y = g; if (c.lethal) { c.mode = "dead"; c.flyV = null; c.spin = Math.PI / 2; } else { c.flyV = null; c.spin = 0; c.mode = "flee"; c.t = 3; c.a = Math.atan2(c.x - (c.fromX ?? P.x), c.z - (c.fromZ ?? P.z)); } }
-        this.drawCat(c, dt); continue;
+        const g = W.heightAt(c.x, c.z);
+        if (c.y <= g) { c.y = g; if (c.lethal) { c.mode = "dead"; c.flyV = null; c.spin = Math.PI / 2; } else { c.flyV = null; c.spin = 0; c.mode = "flee"; c.t = 3; c.a = Math.atan2(c.x - (c.fromX ?? P.x), c.z - (c.fromZ ?? P.z)); } }
+        this.drawCat(c, dt, P); continue;
       }
-      // cars: run over, or sent flying
+      // cars: dodge oncoming cars, or get hit
       if (V) for (const car of V.all()) {
-        if (car.hidden || Math.abs(car.x - c.x) > 4 || Math.abs(car.z - c.z) > 4) continue; const sp = Math.hypot(car.vx || 0, car.vz || 0); if (sp < 2) continue;
+        if (car.hidden || Math.abs(car.x - c.x) > 4 || Math.abs(car.z - c.z) > 4) continue;
+        const sp = Math.hypot(car.vx || 0, car.vz || 0); if (sp < 2) continue;
         if (V.touching(car, c.x, c.z, 0.1)) { c.flyV = new THREE.Vector3(car.vx * 0.8 + (Math.random() - 0.5) * 2, 2 + sp * 0.25, car.vz * 0.8 + (Math.random() - 0.5) * 2); c.spinV = (Math.random() < 0.5 ? -1 : 1) * (6 + sp); c.spin = 0; c.lethal = sp > 9; c.fromX = car.x; c.fromZ = car.z; if (this.sfx.impact) this.sfx.impact("flesh", dp, 0); break; }
-        // a car coming at it: out of the way
-        const ah = (c.x - car.x) * car.vx + (c.z - car.z) * car.vz; if (ah > 0 && ah / sp < 8 && c.mode !== "flee") { c.mode = "flee"; c.t = 2.5; c.a = Math.atan2(c.x - car.x, c.z - car.z) + (Math.random() - 0.5); }
+        const ah = (c.x - car.x) * car.vx + (c.z - car.z) * car.vz;
+        if (ah > 0 && ah / sp < 8 && c.mode !== "flee") { c.mode = "flee"; c.t = 2.5; c.a = Math.atan2(c.x - car.x, c.z - car.z) + (Math.random() - 0.5); }
       }
-      if (c.flyV) { this.drawCat(c, dt); continue; }
-      // you: too close, or running at it
-      const ps = this.player.speed || 0;
-      if (c.mode !== "flee" && (dp < 2.2 || (dp < 7 && ps > 4.5)) && !(V && V.driving)) { c.mode = "flee"; c.t = 2.5 + Math.random() * 2; c.a = Math.atan2(dx, dz) + (Math.random() - 0.5) * 0.8; }
+      if (c.flyV) { this.drawCat(c, dt, P); continue; }
+
+      // friendly behavior: cats do NOT flee when you walk up — they wake up, look at you, or trot over curiously!
+      const onFoot = !(V && V.driving);
+      if (onFoot && c.mode !== "flee" && c.mode !== "pet") {
+        if (dp < 2.2 && c.mode === "nap") { c.mode = "stretch"; c.t = 1.6; }
+        else if (dp > 1.3 && dp < 5.2 && (c.friendT > 0 || (c.mode === "sit" && c.t < 5 && (this.player.speed || 0) < 4.5))) {
+          if (c.mode !== "approach") {
+            c.mode = "approach"; c.t = 5.5;
+            if (c.meowCd <= 0 && dp < 4.5) { catSound("meow"); c.meowCd = 9 + Math.random() * 6; }
+          }
+        }
+      }
+
       c.t -= dt;
       let want = 0;
-      if (c.mode === "flee") { want = 6.5; if (c.t <= 0) { c.mode = "sit"; c.t = 4 + Math.random() * 8; } }
-      else if (c.mode === "walk") { want = 0.7; if (c.tgt) { const tx = c.tgt.x - c.x, tz = c.tgt.z - c.z; c.a += ang(Math.atan2(tx, tz) - c.a) * Math.min(1, dt * 3); if (Math.hypot(tx, tz) < 0.3) c.t = 0; } if (c.t <= 0) { c.mode = Math.random() < 0.6 ? "sit" : "groom"; c.t = 4 + Math.random() * 10; } }
-      else if (c.mode === "sit" || c.mode === "groom") { if (c.t <= 0) { c.mode = "walk"; c.t = 4 + Math.random() * 6; const a = Math.random() * 6.28, r = 2 + Math.random() * 4; c.tgt = { x: c.x + Math.cos(a) * r, z: c.z + Math.sin(a) * r }; } }
-      c.v += (want - c.v) * Math.min(1, dt * (want > c.v ? 6 : 4));
+      if (c.mode === "flee") {
+        want = 5.8;
+        if (c.t <= 0) { c.mode = "sit"; c.t = 4 + Math.random() * 6; }
+      } else if (c.mode === "pet") {
+        want = 0;
+        // gently turn side-on / toward the player so it leans into your hand
+        const toP = Math.atan2(dx, dz);
+        c.a += ang(toP - c.a) * Math.min(1, dt * 4);
+        if (c.t <= 0 || dp > 2.8) { c.mode = "sit"; c.t = 6 + Math.random() * 6; c.friendT = 22; }
+      } else if (c.mode === "approach") {
+        const toP = Math.atan2(dx, dz);
+        c.a += ang(toP - c.a) * Math.min(1, dt * 4.5);
+        if (dp > 1.05 && dp < 7.5 && onFoot) {
+          want = dp > 2.4 ? 1.35 : 0.72;
+        } else {
+          c.mode = "sit"; c.t = 6 + Math.random() * 6;
+        }
+        if (c.t <= 0) { c.mode = "sit"; c.t = 5 + Math.random() * 6; }
+      } else if (c.mode === "walk") {
+        want = 0.78;
+        if (c.tgt) {
+          const tx = c.tgt.x - c.x, tz = c.tgt.z - c.z;
+          c.a += ang(Math.atan2(tx, tz) - c.a) * Math.min(1, dt * 3.2);
+          if (Math.hypot(tx, tz) < 0.35) c.t = 0;
+        }
+        if (c.t <= 0) {
+          const r = Math.random();
+          c.mode = r < 0.42 ? "sit" : r < 0.72 ? "groom" : r < 0.88 ? "nap" : "stretch";
+          c.t = c.mode === "stretch" ? 1.8 : 4 + Math.random() * 9;
+        }
+      } else if (c.mode === "stretch") {
+        if (c.t <= 0) { c.mode = "walk"; c.t = 4 + Math.random() * 6; const a = Math.random() * 6.28, r = 2.5 + Math.random() * 4.5; c.tgt = { x: c.x + Math.cos(a) * r, z: c.z + Math.sin(a) * r }; }
+      } else if (c.mode === "sit" || c.mode === "groom" || c.mode === "nap") {
+        if (dp < 3.2 && c.mode === "sit") c.a += ang(Math.atan2(dx, dz) - c.a) * Math.min(1, dt * 1.8);
+        if (c.t <= 0) {
+          if (c.mode === "nap") { c.mode = "stretch"; c.t = 1.8; }
+          else { c.mode = "walk"; c.t = 4 + Math.random() * 6; const a = Math.random() * 6.28, r = 2.5 + Math.random() * 4.5; c.tgt = { x: c.x + Math.cos(a) * r, z: c.z + Math.sin(a) * r }; }
+        }
+      }
+
+      c.v += (want - c.v) * Math.min(1, dt * (want > c.v ? 6 : 5));
       if (c.v > 0.01) {
-        const q = { x: c.x + Math.sin(c.a) * c.v * dt, z: c.z + Math.cos(c.a) * c.v * dt }; W.grid.resolve(q, 0.15, W.heightAt(c.x, c.z) + 0.1, 0.4);
-        // into a wall: slide round it, change direction
-        if (Math.hypot(q.x - c.x, q.z - c.z) < c.v * dt * 0.4) c.a += (Math.random() < 0.5 ? 1 : -1) * 1.2 * dt * 3;
+        const q = { x: c.x + Math.sin(c.a) * c.v * dt, z: c.z + Math.cos(c.a) * c.v * dt };
+        W.grid.resolve(q, 0.18, W.heightAt(c.x, c.z) + 0.1, 0.4);
+        if (Math.hypot(q.x - c.x, q.z - c.z) < c.v * dt * 0.4) c.a += (Math.random() < 0.5 ? 1 : -1) * 1.5 * dt * 3;
         c.x = q.x; c.z = q.z;
       }
-      c.y = W.heightAt(c.x, c.z); this.drawCat(c, dt);
+      c.y = W.heightAt(c.x, c.z);
+      this.drawCat(c, dt, P);
+
+      if (canPet && c.mode !== "flee" && c.mode !== "pet" && dp < nearD) { nearD = dp; nearCat = c; }
     }
-  }
-  // the cat's body: legs swinging (a walk, or a bounding run), tail and head, or sitting, or washing
-  drawCat(c, dt) {
-    const K = this.cat, A = c.mesh.geometry.attributes.position, a = A.array, r = c.rest, part = K.part, n = part.length;
-    c.ph += dt * (c.v > 2 ? 16 : 7 + c.v * 6);
-    const run = Math.min(1, Math.max(0, (c.v - 1.5) / 3)), walk = Math.min(1, c.v / 0.4), sit = c.mode === "sit" || c.mode === "groom" ? 1 : 0, dead = c.mode === "dead";
-    c.sitK = (c.sitK || 0) + (sit - (c.sitK || 0)) * Math.min(1, dt * 4);
-    const sk = c.sitK, pivY = K.hipY;
-    for (let i = 0; i < n; i++) {
-      let x = r[i * 3], y = r[i * 3 + 1], z = r[i * 3 + 2]; const p = part[i];
-      if (p >= 1 && p <= 4) {   // a leg: swung about its hip
-        const front = p <= 2, left = p % 2 === 1, phase = run > 0.5 ? (front ? 0 : Math.PI) : ((front === left) ? 0 : Math.PI);
-        // (sitting, the body's tipped nose-up: the front legs are turned back to stand straight under the chest)
-        const sw = Math.sin(c.ph + phase) * (0.45 * walk + 0.25 * run) * (1 - sk) + (front ? 0.5 * sk : 0);
-        const dy = y - pivY, cs = Math.cos(sw), sn = Math.sin(sw); y = pivY + dy * cs; z = z + dy * sn;
-        if (!front && sk > 0) { y = pivY * (1 - sk * 0.75) + (y - pivY) * (1 - sk * 0.5); z += sk * 0.06; }   // haunches down
-      } else if (p === 5) {   // the tail: a slow sway, up when walking
-        const sway = Math.sin(this.t * 2 + c.ph * 0.2) * (0.35 + 0.2 * walk), dzb = z - K.zT; x += Math.sin(sway) * Math.abs(dzb) * 0.8; y += sk * -0.02;
-      } else if (p === 6) {   // the head: a bob on the walk; licking a paw when washing
-        y += Math.sin(c.ph * 2) * 0.008 * walk; if (c.mode === "groom") { y -= 0.04 + Math.sin(this.t * 7) * 0.015; z -= 0.02; }
+
+    // handle active petting sequence & floating [E] Pet cat prompt
+    if (this.petting) {
+      this.petting.t += dt;
+      const pc = this.petting.cat;
+      if (!canPet || !pc || pc.mode !== "pet" || this.petting.t > 2.2) {
+        this.petting = null;
+        if (!this.lock) this.player.aimYaw = null;
+      } else {
+        this.player.aimYaw = Math.atan2(pc.x - P.x, pc.z - P.z);
+        this.catPrompt(null);
+        return true;
       }
-      a[i * 3] = x; a[i * 3 + 1] = y; a[i * 3 + 2] = z;
     }
-    A.needsUpdate = true;
-    const m = c.mesh; m.position.set(c.x, c.y + (c.flyV ? 0.05 : 0), c.z);
-    m.rotation.set(-0.5 * sk, c.a, dead ? Math.PI / 2 : c.spin || 0, "YXZ"); m.position.y += 0.035 * sk;
-    if (run > 0.5) m.position.y += Math.abs(Math.sin(c.ph)) * 0.06;
+
+    if (canPet && nearCat && !this.lock) {
+      this.catPrompt(nearCat);
+      if (input && input.hit && input.hit("KeyE")) {
+        nearCat.mode = "pet"; nearCat.t = 2.3; nearCat.v = 0; nearCat.friendT = 25;
+        this.petting = { cat: nearCat, t: 0 };
+        this.gest = { kind: "pet", cat: nearCat, t: 0 };
+        this.player.aimYaw = Math.atan2(nearCat.x - P.x, nearCat.z - P.z);
+        catSound("meow");
+        setTimeout(() => catSound("purr"), 240);
+        if (!this.petTipped && this.hud && this.hud.tip) {
+          this.petTipped = true;
+          this.hud.tip("You pet the cat. It purrs happily.", 2600);
+        }
+        this.catPrompt(null);
+        return true;
+      }
+    } else {
+      this.catPrompt(null);
+    }
+    return false;
+  }
+
+  // articulated feline animation: 4-beat gait, sit, loaf/nap, groom paw-lick, front stretch, happy purr/pet, head look-at, ear twitch, blink, 3-segment tail
+  drawCat(c, dt, P) {
+    const R = c.rig, m = c.mesh;
+    c.ph += dt * (c.v > 2.2 ? 15 : 5.5 + c.v * 7.2);
+    const run = Math.min(1, Math.max(0, (c.v - 1.8) / 3.2));
+    const walk = Math.min(1, c.v / 0.45);
+    const dead = c.mode === "dead";
+    const wantSit = (c.mode === "sit" || c.mode === "groom") ? 1 : 0;
+    const wantNap = c.mode === "nap" ? 1 : 0;
+    const wantStretch = c.mode === "stretch" ? 1 : 0;
+    const wantPet = c.mode === "pet" ? 1 : 0;
+    const ease = Math.min(1, dt * 6);
+    c.sitK += (wantSit - c.sitK) * ease;
+    c.napK += (wantNap - c.napK) * Math.min(1, dt * 4);
+    c.stretchK += (wantStretch - c.stretchK) * ease;
+    c.petK += (wantPet - c.petK) * Math.min(1, dt * 7);
+
+    const sk = c.sitK, nk = c.napK, stk = c.stretchK, pk = c.petK;
+    const t = this.t;
+
+    // body posture (base standing height 0.24)
+    const breathe = Math.sin(t * (nk > 0.5 ? 1.8 : 2.8) + c.ph * 0.1) * 0.004;
+    const gallopY = run > 0.2 ? Math.abs(Math.sin(c.ph)) * 0.055 * run : 0;
+    const petArch = pk * (0.032 + Math.sin(t * 7.5) * 0.01);
+    R.body.position.y = 0.24 - sk * 0.035 - nk * 0.12 - stk * 0.025 + petArch + gallopY + breathe;
+    R.body.rotation.x = -0.52 * sk + 0.34 * stk - 0.1 * pk + Math.sin(c.ph) * 0.14 * run;
+    R.body.rotation.z = Math.sin(c.ph) * 0.05 * walk * (1 - sk - nk) + pk * Math.sin(t * 5) * 0.08;
+
+    // 4 articulated two-segment legs
+    const setLeg = (leg, hipX, lowX) => { leg.hip.rotation.x = hipX; leg.low.rotation.x = lowX; };
+    const flPh = c.ph, frPh = c.ph + (run > 0.4 ? 0.55 : Math.PI);
+    const blPh = c.ph + (run > 0.4 ? Math.PI : Math.PI * 0.5), brPh = c.ph + (run > 0.4 ? Math.PI + 0.55 : Math.PI * 1.5);
+    const swing = (ph, front) => {
+      const s = Math.sin(ph) * (0.48 * walk + 0.35 * run) * (1 - sk) * (1 - nk) * (1 - stk);
+      const lift = Math.max(0, Math.cos(ph)) * (0.42 * walk + 0.38 * run) * (1 - sk) * (1 - nk) * (1 - stk);
+      return [s, front ? -lift : lift * 0.9];
+    };
+    let [flH, flL] = swing(flPh, true), [frH, frL] = swing(frPh, true);
+    let [blH, blL] = swing(blPh, false), [brH, brL] = swing(brPh, false);
+
+    // sitting: front legs straight under chest, back legs tucked
+    flH += 0.5 * sk; frH += 0.5 * sk;
+    blH += -0.95 * sk; blL += 1.65 * sk; brH += -0.95 * sk; brL += 1.65 * sk;
+    // loaf/nap: all four legs tucked underneath
+    flH += 1.2 * nk; flL += -1.9 * nk; frH += 1.2 * nk; frL += -1.9 * nk;
+    blH += -1.1 * nk; blL += 1.9 * nk; brH += -1.1 * nk; brL += 1.9 * nk;
+    // stretch: front paws reached far forward, haunches high
+    flH += -0.85 * stk; flL += 0.25 * stk; frH += -0.85 * stk; frL += 0.25 * stk;
+    blH += 0.2 * stk; brH += 0.2 * stk;
+    // grooming: lift right front paw to face
+    if (c.mode === "groom") {
+      frH = -0.9 + Math.sin(t * 7) * 0.14; frL = -0.85 + Math.sin(t * 7) * 0.18;
+    }
+    setLeg(R.legFL, flH, flL); setLeg(R.legFR, frH, frL);
+    setLeg(R.legBL, blH, blL); setLeg(R.legBR, brH, brL);
+
+    // head look-at player when nearby, or nuzzling when petted, or bobbing when grooming
+    const dp = P ? Math.hypot(P.x - c.x, P.z - c.z) : 99;
+    let wantHY = 0, wantHP = 0;
+    if (c.mode === "groom") {
+      wantHP = 0.42 + Math.sin(t * 7) * 0.14; wantHY = -0.25;
+    } else if (c.mode === "pet") {
+      wantHP = -0.35 + Math.sin(t * 8) * 0.12; wantHY = Math.sin(t * 4.5) * 0.22;
+    } else if (c.mode === "nap") {
+      wantHP = 0.25; wantHY = 0.48;
+    } else if (dp < 6.5 && c.mode !== "flee" && !dead) {
+      const rel = ang(Math.atan2(P.x - c.x, P.z - c.z) - c.a);
+      wantHY = THREE.MathUtils.clamp(rel, -0.85, 0.85);
+      wantHP = -THREE.MathUtils.clamp(Math.atan2(1.15, Math.max(0.6, dp)), 0.08, 0.55);
+    }
+    c.headYaw += (wantHY - c.headYaw) * Math.min(1, dt * 6);
+    c.headPitch += (wantHP - c.headPitch) * Math.min(1, dt * 6);
+    R.neck.rotation.x = 0.48 * sk - 0.3 * stk + Math.sin(c.ph * 2) * 0.04 * walk;
+    R.head.rotation.y = c.headYaw;
+    R.head.rotation.x = c.headPitch;
+    R.head.rotation.z = pk * Math.sin(t * 5) * 0.2;
+
+    // blinking & blissful squinting while petted or napping
+    c.blinkT -= dt;
+    let eyeY = 1;
+    if (nk > 0.6 || pk > 0.5) eyeY = 0.16;
+    else if (c.blinkT <= 0) { eyeY = 0.12; if (c.blinkT < -0.14) c.blinkT = 2.4 + Math.random() * 4.2; }
+    R.eyes.scale.y = eyeY;
+
+    // independent ear twitches
+    c.earT -= dt;
+    const tw = c.earT < 0 && c.earT > -0.15 ? Math.sin((c.earT / -0.15) * Math.PI) * 0.35 : 0;
+    if (c.earT < -0.16) c.earT = 1.8 + Math.random() * 4.5;
+    R.earL.rotation.x = tw + pk * -0.18;
+    R.earR.rotation.x = pk * -0.18;
+
+    // 3-segment tail: happy upright ? hook when approaching/petted/friendly, smooth S-wave when walking, wrapped when napping
+    const happy = (c.mode === "approach" || c.mode === "pet" || c.friendT > 0) ? 1 : 0;
+    const tSw = Math.sin(t * (happy ? 5.5 : 2.4) + c.ph * 0.25);
+    if (nk > 0.5) {
+      R.tail0.rotation.set(-0.35, 0.75, 0); R.tail1.rotation.set(0, 0.85, 0); R.tail2.rotation.set(0, 0.7, 0);
+    } else if (c.mode === "flee") {
+      R.tail0.rotation.set(0.35, tSw * 0.25, 0); R.tail1.rotation.set(0.15, tSw * 0.3, 0); R.tail2.rotation.set(0.1, tSw * 0.3, 0);
+    } else {
+      const lift = happy ? 1.18 : (0.55 + 0.35 * walk + 0.45 * stk - 0.55 * sk);
+      R.tail0.rotation.set(lift, tSw * (0.28 + 0.15 * walk), 0);
+      R.tail1.rotation.set(happy ? 0.22 : 0.15, Math.sin(t * (happy ? 5.5 : 2.4) - 0.9) * 0.32, 0);
+      R.tail2.rotation.set(happy ? -0.45 : 0.1, Math.sin(t * (happy ? 5.5 : 2.4) - 1.8) * (happy ? 0.38 : 0.28), 0);
+    }
+
+    m.position.set(c.x, c.y + (c.flyV ? 0.05 : 0), c.z);
+    m.rotation.set(0, c.a, dead ? Math.PI / 2 : c.spin || 0, "YXZ");
   }
   // gunfire or a bang: the cats bolt, and anyone camped nearby gets up
   scare(x, z, r = 30) {
@@ -574,12 +894,18 @@ export class StreetLife {
       }
     }, 700);
   }
-  // after the clips: your wave or your taunt, on your arms
+  // after the clips: your wave, taunt, or leaning down to pet a cat
   afterPlayer(dt) {
     const G = this.gest; if (!G) return; G.t += dt;
     const m = this.player.model, B = m && Body.of(m); if (!B || !B.ok) { this.gest = null; return; }
-    const T = 1.5, k = Math.sin(Math.PI * Math.min(1, G.t / T)), { f, r } = B.dirs(), sh = B.pos("upperarm01_R"), shL = B.pos("upperarm01_L");
-    if (G.kind === "greet") {   // a hand up, waving
+    const T = G.kind === "pet" ? 2.2 : 1.5, k = Math.sin(Math.PI * Math.min(1, G.t / T));
+    const { f, r } = B.dirs(), sh = B.pos("upperarm01_R"), shL = B.pos("upperarm01_L");
+    if (G.kind === "pet" && G.cat) {
+      const c = G.cat, stroke = Math.sin(G.t * 9) * 0.08;
+      const hand = new THREE.Vector3(c.x, c.y + 0.34, c.z).addScaledVector(f, stroke);
+      B.lean(0.46 * k, 0.75);
+      B.arm("R", hand, r.clone().add(new THREE.Vector3(0, -0.4, 0)), k);
+    } else if (G.kind === "greet") {   // a hand up, waving
       const hand = sh.clone().addScaledVector(f, 0.18).addScaledVector(r, 0.22 + Math.sin(G.t * 12) * 0.08).add(new THREE.Vector3(0, 0.42, 0));
       B.arm("R", hand, r.clone().add(new THREE.Vector3(0, -1, 0)), k);
     } else {   // arms out, chest up: come on, then
@@ -642,8 +968,14 @@ export class StreetLife {
     // somebody close enough to talk to: the tip, once
     if (this.on && o.onFoot && !this.tipped && (this.tipT = (this.tipT || 0) - dt) <= 0) { this.tipT = 1; if (this.target()) { this.tipped = true; this.on("near-person"); } }
     const locked = this.talk(dt, input, !!o.onFoot);
-    if (!o.indoors) { this.stepBins(dt); this.stepLitter(dt); this.stepWind(dt); this.stepBirds(dt); this.stepHomeless(dt); this.stepCats(dt); }
-    return locked;
+    let petBusy = false;
+    if (!o.indoors) {
+      this.stepBins(dt); this.stepLitter(dt); this.stepWind(dt); this.stepBirds(dt); this.stepHomeless(dt);
+      petBusy = this.stepCats(dt, input, !!o.onFoot && !locked);
+    } else {
+      this.catPrompt(null);
+    }
+    return locked || petBusy;
   }
 }
 
