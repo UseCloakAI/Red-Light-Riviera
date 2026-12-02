@@ -101,7 +101,7 @@ export async function start(o) {
     return Math.max(-0.8, Math.min(0.8, ((dx * rx + dz * rz) / d) * Math.min(1, d / 4)));
   };
   const pedHooks = { gore, sfx: o.sfx, count: o.peds || (lowLoad ? 10 : 18), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
-  try { peds = await spawnPeds(scene, world, Object.assign(pedHooks, { onSpeak: (t, pd, mood) => { if (pd) voice.speak(t, pd.voice, heard(pd), mood, { pan: panOf(pd), onPlay: () => hud.subtitle(t) }); }, progress: (k) => o.progress && o.progress(0.82 + k * 0.14) })); }
+  try { peds = await spawnPeds(scene, world, Object.assign(pedHooks, { onSpeak: (t, pd, mood) => { if (pd) voice.speak(t, pd.voice, heard(pd), mood, { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); }, progress: (k) => o.progress && o.progress(0.82 + k * 0.14) })); }
   catch (e) { console.warn("Offshore: pedestrians failed to load", e); }
   const cops = [];   // the Marlowe Keys PD: eight officers, kept out of sight until they're needed
   if (peds) try { for (let i = 0; i < (lowLoad ? 6 : 12); i++) { cops.push(await peds.makeCop()); await frame(); } } catch (e) { console.warn("Offshore: police failed to load", e); }
@@ -139,7 +139,7 @@ export async function start(o) {
   // the police and the wanted level
   police = new Police({ scene, world, player, peds, traffic, vehicles, life, hud, input, sfx: o.sfx || {}, fx: arsenal.fx, arsenal, cops, camera, rig, root: o.hud,
     outfit: () => (player.human && player.human.p && player.human.p.outfit) || "",
-    say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "angry", { pan: panOf(pd), onPlay: () => hud.subtitle(t) }); } });
+    say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "angry", { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); } });
   vehicles.onCarDestroyed = (c) => police.carDestroyed(c);
   // what the street knows about you: every moving car (for people crossing) and whether you've a gun out (people and drivers react)
   const armedNow = () => { const w = arsenal.weapon; return !!(w && !w.melee); };
@@ -180,7 +180,10 @@ export async function start(o) {
   if (life && life.respawn) { const r0 = life.respawn.bind(life); life.respawn = () => { const jail = !!life.busted; r0(); stats.bills += jail ? 300 : 150; }; }
   if (peds && peds.damage) { const d0 = peds.damage.bind(peds); peds.damage = (pd, hit) => {
     const was = pd.dead; const r = d0(pd, hit);
-    if (!was && pd.dead) { stats.downed++; if (pd.cop && hit && hit.byPlayer) stats.copsDowned++; if (hit && hit.decap) stats.headshots++; }
+    if (!was && pd.dead) {
+      if (voice && voice.cancelSpeaker) voice.cancelSpeaker(pd);
+      stats.downed++; if (pd.cop && hit && hit.byPlayer) stats.copsDowned++; if (hit && hit.decap) stats.headshots++;
+    }
     if (hit && hit.byPlayer && !was) {
       const crimeKind = pd.dead ? (pd.cop ? "copkill" : "murder") : (pd.cop ? "copassault" : "assault");
       if (interiors && interiors.inside) interiors.reportCrime(crimeKind);
@@ -225,7 +228,7 @@ export async function start(o) {
   };
   // interiors: nearly every building's door opens (plus shop menus, robberies, breach squads)
   interiors = new Interiors({ scene, world, player, rig, hud, sfx: o.sfx || {}, voice, npcs, peds, police, vehicles, arsenal, playerLife: life, advanceTime, root: o.hud, gore, fx: arsenal.fx,
-    say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), pd.surrender ? "scared" : "calm", { pan: panOf(pd), priority: true, onPlay: () => hud.subtitle(t) }); else hud.subtitle(t); } });
+    say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), pd.surrender ? "scared" : "calm", { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); else hud.subtitle(t); } });
   interiors.on = (e) => { if (e === "near-door") hud.tipOnce("door", "{E} goes in. Nearly every door on the island opens."); };
   // safehouse routines + bed/fridge/stash/caseboard
   const homeLife = new HomeLife({ interiors, player, hud, sfx: o.sfx || {}, camera, playerLife: life, arsenal, police, advanceTime }); interiors.life = homeLife;

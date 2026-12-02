@@ -46,7 +46,7 @@ export function makeVoice(sfx) {
         clearTimeout(watchTimer); watchTimer = null;
         const job = inFlight;
         inFlight = null;
-        if (job && e.data && e.data.id === job.id && e.data.pcm) {
+        if (job && !job.cancelled && e.data && e.data.id === job.id && e.data.pcm) {
           try { job.done(e.data.pcm, e.data.rate); } catch (_) {}
         }
         pump();
@@ -81,7 +81,7 @@ export function makeVoice(sfx) {
     if (!next) return;
     if (next === pendingSpeech) pendingSpeech = null; else pendingScream = null;
     const id = ++seq;
-    inFlight = { id, done: next.done };
+    inFlight = { id, done: next.done, speaker: next.speaker || null, cancelled: false };
     try {
       worker.postMessage({ id, text: next.text, opt: next.opt });
       // Watchdog: if eSpeak ever stalls/OOMs under 5-star chaos, respawn cleanly instead of dying permanently
@@ -97,10 +97,10 @@ export function makeVoice(sfx) {
 
   spawnWorker();
 
-  const enqueue = (kind, text, opt, prio, dist, done) => {
+  const enqueue = (kind, text, opt, prio, dist, done, speaker = null) => {
     if (!worker) spawnWorker();
     if (!worker) return;
-    const job = { text, opt, prio, dist, at: performance.now(), done };
+    const job = { text, opt, prio, dist, at: performance.now(), done, speaker };
     if (kind === "speech") {
       // Keep the highest-priority or closest pending speech line (never build up an unbounded queue!)
       if (!pendingSpeech || prio > pendingSpeech.prio || (prio === pendingSpeech.prio && dist < pendingSpeech.dist)) {
@@ -118,6 +118,7 @@ export function makeVoice(sfx) {
     speak(text, v, dist = 0, mood = "calm", opt) {
       const isPa = !!(opt && opt.pa), isPrio = isPa || !!(opt && opt.priority);
       const onPlay = opt && typeof opt.onPlay === "function" ? opt.onPlay : null;
+      const speaker = (opt && opt.speaker) || null;
       if (!text || !v || (!isPa && dist > 42)) return;
       if (!sfx || !sfx.pcm) { if (onPlay) onPlay(); return; }
       const now = performance.now();
@@ -133,9 +134,17 @@ export function makeVoice(sfx) {
         { variant: b.variant, pitch: clamp(b.pitch + m.pitch, 0, 99), speed: clamp(b.speed + m.speed - (isPa ? 25 : 0), 80, 320), amplitude: m.amp, wordgap: mood === "calm" ? 1 : 0 },
         prio, dist,
         (pcm, rate) => {
+          if (speaker && (speaker.dead || speaker.incap || speaker.down > 0)) return;
           const played = sfx.pcm(pcm, rate, mood === "calm" ? 0.88 : 1.0, dist, pan, opt);
           if (played && onPlay) onPlay();
-        });
+        }, speaker);
+    },
+    cancelSpeaker(speaker) {
+      if (!speaker) return;
+      if (pendingSpeech && pendingSpeech.speaker === speaker) pendingSpeech = null;
+      if (pendingScream && pendingScream.speaker === speaker) pendingScream = null;
+      if (inFlight && inFlight.speaker === speaker) inFlight.cancelled = true;
+      if (sfx && sfx.stopSpeaker) sfx.stopSpeaker(speaker);
     },
     // a scream in their own voice: high, fast, stretched, distorted and shaking
     scream(v, dist = 0, pan = 0) {

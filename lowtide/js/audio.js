@@ -737,7 +737,7 @@
       var g = G((gain || 0.5) * att * speechDuck);
       var lp = F("lowpass", Math.max(1100, 7200 / (1 + d / 16)), 0.45);
       var p = P(Math.max(-0.85, Math.min(0.85, pan || 0)));
-      var rec = { src: src, g: g, buf: buf, startAt: t, offset: startOff, dur: dur, rate: src.playbackRate.value, gain: gain, dist: d, pan: pan, opt: opt, endAt: t + dur + (isScream ? 0.05 : 0.18), prio: isPrio ? 2 : 1 };
+      var rec = { src: src, g: g, buf: buf, startAt: t, offset: startOff, dur: dur, rate: src.playbackRate.value, gain: gain, dist: d, pan: pan, opt: opt, speaker: (opt && opt.speaker) || null, endAt: t + dur + (isScream ? 0.05 : 0.18), prio: isPrio ? 2 : 1 };
       voices.push(rec);
       if (isScream) activeScreams.push(rec); else activeSpeech = rec;
       src.onended = function () {
@@ -874,6 +874,19 @@
         try { r.stG.gain.cancelScheduledValues(t2); r.stG.gain.setTargetAtTime(0, t2, 0.02); r.stN.stop(t2 + 0.08); } catch (e) {}
       }
       hospPaNodes = [];
+    },
+    stopSpeaker: function (speaker) {
+      if (!ctx || !speaker) return;
+      var t2 = now();
+      for (var i = voices.length - 1; i >= 0; i--) {
+        var r = voices[i];
+        if (r && r.speaker === speaker) {
+          try { r.g.gain.cancelScheduledValues(t2); r.g.gain.setTargetAtTime(0, t2, 0.015); r.src.stop(t2 + 0.06); } catch (e) {}
+          voices.splice(i, 1);
+          if (activeSpeech === r) activeSpeech = null;
+          var si = activeScreams.indexOf(r); if (si >= 0) activeScreams.splice(si, 1);
+        }
+      }
     },
     /* hospital PA pre-announcement chime: metallic 2-note ding-dong through corridor speakers */
     paChime: function () {

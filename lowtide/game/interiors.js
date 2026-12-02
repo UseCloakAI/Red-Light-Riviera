@@ -491,14 +491,14 @@ export class Interiors {
     if (this.hud && this.hud.searching) this.hud.searching(false);
     if (!I.breachStarted) {
       I.breachStarted = true;
-      I.breachT = n >= 2 ? 5.5 : 7.0;
+      I.breachT = n >= 2 ? (14 + I.R() * 4) : (18 + I.R() * 4);
       I.breachWave = 0;
       const place = I.e.name || LABEL[I.kind] || "building";
       if (this.hud) {
         this.hud.subtitle(
           wasWanted
-            ? `MKPD Radio: Suspect still inside ${place}. Breach squad moving in!`
-            : `MKPD Radio: 911 call from ${place}. Units rushing in!`,
+            ? `MKPD Radio: Suspect still inside ${place}. Breach squad en route!`
+            : `MKPD Radio: 911 call from ${place}. Units dispatched!`,
           { priority: true }
         );
       }
@@ -539,7 +539,6 @@ export class Interiors {
     if (!aType) return;
     const { w, d, H, doorX } = I;
     const beacons = [];
-    const lights = [];
     const isHosp = aType === "hospital";
     const positions = isHosp
       ? [
@@ -552,34 +551,24 @@ export class Interiors {
           [doorX, H - 0.14, 0.85],
           ...(d > 7 ? [[w * 0.5, H - 0.14, d * 0.62]] : [])
         ];
-    const baseMat = new THREE.MeshBasicMaterial({ color: 0x222428, ...flat() });
     for (let i = 0; i < positions.length; i++) {
       const [bx, by, bz] = positions[i];
       const bg = new THREE.Group();
       bg.position.set(ox + bx, by, oz + bz);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 8), baseMat);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 8), new THREE.MeshBasicMaterial({ color: 0x222428, ...flat() }));
       const domeMat = new THREE.MeshBasicMaterial({ color: isHosp ? 0x440808 : 0x441808, toneMapped: false });
       const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.14, 8), domeMat);
       dome.position.y = -0.1;
       const haloMat = new THREE.MeshBasicMaterial({ color: isHosp ? 0xff1a12 : 0xff5a18, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-      const halo = new THREE.Mesh(new THREE.SphereGeometry(isHosp ? 0.55 : 0.36, 8, 6), haloMat);
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(isHosp ? 0.72 : 0.42, 8, 6), haloMat);
       halo.position.y = -0.12;
       bg.add(base, dome, halo);
       g.add(bg);
       beacons.push({ domeMat, haloMat, phase: i * 1.1 });
     }
-    // Lightweight dynamic point light(s) that stay intensity 0 until the alarm triggers
-    const lightPts = isHosp
-      ? [[w * 0.5, H - 0.55, d * 0.32], [w * 0.52, H - 0.55, d * 0.72]]
-      : [[doorX, H - 0.55, Math.min(d - 1.2, 2.2)]];
-    for (const [lx, ly, lz] of lightPts) {
-      const pl = new THREE.PointLight(isHosp ? 0xff1410 : 0xff4018, 0, isHosp ? 22 : 13, 1.45);
-      pl.position.set(ox + lx, ly, oz + lz);
-      g.add(pl);
-      lights.push(pl);
-    }
+    // Note: no dynamic THREE.PointLights here — adding/removing PointLights forces a full WebGL shader recompile on exit!
+    // Visual emergency strobe is driven by beacon domes/halos + I.light.col + blit uMoodTint with zero recompile cost.
     I.beacons = beacons;
-    I.alarmLights = lights;
   }
 
   tickAlarmVisualsAndPa(dt) {
@@ -593,20 +582,17 @@ export class Interiors {
     // Sharp emergency strobe pulse: hospital gets deep rhythmic Code Silver crimson flashes
     const wave = 0.5 + 0.5 * Math.sin(I.alarmT * (isHosp ? 5.8 : 8.2));
     const pulse = Math.pow(wave, isHosp ? 2.1 : 3.0);
-    I.alarmFlash = isHosp ? (0.22 + pulse * 0.78) : (pulse * 0.45);
+    I.alarmFlash = isHosp ? (0.24 + pulse * 0.76) : (pulse * 0.48);
     if (I.beacons) {
       for (const b of I.beacons) {
         const bp = Math.pow(0.5 + 0.5 * Math.sin(I.alarmT * (isHosp ? 5.8 : 8.2) + (isHosp ? 0 : b.phase)), 2.0);
         if (isHosp) b.domeMat.color.setRGB(0.26 + bp * 0.74, 0.03 + bp * 0.06, 0.02 + bp * 0.04);
         else b.domeMat.color.setRGB(0.28 + bp * 0.72, 0.08 + bp * 0.26, 0.02);
-        b.haloMat.opacity = bp * (isHosp ? 0.58 : 0.36);
+        b.haloMat.opacity = bp * (isHosp ? 0.68 : 0.42);
       }
     }
-    if (I.alarmLights) {
-      for (const pl of I.alarmLights) pl.intensity = isHosp ? (0.35 + pulse * 4.2) : (pulse * 2.1);
-    }
     if (I.light && I.baseLightCol) {
-      I.light.col.copy(I.baseLightCol).lerp(isHosp ? _RED_LIGHT : _AMBER_LIGHT, isHosp ? (0.28 + pulse * 0.52) : (pulse * 0.24));
+      I.light.col.copy(I.baseLightCol).lerp(isHosp ? _RED_LIGHT : _AMBER_LIGHT, isHosp ? (0.32 + pulse * 0.56) : (pulse * 0.28));
     }
     // Hospital overhead PA repeating "CODE SILVER, LOCKDOWN, LOCKDOWN, LOCKDOWN"
     if (isHosp) {
@@ -642,6 +628,19 @@ export class Interiors {
     return true;
   }
 
+  npcPhone(pd) {
+    if (pd.phoneMesh) return pd.phoneMesh;
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.125, 0.016), new THREE.MeshBasicMaterial({ color: 0x14161a, ...flat() }));
+    const scr = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.095, 0.004), new THREE.MeshBasicMaterial({ color: 0x66b8ff, toneMapped: false }));
+    scr.position.z = 0.008;
+    g.add(body, scr);
+    g.visible = false;
+    if (this.group) this.group.add(g);
+    pd.phoneMesh = g;
+    return g;
+  }
+
   tickWitnesses(dt, P, aimingGun, look, eyeP) {
     const I = this.inside;
     if (!I || !I.alarmed) return;
@@ -655,37 +654,68 @@ export class Interiors {
     const up = new THREE.Vector3(0, 1, 0);
 
     for (const pd of this.people) {
-      if (pd.dead || pd.incap || pd.down > 0 || pd.breachCop || pd.armed) continue;
+      // Killed / incapacitated mid-call: cancel call immediately, drop phone, and cut off TTS!
+      if (pd.dead || pd.incap || pd.down > 0) {
+        if (pd.calling911 || pd.triggeringAlarm) {
+          pd.calling911 = false; pd.triggeringAlarm = false; pd.braveRisk = false; pd.pose = null;
+          if (pd.phoneMesh) pd.phoneMesh.visible = false;
+          if (this.voice && this.voice.cancelSpeaker) this.voice.cancelSpeaker(pd);
+        } else if (pd.phoneMesh && pd.phoneMesh.visible) {
+          pd.phoneMesh.visible = false;
+        }
+        continue;
+      }
+      if (pd.breachCop || pd.armed) continue;
       if (I.rob && pd.worker) continue; // convenience-store clerk is handled by robTick
       const threatened = this.isNpcThreatened(pd, P, aimingGun, look, eyeP);
-      if (!threatened) pd.threatRolled = false;
+      if (threatened) {
+        // Pointing a gun at an NPC makes them hesitate for 4-8 seconds before daring to call or hit the alarm
+        if (!(pd.hesitateT > 4.0)) pd.hesitateT = 4.0 + I.R() * 4.0;
+      } else {
+        pd.threatRolled = false;
+        if (pd.hesitateT > 0) pd.hesitateT = Math.max(0, pd.hesitateT - dt);
+      }
 
       // Active reporter: either pulling the alarm or on a 911 call
       if (pd.calling911 || pd.triggeringAlarm) {
         if (threatened && !pd.braveRisk) {
           const wasAlarm = pd.triggeringAlarm;
           pd.calling911 = false; pd.triggeringAlarm = false; pd.pose = null;
-          pd.surrender = true; pd.callCooldown = 3.5 + I.R() * 2.5;
+          if (pd.phoneMesh) pd.phoneMesh.visible = false;
+          pd.surrender = true;
+          pd.hesitateT = 4.0 + I.R() * 4.0;
+          if (this.voice && this.voice.cancelSpeaker) this.voice.cancelSpeaker(pd);
           if (this.say) this.say(wasAlarm ? "Okay! Hands up—I'm not touching the alarm!" : "Okay, okay! I'm hanging up! Don't shoot!", pd);
           continue;
         }
         pd.actionT -= dt;
         if (pd.calling911) {
+          const ph = this.npcPhone(pd);
           pd.pose = (B, f, r) => {
-            const ear = B.pos("head").addScaledVector(r, 0.11).addScaledVector(f, 0.04).addScaledVector(up, -0.02);
-            B.arm("R", ear, B.armPole("R", 0.7), 0.95);
-            B.lean(0.14, 0.6);
+            B.lean(0.06, 0.5);
+            const ear = B.pos("head").addScaledVector(r, 0.11).addScaledVector(f, 0.05).addScaledVector(up, 0.04);
+            const pole = r.clone().multiplyScalar(0.85).addScaledVector(up, -0.75).addScaledVector(f, 0.3);
+            B.arm("R", ear, pole, 1);
+            B.grip("R", 0.9);
+            const hPos = B.hand("R");
+            if (ph && hPos) {
+              ph.position.copy(hPos).addScaledVector(up, 0.03).addScaledVector(f, 0.015);
+              ph.rotation.set(0.18, pd.h.group.rotation.y + Math.PI * 0.5, 0.12);
+              ph.visible = true;
+            }
           };
         } else {
+          if (pd.phoneMesh) pd.phoneMesh.visible = false;
           pd.pose = (B, f, r) => {
+            B.lean(0.16, 0.65);
             const shR = B.pos("upperarm01_R");
             B.arm("R", shR.clone().addScaledVector(f, 0.45).addScaledVector(r, 0.14).addScaledVector(up, 0.12), B.armPole("R", 0.8), 0.95);
-            B.lean(0.16, 0.65);
           };
         }
         if (pd.actionT <= 0) {
           const wasAlarm = pd.triggeringAlarm;
           pd.calling911 = false; pd.triggeringAlarm = false; pd.braveRisk = false; pd.pose = null;
+          if (pd.phoneMesh) pd.phoneMesh.visible = false;
           if (wasAlarm) {
             this.triggerBuildingAlarm(I.crimeKind || "alarm", pd, Math.max(2, I.pendingLevel || 2));
           } else if (I.kind === "hospital" && (pd.worker || pd.hospitalStaff) && !I.alarmActive) {
@@ -697,6 +727,7 @@ export class Interiors {
         continue;
       }
 
+      if (pd.phoneMesh && pd.phoneMesh.visible) pd.phoneMesh.visible = false;
       if (!needCall && !needAlarm) continue;
       if (pd.callCooldown == null) pd.callCooldown = 0.8 + I.R() * 1.4;
       pd.callCooldown -= dt;
@@ -706,24 +737,27 @@ export class Interiors {
       const canAlarm = needAlarm && (isStaff || I.kind === "hospital");
 
       if (threatened) {
-        // Under gunpoint/threat: much less likely to risk their lives triggering the alarm or calling 911
+        // Under gunpoint/threat: hesitate 4-8s and much less likely to risk their lives triggering the alarm or calling 911
+        pd.surrender = true;
         if (pd.threatRolled) { pd.callCooldown = 1.6; continue; }
         pd.threatRolled = true;
         const riskChance = canAlarm ? 0.10 : 0.08;
         if (I.R() >= riskChance) {
-          pd.surrender = true;
-          pd.callCooldown = 2.0 + I.R() * 1.5;
+          pd.hesitateT = 4.0 + I.R() * 4.0;
+          pd.callCooldown = 1.5;
           continue;
         }
         pd.braveRisk = true;
       } else {
+        // Still hesitating after being threatened at gunpoint (4-8s)
+        if (pd.hesitateT > 0) { pd.surrender = true; continue; }
         pd.braveRisk = false;
       }
 
       if (canAlarm) {
         pd.triggeringAlarm = true;
         pd.surrender = false;
-        pd.actionT = 2.0 + I.R() * 1.5;
+        pd.actionT = 2.4 + I.R() * 1.6;
         activeReporters++;
         if (this.say) {
           const line = I.kind === "hospital"
@@ -734,7 +768,7 @@ export class Interiors {
       } else if (needCall) {
         pd.calling911 = true;
         pd.surrender = false;
-        pd.actionT = 3.0 + I.R() * 1.8;
+        pd.actionT = 3.6 + I.R() * 1.8;
         activeReporters++;
         if (this.say) {
           const place = I.e.name || LABEL[I.kind] || "here";
@@ -779,7 +813,7 @@ export class Interiors {
                  stars and the breach team is on its way; then they comply anyway (rare while threatened!)
        shotgun — ducks behind the counter and comes up with a pump gun from under the register
      Kill the clerk and you can open the till yourself. Progress only runs while you hold them at
-     gunpoint; let them be for five seconds and they hit the alarm / call it in. */
+     gunpoint; let them be for 4-8 seconds and they hit the alarm / call it in. */
   robTick(dt, wk, aimingGun, look, st) {
     const I = this.inside, P = this.player.pos, T = I.till, now = performance.now() / 1000;
     const wp = wk.h.group.position, dist = Math.hypot(wp.x - P.x, wp.z - P.z);
@@ -791,7 +825,7 @@ export class Interiors {
       const empty = T.empty || now - (st.robbedAt || -1e9) < 120;
       const r = I.R(), gunP = I.kind === "liquor" ? 0.25 : 0.18;
       const outcome = empty ? "empty" : I.forceRob || (r < gunP ? "shotgun" : r < gunP + 0.11 ? "alarm" : "comply");   // rare alarm while threatened
-      R = I.rob = { phase: { shotgun: "draw", alarm: "alarm", empty: "done", comply: "hands" }[outcome], t: 0, outcome, haul: (I.kind === "liquor" ? 240 : 170) + ((I.R() * 380) | 0), scoops: 0, callT: 4.5, called: false };
+      R = I.rob = { phase: { shotgun: "draw", alarm: "alarm", empty: "done", comply: "hands" }[outcome], t: 0, outcome, haul: (I.kind === "liquor" ? 240 : 170) + ((I.R() * 380) | 0), scoops: 0, callT: 4 + I.R() * 4, called: false };
       wk.surrender = outcome !== "shotgun";
       I.alarmed = true;
       const L = {
@@ -804,9 +838,9 @@ export class Interiors {
       this.robMeshes();
     }
     if (wk.armed) { wk.pose = this.clerkGunPose(wk); return true; }
-    // Once unthreatened (gun lowered / turned away), clerk hits the hold-up alarm or calls 911
+    // Once unthreatened (gun lowered / turned away), clerk hesitates 4-8s before hitting the alarm / calling 911
     if (!R.called) {
-      if (aimed) R.callT = 4.5;
+      if (aimed) R.callT = 4 + I.R() * 4;
       else if ((R.callT -= dt) <= 0) {
         R.called = true;
         if (this.say) this.say(R.outcome === "done" ? "911? I've just been robbed!" : "Police! Someone's robbing the store!", wk);
@@ -1044,7 +1078,7 @@ export class Interiors {
     el.querySelector("span").textContent = n.exit ? "Leave" : n.name || LABEL[n.kind] || "Enter";
     if (!this.pOn) { el.classList.add("on"); this.pOn = true; if (this.on) this.on("near-door"); }
   }
-  cut(fn) { this.fadeEl.classList.add("on"); this.fadeT = 0.3; this.then = () => { fn(); setTimeout(() => this.fadeEl.classList.remove("on"), 60); }; if (this.sfx.door) this.sfx.door(); }
+  cut(fn) { this.fadeEl.classList.add("on"); this.fadeT = 0.3; this.then = () => { try { fn(); } finally { setTimeout(() => this.fadeEl.classList.remove("on"), 60); } }; if (this.sfx.door) this.sfx.door(); }
 
   enter(e) {
     const R = rng(e.seed), kind = e.home ? "home" : e.kind;
@@ -1132,12 +1166,13 @@ export class Interiors {
       if (this.peds && this.peds.clearBody) this.peds.clearBody(pd);
       pd.h.group.visible = false; pd.inUse = false; pd.indoors = false; pd.breachCop = false;
       pd.dead = false; pd.rag = null; pd.hp = 100; pd.stagger = 0; pd.down = 0;
-      pd.incap = false; pd.limp = 0; pd.legDmg = 0; pd.armDmg = 0; pd.armHurt = 0; pd.headless = false;
+      pd.incap = false; pd.limp = null; pd.legDmg = { L: 0, R: 0 }; pd.armDmg = { L: 0, R: 0 }; pd.armHurt = 0; pd.headless = false;
       pd.free = null; pd.paying = false; pd.paid = false; pd.surrender = false; pd.armed = false;
       pd.pose = null; pd.faceYaw = null; pd.shotgun = false;
       pd.hospitalStaff = false; pd.staffRole = null; pd.pleaT = 0;
       pd.calling911 = false; pd.triggeringAlarm = false; pd.braveRisk = false; pd.threatRolled = false;
-      pd.actionT = 0; pd.callCooldown = null; pd.breachPath = null; pd.breachPi = 0; pd.breachRepathT = 0;
+      pd.actionT = 0; pd.callCooldown = null; pd.hesitateT = 0; pd.phoneMesh = null;
+      pd.breachPath = null; pd.breachPi = 0; pd.breachRepathT = 0;
     }
     this.people = []; this.breachCops = [];
     if (this.tone) { this.tone.stop(); this.tone = null; }
@@ -1354,7 +1389,7 @@ export class Interiors {
       const liveBreach = this.breachCops.some((c) => !c.dead && !c.incap && !(c.down > 0));
       if (!liveBreach) {
         if (I.breachT <= 0 && this.breachCops.length > 0 && (I.breachWave || 0) < 3) {
-          I.breachT = 10.5;
+          I.breachT = 18;
           if (this.hud) this.hud.subtitle("MKPD Radio: Officers down inside! Backup breach team en route!", { priority: true });
         }
         I.breachT -= dt;

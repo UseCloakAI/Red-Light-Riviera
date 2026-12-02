@@ -362,7 +362,7 @@ export class Police {
     if (this.hud.policeStatus) this.hud.policeStatus("");
   }
 
-  // Called when the player exits a building while wanted: cruisers pull up outside and indoor breach officers rush out the door after you
+  // Called when the player exits a building while wanted: cruisers roll in down the street and any indoor breach officers chase you out
   onExitBuilding(door, opt = {}) {
     if (!this.wanted || !door) return;
     const y = this.world.heightAt(door.x, door.z);
@@ -371,29 +371,35 @@ export class Police {
     if (this.hud.searching) this.hud.searching(false);
     if (this.hud.searchArea) this.hud.searchArea(null);
 
-    // Ensure at least 1-2 cruisers are already rolling up right outside on the street
-    this.units = this.units.filter((u) => u.car.active && u.car.cop);
-    const wantNear = Math.min(CARS[this.level] || 1, this.level >= 2 ? 2 : 1);
-    const nearNow = this.units.filter((u) => Math.hypot(u.car.x - door.x, u.car.z - door.z) < 65).length;
-    for (let k = nearNow; k < wantNear; k++) {
-      const free = this.cops.filter((pd) => !pd.active && !pd.dead && !pd.incap);
-      if (!free.length) break;
-      const sendSwat = this.level >= 4 && k === 1 && free.length >= 2;
-      const car = this.traffic.spawnCop({ x: door.x, z: door.z }, null, { min: 14, max: 46, swat: sendSwat, role: k % 2 ? "flank" : "lead" });
-      if (!car) break;
-      const crew = free.slice(0, sendSwat ? Math.min(3, free.length) : Math.min(COPS_PER_CAR, free.length));
-      for (const pd of crew) { pd.active = "car"; if (this.peds.setSwat) this.peds.setSwat(pd, sendSwat); }
-      this.units.push({ car, cops: crew, searchPt: null, swat: sendSwat });
-      if (!car.sirenSfx && this.sfx.siren) car.sirenSfx = this.sfx.siren();
-    }
+    // Defer cruiser spawning off the door-transition frame and keep a realistic approach distance (50-95m)
+    this.pending.push({
+      t: 0.35,
+      go: () => {
+        if (!this.wanted) return;
+        this.units = this.units.filter((u) => u.car.active && u.car.cop);
+        const wantNear = Math.min(CARS[this.level] || 1, this.level >= 2 ? 2 : 1);
+        const nearNow = this.units.filter((u) => Math.hypot(u.car.x - door.x, u.car.z - door.z) < 95).length;
+        for (let k = nearNow; k < wantNear; k++) {
+          const free = this.cops.filter((pd) => !pd.active && !pd.dead && !pd.incap);
+          if (!free.length) break;
+          const sendSwat = this.level >= 4 && k === 1 && free.length >= 2;
+          const car = this.traffic.spawnCop({ x: door.x, z: door.z }, null, { min: 50, max: 95, swat: sendSwat, role: k % 2 ? "flank" : "lead" });
+          if (!car) break;
+          const crew = free.slice(0, sendSwat ? Math.min(3, free.length) : Math.min(COPS_PER_CAR, free.length));
+          for (const pd of crew) { pd.active = "car"; if (this.peds.setSwat) this.peds.setSwat(pd, sendSwat); }
+          this.units.push({ car, cops: crew, searchPt: null, swat: sendSwat });
+          if (!car.sirenSfx && this.sfx.siren) car.sirenSfx = this.sfx.siren();
+        }
+      }
+    });
 
-    // Officers who were inside rushing the player burst out the front door right behind them
-    const chaseCount = Math.min(3, opt.breachCount > 0 ? opt.breachCount : (opt.breachEnRoute ? 2 : 0));
+    // Only officers who were ALREADY inside chasing the player burst out the front door behind them
+    const chaseCount = Math.min(3, opt.breachCount || 0);
     const outYaw = (door.yaw || 0) + Math.PI;
     const fx = Math.sin(outYaw), fz = Math.cos(outYaw);
     const rx = Math.cos(outYaw), rz = -Math.sin(outYaw);
     for (let i = 0; i < chaseCount; i++) {
-      const delay = 0.7 + i * 0.45;
+      const delay = 1.8 + i * 0.65;
       const side = i === 0 ? 0 : (i % 2 ? 0.65 : -0.65);
       this.pending.push({
         t: delay,
@@ -408,7 +414,7 @@ export class Police {
           pd.arm = isSwat ? (i === 1 ? "shotgun" : "carbine") : (this.level >= 3 && i === 0 ? "shotgun" : "pistol");
           pd.mag = pd.arm === "carbine" ? 20 : pd.arm === "shotgun" ? 6 : 12;
           pd.burst = pd.arm === "carbine" ? 4 : pd.arm === "shotgun" ? 2 : 3;
-          pd.reloadT = 0; pd.fireT = 0.55 + i * 0.25; pd.batonT = 0;
+          pd.reloadT = 0; pd.fireT = 0.75 + i * 0.25; pd.batonT = 0;
           pd.tactic = i % 2 === 0 ? "suppress" : "flank"; pd.coverPt = null; pd.coverT = 0;
           const sx = door.x + fx * 0.8 + rx * side, sz = door.z + fz * 0.8 + rz * side;
           const q = { x: sx, z: sz }; this.world.grid.resolve(q, 0.35, 0, 1.8);
