@@ -165,19 +165,23 @@ export class Travel {
     cam.position.copy(pos); cam.lookAt(look); if (Math.abs(F.roll) > 1e-4) cam.rotateZ(F.roll * 0.5);
     // altitude: colour drains, the frame closes in, the haze thins so the island reads
     const alt = Math.max(0, Math.min(1, (pos.y - 10) / 120)); this.alt = alt; this.clock += dt;
-    // directional screen-space motion blur from camera velocity (strongest mid-air at high speed)
+    // true screen-space motion blur: camera velocity divided by distance to the look target
     if (dt > 1e-4) {
       const vx = (pos.x - prevPos.x) / dt, vy = (pos.y - prevPos.y) / dt, vz = (pos.z - prevPos.z) / dt;
       cam.updateMatrixWorld();
       const m = cam.matrixWorld.elements;
-      const sx = vx * m[0] + vy * m[1] + vz * m[2];
-      const sy = vx * m[4] + vy * m[5] + vz * m[6];
-      const gain = (0.00055 + 0.00065 * alt) * (sg.cue === "glide" ? 1.45 : 1.0);
-      const tx = Math.max(-0.18, Math.min(0.18, -sx * gain));
-      const ty = Math.max(-0.18, Math.min(0.18, -sy * gain));
-      const sm = Math.min(1, dt * 14);
+      const dist = Math.max(18, pos.distanceTo(look));
+      const sx = (vx * m[0] + vy * m[1] + vz * m[2]) / dist;
+      const sy = (vx * m[4] + vy * m[5] + vz * m[6]) / dist;
+      const sz = (vx * m[8] + vy * m[9] + vz * m[10]) / dist;
+      const tx = Math.max(-0.055, Math.min(0.055, -sx * 0.048));
+      const ty = Math.max(-0.055, Math.min(0.055, -sy * 0.048));
+      const sm = Math.min(1, dt * 18);
       F.bx = (F.bx || 0) + (tx - (F.bx || 0)) * sm;
       F.by = (F.by || 0) + (ty - (F.by || 0)) * sm;
+      // radial zoom blur only when actually moving along the view axis (climbing/diving)
+      const zVel = Math.min(0.55, Math.abs(sz) * 0.22);
+      if (zVel > F.zoom) F.zoom = zVel;
     }
     // the city at night, from up here: a light layer and an exposure lift so it reads
     const night = this.sky ? Math.max(0, Math.min(1, (this.sky.nightFactor - 0.12) / 0.5)) : 0;
@@ -187,7 +191,6 @@ export class Travel {
     F.flash = Math.max(0, F.flash - dt * 4.5); F.ab = Math.max(0, F.ab - dt * 3.2); F.fov = Math.max(0, F.fov - dt * 2.6);
     F.expo = Math.max(0, F.expo - dt * 5.5); F.tear = Math.max(0, F.tear - dt * 9); F.zoom = Math.max(0, F.zoom - dt * 3.4);
     F.streak -= F.streak * Math.min(1, dt * 5); F.shake = Math.max(0, F.shake - dt * 3);
-    if (sg.cue === "glide") F.zoom = Math.max(F.zoom, 0.85 * Math.sin(Math.PI * k));   // speed across the sky
     F.tilt += (alt * alt - F.tilt) * Math.min(1, dt * 4); F.grade += (Math.min(1, 0.35 + alt) - F.grade) * Math.min(1, dt * 8);
     const fov = (this.rig.baseFov || 70) - 14 * F.fov * F.fov;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }

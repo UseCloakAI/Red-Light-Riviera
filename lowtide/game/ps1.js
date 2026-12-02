@@ -142,7 +142,7 @@ export function makeBlit() {
         vec3 acc = vec3(0.0); float wsum = 0.0;
         for (int i = 0; i < 12; i++) {
           float f = float(i) / 11.0, w = 1.0 - 0.55 * f, ang = float(i) * 2.39996;
-          vec2 q = q0 * (1.0 - uZoom * 0.28 * f) + vec2(0.0, uStreak * 0.13 * f) + uBlurVec * (f - 0.5);
+          vec2 q = q0 * (1.0 - uZoom * 0.16 * f) + vec2(0.0, uStreak * 0.08 * f) + uBlurVec * (f - 0.5);
           q += vec2(cos(ang) / a.x, sin(ang)) * sqrt(f + 0.05) * tb;
           acc.r += texture2D(tSrc, 0.5 + q * (1.0 + ca)).r * w;
           acc.g += texture2D(tSrc, 0.5 + q).g * w;
