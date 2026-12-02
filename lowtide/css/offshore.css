@@ -427,3 +427,13 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 
 /* a police broadcast on the subtitle line */
 .subtitle.pa{color:#ffd9d9;text-shadow:0 0 8px rgba(255,40,40,.55),2px 2px 0 #000}
+
+/* UI smoothness & low-spec / Chromebook UI mode: remove costly full-screen backdrop-filter blurs & drop-shadows */
+.hud{contain:layout style}
+.hud-tr,.area,.help,.subtitle,.radar{contain:layout style}
+body.low-ui #pause{backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(135deg,rgba(16,12,32,.96),rgba(44,24,68,.95) 55%,rgba(96,34,68,.94))}
+body.low-ui .cc-panel{backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(180deg,rgba(12,10,20,.96),rgba(12,10,20,.92))}
+body.low-ui .ow svg,body.low-ui .weapon svg{filter:none}
+body.low-ui .st-grain{display:none}
+body.low-ui .cash,body.low-ui .cash-delta,body.low-ui .area b,body.low-ui .subtitle{text-shadow:0 2px 0 rgba(0,0,0,.75)}
+

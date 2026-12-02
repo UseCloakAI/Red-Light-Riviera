@@ -120,7 +120,7 @@ function buildCatModel(coat) {
   const mEar = M(coat.ear), mEye = M(coat.eye), mPupil = M(0x111214), mNose = M(coat.nose), mWhisk = M(0xe8e4dc);
   const addM = (parent, geo, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
     const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; parent.add(m); return m;
+    m.position.set(x, y, z); m.scale.set(sx, sy, sz); parent.add(m); return m;
   };
   const sph = (r, w = 8, h = 6) => new THREE.SphereGeometry(r, w, h);
   const cyl = (rt, rb, len, s = 7) => new THREE.CylinderGeometry(rt, rb, len, s);
@@ -276,7 +276,7 @@ export class StreetLife {
   }
   async load() {
     this.cat = true;
-    const N = this.low ? 4 : 8;
+    const N = this.veryLow ? 2 : this.low ? 4 : 8;
     for (let i = 0; i < N; i++) {
       const coat = CAT_COATS[i % CAT_COATS.length];
       const rig = buildCatModel(coat);
@@ -956,7 +956,7 @@ export class StreetLife {
       const yaw = Math.atan2(-Math.sin(b.ang) * b.spd, Math.cos(b.ang) * b.spd);
       const bank = b.spd > 0 ? -0.28 : 0.28;
       const flapY = 0.65 + Math.sin(t * b.flap + b.ph) * 0.45;
-      _q.setFromEuler(new THREE.Euler(0, yaw, bank, "YXZ"));
+      _q.setFromEuler(_e.set(0, yaw, bank, "YXZ"));
       _m.compose(_p.set(x, y, z), _q, _s.set(b.sc, b.sc * flapY, b.sc));
       this.birdMesh.setMatrixAt(i, _m);
     }
@@ -965,12 +965,17 @@ export class StreetLife {
 
   update(dt, input, o = {}) {
     this.t += dt;
+    this._f = (this._f || 0) + 1;
     // somebody close enough to talk to: the tip, once
     if (this.on && o.onFoot && !this.tipped && (this.tipT = (this.tipT || 0) - dt) <= 0) { this.tipT = 1; if (this.target()) { this.tipped = true; this.on("near-person"); } }
     const locked = this.talk(dt, input, !!o.onFoot);
     let petBusy = false;
     if (!o.indoors) {
-      this.stepBins(dt); this.stepLitter(dt); this.stepWind(dt); this.stepBirds(dt); this.stepHomeless(dt);
+      this.stepBins(dt); this.stepLitter(dt);
+      const stepEnv = !this.low || (this._f % (this.veryLow ? 3 : 2) === 0);
+      this._envDt = (this._envDt || 0) + dt;
+      if (stepEnv) { this.stepWind(this._envDt); this.stepBirds(this._envDt); this._envDt = 0; }
+      this.stepHomeless(dt);
       petBusy = this.stepCats(dt, input, !!o.onFoot && !locked);
     } else {
       this.catPrompt(null);

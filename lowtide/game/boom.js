@@ -149,22 +149,24 @@ export class Boom {
       P.s.material.color.copy(P.c0).lerp(P.c1, k); P.s.material.opacity = P.a * Math.min(1, k * 6) * (1 - k) * (1 - k * 0.3);
       P.s.material.rotation += P.spin * dt; P.s.scale.setScalar(P.s0 + (P.s1 - P.s0) * Math.sqrt(k));
     }
-    // sparks and embers
+    // sparks and embers (only upload GPU buffers when at least one spark is active)
+    let spDirty = false;
     const pa = this.pts.geometry.attributes.position, ca = this.pts.geometry.attributes.color;
     for (let i = 0; i < this.sp.length; i++) {
       const s = this.sp[i];
       if (s.life > 0) {
+        spDirty = true;
         s.life -= dt;
         if (s.ember) { s.v.multiplyScalar(Math.exp(-1.2 * dt)); s.v.y += 0.6 * dt; s.v.x += Math.sin(s.life * 7 + i) * dt; }
         else { s.v.y -= 9.8 * dt; s.v.multiplyScalar(Math.exp(-0.6 * dt)); }
         s.p.addScaledVector(s.v, dt);
         if (!s.ember) { const g = this.world.heightAt(s.p.x, s.p.z); if (s.p.y < g) { s.p.y = g; s.v.y *= -0.3; s.v.x *= 0.5; s.v.z *= 0.5; } }
         if (s.life <= 0) s.p.y = -999;
+        const f = Math.max(0, Math.min(1, s.life / s.max * 2)) * (s.ember ? 0.5 + 0.5 * Math.sin(s.life * 30 + i) : 1);
+        pa.setXYZ(i, s.p.x, s.p.y, s.p.z); ca.setXYZ(i, s.c.r * f, s.c.g * f, s.c.b * f);
       }
-      const f = Math.max(0, Math.min(1, s.life / s.max * 2)) * (s.ember ? 0.5 + 0.5 * Math.sin(s.life * 30 + i) : 1);
-      pa.setXYZ(i, s.p.x, s.p.y, s.p.z); ca.setXYZ(i, s.c.r * f, s.c.g * f, s.c.b * f);
     }
-    pa.needsUpdate = ca.needsUpdate = true;
+    if (spDirty) pa.needsUpdate = ca.needsUpdate = true;
     // columns of smoke, fading
     for (let i = this.columns.length - 1; i >= 0; i--) {
       const C = this.columns[i]; C.t -= dt; if (C.t <= 0) { this.columns.splice(i, 1); continue; }

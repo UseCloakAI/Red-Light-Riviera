@@ -412,9 +412,10 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       api.setWeather(WEATHERS[idx], false);
       return WEATHERS[idx];
     },
-    seaDetail(low) {
-      api.low = low;
-      const n = low ? 56 : 150;
+    seaDetail(tier) {
+      const lv = typeof tier === "number" ? tier : (tier ? 1 : 0);
+      api.low = lv >= 1; api.veryLow = lv >= 2;
+      const n = lv >= 2 ? 28 : lv >= 1 ? 48 : 120;
       if (water.userData.n === n) return;
       water.userData.n = n;
       const old = water.geometry; water.geometry = seaGeo(n); old.dispose();
@@ -542,8 +543,14 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       cur.tint.copy(a.tint).lerp(b.tint, s);
       if (wDark > 0.01) cur.tint.lerp(_c2.setHex(0x8EA2AC), wDark * 0.42);
 
+      // Cull sky/water/swash when indoors or far from the beach
+      const out = !indoor;
+      sky.visible = out;
+      water.visible = out;
+      swash.visible = out && (camPos.y < 52) && (focus.z > promenade(focus.x) - (api.veryLow ? 85 : 155));
+
       // Rain volume
-      rainLines.visible = !indoor && wRain > 0.03;
+      rainLines.visible = out && wRain > 0.03;
       if (rainLines.visible) {
         rainUniforms.uTime.value = t;
         rainUniforms.uCenter.value.copy(camPos);

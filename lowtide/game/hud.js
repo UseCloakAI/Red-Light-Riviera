@@ -414,6 +414,9 @@ export class Hud {
   }
   update(player, camYaw) {
     this.showArea(this.world.districtAt(player.pos.x, player.pos.z));
+    const now = performance.now(), minMs = this.low ? 50 : 32;
+    if (this._radarT && now - this._radarT < minMs) return;
+    this._radarT = now;
     const g = this.g, W = this.radar.width, r = W / 2, k = r / 120 / S;   // ~120 m to the rim
     g.clearRect(0, 0, W, W);
     g.save(); g.beginPath(); g.arc(r, r, r - 2, 0, Math.PI * 2); g.clip();

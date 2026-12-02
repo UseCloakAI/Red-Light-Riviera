@@ -480,19 +480,21 @@ export class Gore {
   }
 
   update(dt) {
-    // 1. airborne blood droplets
+    // 1. airborne blood droplets (only upload GPU buffer when active)
+    let dropDirty = false;
     const D = this.drops, pa = D.g.attributes.position;
     for (let i = 0; i < D.N; i++) {
       const q = D.list[i];
       if (q.life > 0) {
+        dropDirty = true;
         q.life -= dt; q.v.y -= 9.8 * dt; q.p.addScaledVector(q.v, dt);
         const g = this.world.heightAt(q.p.x, q.p.z);
         if (q.p.y <= g) { if (Math.random() < 0.22) this.splat(new THREE.Vector3(q.p.x, g, q.p.z), new THREE.Vector3(0, 1, 0), 0.18 + Math.random() * 0.24); q.life = 0; }
         if (q.life <= 0) q.p.y = -999;
+        pa.setXYZ(i, q.p.x, q.p.y, q.p.z);
       }
-      pa.setXYZ(i, q.p.x, q.p.y, q.p.z);
     }
-    pa.needsUpdate = true;
+    if (dropDirty) pa.needsUpdate = true;
 
     // 2. bouncing physical gib chunks
     let gibDirty = false;

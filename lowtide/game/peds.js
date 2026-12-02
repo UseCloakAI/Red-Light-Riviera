@@ -714,8 +714,9 @@ export async function spawnPeds(scene, world, o = {}) {
         else if (pd.cower > 0 && pd.fear) yaw = Math.atan2(x - pd.fear.x, z - pd.fear.z);   // duck, back to the danger
         let dy = yaw - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
         g.rotation.y += dy * Math.min(1, dt * (pd.stagger > 0 ? 10 : 6));
-        g.visible = d < (lod ? 60 : FAR);
-        if (d < NEAR) {
+        const drawLim = lod >= 2 ? 46 : lod ? 60 : FAR;
+        g.visible = d < drawLim;
+        if (d < (lod >= 2 ? 36 : NEAR)) {
           // the legs from how fast they're really going: walking, running, or standing
           const k = Math.min(1, dt * 6), running = !pd.limp && vs > 2.6, walking = vs > 0.15 && !running;
           pd.wW += ((walking ? Math.min(1, vs / 1.1) : 0) - pd.wW) * k; pd.rW += ((running ? 1 : 0) - pd.rW) * k; pd.cW += ((pd.cower > 0 ? 1 : 0) - pd.cW) * k * 1.5;
@@ -725,7 +726,8 @@ export async function spawnPeds(scene, world, o = {}) {
           pd.act.walk.timeScale = Math.max(0.55, Math.min(1.6, vs / 1.45)); pd.act.run.timeScale = Math.max(0.7, Math.min(1.4, vs / 4.8));
           if (pd.gW > 0.001) { pd.gW *= Math.max(0, 1 - dt * 4); for (const n of GESTURES) if (pd.act[n]) pd.act[n].setEffectiveWeight(n === pd.gest ? pd.gW : 0); }
           pd.acc = (pd.acc || 0) + dt;
-          pd.mixed = false; if (!lod || d < 16 || ((frameN + idx) & 1)) { pd.mixer.update(pd.acc); pd.acc = 0; pd.mixed = true; }   // low quality: far people animate on alternate frames
+          const stepAnim = !lod || (lod >= 2 ? (d < 12 || ((frameN + idx) % 3 === 0)) : (d < 16 || ((frameN + idx) & 1)));
+          pd.mixed = false; if (stepAnim) { pd.mixer.update(pd.acc); pd.acc = 0; pd.mixed = true; }   // low/verylow: far people animate at reduced rate
           const facing = glance(pd, g, toP.x, toP.z, d, dt);
           poseExtras(pd, g, dt);
           // now and then, someone close says something
@@ -1000,8 +1002,9 @@ export async function spawnPeds(scene, world, o = {}) {
     // off the street for now (someone from the crowd who drove away): back out of sight, a new face later
     hide(pd) { pd.inCar = null; if (pd.driver) toPool(pd); else revive(pd, ear); },
     say(pd, kind) { if (kind === "jacked") say(pick(pd.brave > 0.55 ? FIGHT : PANIC), pd, pd.brave > 0.55 ? "angry" : "scared"); },
-    set lod(v) {   // low quality: no eyes, brows or lashes (tiny, but whole meshes each), and nobody drawn past 60 m
-      lod = !!v; for (const pd of peds) { if (pd.headless) continue; pd.h.group.traverse((m) => { if (m.isMesh && /eye|brow|lash/i.test(m.name)) m.visible = !lod; }); }
+    set lod(v) {   // low/verylow: no eyes, brows or lashes (tiny, but whole meshes each), tighter draw & anim rate
+      lod = typeof v === "number" ? v : (v ? 1 : 0);
+      for (const pd of peds) { if (pd.headless) continue; pd.h.group.traverse((m) => { if (m.isMesh && /eye|brow|lash/i.test(m.name)) m.visible = !lod; }); }
     },
     get cops() { return peds.filter((pd) => pd.cop); },
     get fighting() { return peds.filter((pd) => pd.free && pd.free.mode === "fight" && !pd.dead && !pd.incap); },

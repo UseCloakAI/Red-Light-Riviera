@@ -522,6 +522,8 @@
   }
   function evPos(e) { var r = pmap.getBoundingClientRect(); return [(e.clientX - r.left) * pmap.width / r.width, (e.clientY - r.top) * pmap.height / r.height]; }
   pmap.addEventListener("mousedown", function (e) { if (!MV.T) return; var p = evPos(e); drag = { x: p[0], y: p[1], cx: MV.T.cx, cz: MV.T.cz, moved: false }; });
+  var mapRaf = 0;
+  function mapSchedule() { if (mapRaf) return; mapRaf = requestAnimationFrame(function () { mapRaf = 0; mapDraw(); }); }
   addEventListener("mousemove", function (e) {
     if (state !== "pause" || tab !== 0 || !MV.T) return;
     var p = evPos(e);
@@ -529,7 +531,7 @@
       if (Math.abs(p[0] - drag.x) + Math.abs(p[1] - drag.y) > 6) { drag.moved = true; pmap.classList.add("drag"); }
       if (drag.moved) { MV.cx = drag.cx - (p[0] - drag.x) / MV.T.scale; MV.cz = drag.cz - (p[1] - drag.y) / MV.T.scale; }
     }
-    MV.hover = e.target === pmap ? MV.T.toWorld(p[0], p[1]) : null; mapDraw();
+    MV.hover = e.target === pmap ? MV.T.toWorld(p[0], p[1]) : null; mapSchedule();
   });
   addEventListener("mouseup", function (e) {
     if (!drag) return; var d = drag; drag = null; pmap.classList.remove("drag");
@@ -576,7 +578,7 @@
     { k: "shake", label: "Camera shake", bool: true },
     { k: "motionBlur", label: "Motion blur", bool: true, note: "Slight directional & speed blur when turning fast or sprinting" },
     { k: "subtitles", label: "Subtitles", bool: true },
-    { k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High"], ["low", "Low"]], note: "Auto switches to low if the game runs slow. Low saves the most after a reload" },
+    { k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High"], ["low", "Low"], ["verylow", "Very Low"]], note: "Auto detects Chromebooks & slow GPUs and targets 60 FPS (drops to 30 if needed)" },
     { k: "ps1", label: "PS1 look", bool: true, note: "Crisp nearest-neighbour PS1 textures & retro shading (zero screen gridlines or wobble)" },
     { k: "fps", label: "Show FPS", bool: true },
     { act: "tips", label: "Show tips again" },
