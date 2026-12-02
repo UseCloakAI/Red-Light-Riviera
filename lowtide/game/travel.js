@@ -70,8 +70,8 @@ export class Travel {
     const sea = !kind && !inPoly(x, z, this.world.outline);
     return { ok: false, x, z, reason: sea ? "That's the sea. Pick somewhere on land." : "Nowhere to land there. Pick a street or open ground." };
   }
-  start(spot, done) {
-    if (this.blocked() || !spot || !spot.ok) return false;
+  start(spot, done, force = false) {
+    if ((!force && this.blocked()) || !spot || !spot.ok) return false;
     const cam = this.camera, P = this.player, s = { x: P.pos.x, z: P.pos.z }, d = { x: spot.x, z: spot.z };
     const head = (c, y) => new V(c.x, y, c.z), dir = new V(); cam.getWorldDirection(dir);
     const heading = Math.atan2(d.x - s.x, d.z - s.z), side = this.rig.yaw, back = heading + Math.PI;
@@ -100,7 +100,9 @@ export class Travel {
   // drop the player at the spot and work out the shots down to them
   arrive() {
     const P = this.player, sp = this.spot;
-    P.pos.set(sp.x, this.world.heightAt(sp.x, sp.z), sp.z); P.vel.set(0, 0, 0); P.yaw = this.heading;
+    P.pos.set(sp.x, this.world.heightAt(sp.x, sp.z), sp.z);
+    if (this.world.grid) this.world.grid.resolve(P.pos, 0.45);
+    P.pos.y = this.world.heightAt(P.pos.x, P.pos.z); P.vel.set(0, 0, 0); P.yaw = this.heading;
     if (P.model) { P.model.position.copy(P.pos); P.model.rotation.y = P.yaw; }
     // where the follow camera will sit behind them
     this.rig.yaw = this.heading + Math.PI; this.rig.pitch = 0.18; this.rig.cur = null;

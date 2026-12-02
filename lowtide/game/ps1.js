@@ -98,6 +98,8 @@ export function makeBlit() {
       uDesat: { value: 0 },
       uVig: { value: 0 },
       uMoodVig: { value: 0.24 },
+      uLowHp: { value: 0 },
+      uBeat: { value: 0 },
       uBlurVec: { value: new THREE.Vector2(0, 0) },
       uBlurRad: { value: 0 },
       uPlayerBot: { value: new THREE.Vector2(0.45, 0.25) },
@@ -112,7 +114,7 @@ export function makeBlit() {
     vertexShader: "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader: `
       uniform sampler2D tSrc; uniform vec2 res;
-      uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig, uBlurRad, uPlayerRad;
+      uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig, uLowHp, uBeat, uBlurRad, uPlayerRad;
       uniform vec2 uBlurVec, uPlayerBot, uPlayerTop;
       uniform float uTravel, uLens, uZoom, uStreak, uTilt, uGrade, uExpo, uTear, uLift;
       uniform vec3 uMoodTint;
@@ -150,8 +152,14 @@ export function makeBlit() {
         return acc / wsum;
       }
       void main(){
-        vec4 c = texture2D(tSrc, vUv);
         vec2 dc = vUv - 0.5;
+        // low-health heartbeat lens warp (subtle radial breathing pulse)
+        vec2 uv = vUv;
+        if (uTravel < 0.5 && uLowHp > 0.001) {
+          float warp = uBeat * uLowHp * 0.024;
+          uv = clamp(0.5 + dc * (1.0 - warp * (0.45 + dot(dc, dc) * 2.4)), 0.001, 0.999);
+        }
+        vec4 c = texture2D(tSrc, uv);
         if (uTravel > 0.5) c.rgb = switchLens(dc);
         else {
           vec2 mb = uBlurVec + dc * uBlurRad;
@@ -168,17 +176,17 @@ export function makeBlit() {
             mb *= pMask;
             if (dot(mb, mb) > 1e-8) {
               vec3 acc = c.rgb * 0.34;
-              acc += texture2D(tSrc, clamp(vUv + mb * 0.5, 0.001, 0.999)).rgb * 0.21;
-              acc += texture2D(tSrc, clamp(vUv - mb * 0.5, 0.001, 0.999)).rgb * 0.21;
-              acc += texture2D(tSrc, clamp(vUv + mb, 0.001, 0.999)).rgb * 0.12;
-              acc += texture2D(tSrc, clamp(vUv - mb, 0.001, 0.999)).rgb * 0.12;
+              acc += texture2D(tSrc, clamp(uv + mb * 0.5, 0.001, 0.999)).rgb * 0.21;
+              acc += texture2D(tSrc, clamp(uv - mb * 0.5, 0.001, 0.999)).rgb * 0.21;
+              acc += texture2D(tSrc, clamp(uv + mb, 0.001, 0.999)).rgb * 0.12;
+              acc += texture2D(tSrc, clamp(uv - mb, 0.001, 0.999)).rgb * 0.12;
               c.rgb = acc;
             }
           }
           if (uAb > 0.001) {
             vec2 o = dc * uAb * 0.018;
-            c.r = texture2D(tSrc, vUv + o).r;
-            c.b = texture2D(tSrc, vUv - o).b;
+            c.r = texture2D(tSrc, clamp(uv + o, 0.001, 0.999)).r;
+            c.b = texture2D(tSrc, clamp(uv - o, 0.001, 0.999)).b;
           }
         }
         float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
@@ -188,6 +196,11 @@ export function makeBlit() {
         c.rgb = mix(c.rgb, vec3(l) * vec3(0.94, 0.97, 1.04), uDesat);
         float vig = max(uVig, uMoodVig);
         c.rgb *= 1.0 - vig * smoothstep(0.22, 0.92, dot(dc, dc) * 2.15);
+        // low-health pulsing crimson edge vignette
+        if (uLowHp > 0.001) {
+          float rv = smoothstep(0.18, 0.92, dot(dc, dc) * 2.25) * uLowHp * (0.44 + 0.36 * uBeat);
+          c.rgb = mix(c.rgb, vec3(0.42, 0.015, 0.015), clamp(rv, 0.0, 0.82));
+        }
         if (uTravel > 0.5) {
           // the switch grade: steel-blue shadows, warm-white highlights, crushed contrast
           float gl = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));

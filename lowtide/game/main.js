@@ -209,6 +209,7 @@ export async function start(o) {
     if (k > 0) { const c = scene.fog.color, l = c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722; c.lerp(_fogN.setRGB(l * 0.9, l * 0.97, l * 1.1), Math.min(1, k * 1.3)); }
   };
   const travel = new Travel({ scene, sky, world, player, rig, camera, blit, sfx: o.sfx || {}, hud, vehicles, life, setFog, onArrive: (sp) => { stats.trips++; hud.area = null; } });
+  life.travel = travel;
   /* headshots: every one counts; the first, and every few after, rides the bullet cam */
   const bulletcam = new BulletCam({ scene, camera, rig, blit, sfx: o.sfx || {}, hud, world });
   let heads = 0, nextCine = 1;
@@ -587,8 +588,8 @@ export async function start(o) {
       const mi = (m) => (m / 1609.34).toFixed(1) + " mi", tm = (s) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? h + "h " + m + "m" : m + "m " + Math.floor(s % 60) + "s"; };
       return [["Time on the island", tm(stats.played)], ["On foot", mi(stats.foot)], ["Driven", mi(stats.drive)], ["Fast trips", stats.trips],
         ["Shots fired", stats.shots], ["People downed", stats.downed], ["Cars wrecked", stats.wrecks], ["Cars taken", stats.hijacks],
-        ["Lamp posts flattened", stats.lamps], ["Hydrants burst", stats.hydrants], ["Times flatlined", stats.deaths], ["Hospital bills", "$" + stats.bills.toLocaleString("en-US")],
-        ["Headshots", stats.headshots], ["Highest wanted", stats.maxWanted ? "\u2605".repeat(stats.maxWanted) : "None"], ["Times busted", stats.busted], ["Officers downed", stats.copsDowned]];
+        ["Lamp posts flattened", stats.lamps], ["Hydrants burst", stats.hydrants], ["Times dead", stats.deaths], ["Hospital bills", "$" + stats.bills.toLocaleString("en-US")],
+        ["Headshots", stats.headshots], ["Highest wanted", stats.maxWanted ? "\u2605".repeat(stats.maxWanted) : "None"], ["Times arrested", stats.busted], ["Officers downed", stats.copsDowned]];
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
     info() { return { calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage }; },
