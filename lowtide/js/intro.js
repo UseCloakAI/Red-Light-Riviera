@@ -708,7 +708,7 @@
     return;
   }
 
-  // QA deep links & Quit-to-title: ?scene=title | reveal | menu | pause (arm audio on first gesture)
+  // QA deep links & Quit-to-title: ?scene=title | reveal | menu | pause
   var q = new URLSearchParams(location.search).get("scene");
   if (q) {
     filmed = true; el.title.classList.add("filmed");
@@ -717,14 +717,27 @@
     if (q === "reveal") { T0 = clock(); logoReveal(0.3); tagIn(1.6, 1600); pressIn(2.9); }
     else if (q !== "title") openMenu(true);
     if (q === "pause") openPause(0);
+    var menuAudStarted = false;
+    var startMenuAudio = function () {
+      if (!LT.ctx) LT.init();
+      if (LT.ctx && LT.ctx.state === "suspended") LT.ctx.resume().catch(function () {});
+      if (menuAudStarted) return;
+      menuAudStarted = true;
+      LT.loadBaked({
+        loop: MEDIA + "theme.mp3?v=dev",
+        song: MEDIA + "loading.mp3?v=dev",
+        songEnd: MEDIA + "loading-end.mp3?v=dev",
+        pause: MEDIA + "pause.mp3?v=dev"
+      }).then(function () {
+        if (state === "title" || state === "menu" || (state === "pause" && base !== "game")) LT.startTitle();
+      }).catch(function () { menuAudStarted = false; });
+    };
+    // Try starting immediately (works seamlessly when returning to title from pause on same origin)
+    startMenuAudio();
     var wakeAudio = function () {
       removeEventListener("pointerdown", wakeAudio, true);
       removeEventListener("keydown", wakeAudio, true);
-      if (!LT.ctx) LT.init();
-      if (LT.ctx && LT.ctx.state === "suspended") LT.ctx.resume().catch(function () {});
-      LT.loadBaked({ theme: MEDIA + "theme.mp3", load: MEDIA + "loading.mp3" }).then(function () {
-        if (state === "title" || state === "menu" || (state === "pause" && base !== "game")) LT.startTitle();
-      }).catch(function () {});
+      startMenuAudio();
     };
     addEventListener("pointerdown", wakeAudio, true);
     addEventListener("keydown", wakeAudio, true);

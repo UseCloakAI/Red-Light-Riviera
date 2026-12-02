@@ -32,7 +32,7 @@
     g.gain.exponentialRampToValueAtTime(peak, t + a);
     g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
   }
-  var slowRate = 1, beatT = 0, voices = [], activeSpeech = null, activeScreams = [], paUntil = 0;
+  var slowRate = 1, beatT = 0, voices = [], activeSpeech = null, activeScreams = [], paUntil = 0, paused = false, pausedSpeech = null;
   function noise(kind, t, dur, loop) {
     var s = ctx.createBufferSource(); s.buffer = NZ[kind]; s.loop = !!loop; if (slowRate !== 1 && !loop) s.playbackRate.value = slowRate;
     if (loop) s.start(t, rnd() * 4); else s.start(t, rnd() * 2, dur);
@@ -109,27 +109,29 @@
     chain(out, B.slowLP, hp, glue, tape, trim, lim, ctx.destination);
     B.cine = G(1); B.cine.connect(hp);       // the bullet cam's own sounds stay clear of that
 
-    hall = verb(3.6, 2.4, 0.03, 4600, 0.5, out);
+    B.world = G(1); B.world.connect(out);        // all gameplay world audio fades out cleanly when paused
+    hall = verb(3.6, 2.4, 0.03, 4600, 0.5, B.world);
     plate = verb(1.3, 3.0, 0.006, 8000, 0.45, out);
 
-    B.sfx = G(1); B.sfx.connect(out);
+    B.sfx = G(1); B.sfx.connect(B.world);
     B.seq = G(1); B.seq.connect(B.sfx);          // intro cues live here so a skip can cut them
     B.ui = G(0.75); B.ui.connect(out); send(B.ui, plate, 0.16);
     B.amb = G(0);
     B.mtrim = G(0.7); B.mtrim.connect(out);      // music level (settings)
+    B.wmus = G(1); B.wmus.connect(B.mtrim);      // in-world music gate (fades to 0 on pause)
     B.song = G(0); B.song.connect(B.mtrim);       // the loading-screen song
     B.pause = G(0); B.pause.connect(B.mtrim);     // the pause-menu loop (clear, respects music volume)
     // voices: their own bus (rumble cut, presence lift, a firm compressor) so people read over the street;
     // while anyone speaks or screams, the beds under them (sea, wind, engines, hiss) duck out of the way
-    B.under = G(1); B.btrim = G(1); chain(B.under, B.btrim, out); B.amb.connect(B.under);
+    B.under = G(1); B.btrim = G(1); chain(B.under, B.btrim, B.world); B.amb.connect(B.under);
     B.loop = G(1); B.loop.connect(B.under);       // engines, hydrant hiss
     B.vox = G(1.0);
     var vh = F("highpass", 130, 0.7), vp = F("peaking", 2500, 0.9), vc = ctx.createDynamicsCompressor(); vp.gain.value = 3;
     vc.threshold.value = -18; vc.knee.value = 10; vc.ratio.value = 2.8; vc.attack.value = 0.006; vc.release.value = 0.2;
-    chain(B.vox, vh, vp, vc, out);
+    chain(B.vox, vh, vp, vc, B.world);
 
-    // music: everything feeds a tone filter so the pause menu can muffle it
-    B.mus = G(0); B.tone = F("lowpass", 18000, 0.6); chain(B.mus, B.tone, B.mtrim);
+    // music: everything feeds a tone filter -> B.wmus so pause can cleanly fade world music to silence
+    B.mus = G(0); B.tone = F("lowpass", 18000, 0.6); chain(B.mus, B.tone, B.wmus);
     B.bed = G(1); B.bed.connect(B.tone);          // pre-rendered music + ocean loop
     mverb = verb(2.8, 2.6, 0.02, 5200, 0.55, B.tone);
     echo = pingpong(60 / C.bpm * 0.75, B.tone);
@@ -634,18 +636,26 @@
       return !((dist || 0) + 6 < activeSpeech.dist);
     },
     pcm: function (data, rate, gain, dist, pan, opt) {
-      if (!ctx || !data || !data.length) return false;
+      if (!ctx || paused || !data || !data.length) return false;
       var t = now() + 0.02, d = Math.max(0, dist || 0);
       var isPa = !!(opt && opt.pa), isScream = !!(opt && opt.scream), isPrio = isPa || !!(opt && opt.priority);
       // Natural inverse-power distance attenuation: crisp up close, drops cleanly across the street, quiet murmur far away
       var att = isPa ? 1 : (isScream ? Math.pow(1 / (1 + d / 12), 1.35) : Math.pow(1 / (1 + d / 7.5), 1.45));
       if (!isPa && (att < 0.04 || (isScream ? d > 75 : d > 42))) return false;
 
-      var n = data.length, x = new Float32Array(n), px = data[0], py = 0, fade = Math.min(n >> 2, Math.round(rate * 0.012));
-      for (var i = 0; i < n; i++) { py = data[i] - px + 0.995 * py; px = data[i]; x[i] = py; }
-      for (var j = 0; j < fade; j++) { var w = j / fade; x[j] *= w; x[n - 1 - j] *= w; }
-      var buf = ctx.createBuffer(1, n, rate), src = ctx.createBufferSource(); buf.copyToChannel(x, 0); src.buffer = buf; src.playbackRate.value = slowRate;
-      var dur = n / (rate * Math.max(0.35, slowRate));
+      var buf, dur;
+      if (data instanceof AudioBuffer) {
+        buf = data;
+      } else {
+        var n = data.length, x = new Float32Array(n), px = data[0], py = 0, fade = Math.min(n >> 2, Math.round(rate * 0.012));
+        for (var i = 0; i < n; i++) { py = data[i] - px + 0.995 * py; px = data[i]; x[i] = py; }
+        for (var j = 0; j < fade; j++) { var w = j / fade; x[j] *= w; x[n - 1 - j] *= w; }
+        buf = ctx.createBuffer(1, n, rate); buf.copyToChannel(x, 0);
+      }
+      var startOff = Math.max(0, (opt && opt.offset) || 0);
+      if (startOff >= buf.duration - 0.08) return false;
+      var src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = slowRate;
+      dur = (buf.duration - startOff) / Math.max(0.35, slowRate);
 
       var fadeOutRec = function (rec, sec) {
         if (!rec) return;
@@ -664,7 +674,10 @@
         paUntil = t + paLen + 0.3;
         var pg = G(1.35 * (gain || 0.9)), hp = F("highpass", 450, 0.8), bp2 = F("lowpass", 3400, 0.9), pk2 = F("peaking", 1800, 1.2), shp = ctx.createWaveShaper(); pk2.gain.value = 6; shp.curve = SAT2;
         chain(src, hp, pk2, bp2, shp, pg, B.vox); send(pg, street(), 0.75); var ec = ctx.createDelay(1.2); ec.delayTime.value = 0.42; var eg = G(0.28); chain(pg, ec, eg, B.vox); send(eg, street(), 0.45);
-        duck(paLen + 0.25, 0.35); src.start(t); return true;
+        var paRec = { src: src, g: pg, buf: buf, startAt: t, offset: startOff, dur: dur, rate: src.playbackRate.value, gain: gain, dist: d, pan: pan, opt: opt, endAt: t + paLen + 0.1, prio: 3 };
+        voices.push(paRec); activeSpeech = paRec;
+        src.onended = function () { var idx = voices.indexOf(paRec); if (idx >= 0) voices.splice(idx, 1); if (activeSpeech === paRec) activeSpeech = null; };
+        duck(paLen + 0.25, 0.35); src.start(t, startOff); return true;
       }
       if (t < paUntil) return false;
 
@@ -702,7 +715,7 @@
       var g = G((gain || 0.5) * att * speechDuck);
       var lp = F("lowpass", Math.max(1100, 7200 / (1 + d / 16)), 0.45);
       var p = P(Math.max(-0.85, Math.min(0.85, pan || 0)));
-      var rec = { src: src, g: g, endAt: t + dur + (isScream ? 0.05 : 0.18), dist: d, prio: isPrio ? 2 : 1 };
+      var rec = { src: src, g: g, buf: buf, startAt: t, offset: startOff, dur: dur, rate: src.playbackRate.value, gain: gain, dist: d, pan: pan, opt: opt, endAt: t + dur + (isScream ? 0.05 : 0.18), prio: isPrio ? 2 : 1 };
       voices.push(rec);
       if (isScream) activeScreams.push(rec); else activeSpeech = rec;
       src.onended = function () {
@@ -722,7 +735,7 @@
         chain(src, g, lp, p, B.vox); send(p, street(), 0.06 + Math.min(0.28, d / 50));
         if (att > 0.22) duck(dur + 0.1, duckAmt);
       }
-      src.start(t);
+      src.start(t, startOff);
       return true;
     },
     /* police: a siren (a wail that rises and falls, switching to a fast yelp now and then), heard
@@ -1216,29 +1229,70 @@
   var bedLevel = 1;
   function bed(v, tc) { if (!ctx) return; var t = now(); bedLevel = v; B.bed.gain.cancelScheduledValues(t); B.bed.gain.setTargetAtTime(v, t, tc || 0.3); }
   var PAUSE = { src: null, want: false };
-  function pauseMusicStart() {
+  function pauseMusicStart(delay) {
     if (!ctx || !BAKE.pause || PAUSE.src || !PAUSE.want) return;
-    var t = now() + 0.02;
-    PAUSE.src = playBaked("pause", t, 0, true, B.pause);
-    B.pause.gain.cancelScheduledValues(t);
-    B.pause.gain.setValueAtTime(0, t);
-    B.pause.gain.linearRampToValueAtTime(0.85, t + 0.35);
+    var t0 = now() + (delay !== undefined ? delay : 0.38);
+    PAUSE.src = playBaked("pause", t0, 0, true, B.pause);
+    B.pause.gain.cancelScheduledValues(t0);
+    B.pause.gain.setValueAtTime(0, t0);
+    // Slowly fade in the pause theme after all world audio has faded to silence
+    B.pause.gain.linearRampToValueAtTime(0.85, t0 + 3.6);
   }
   function pauseMix(on) {
     PAUSE.want = !!on;
-    if (!ctx) return; var t = now();
-    B.bed.gain.cancelScheduledValues(t); B.bed.gain.setTargetAtTime(bedLevel * (on ? 0.55 : 1), t, 0.12);
-    B.tone.frequency.cancelScheduledValues(t); B.tone.frequency.setTargetAtTime(on ? 850 : 17000, t, 0.09);
-    if (M.on) { B.mus.gain.cancelScheduledValues(t); B.mus.gain.setTargetAtTime(on ? 0.4 : 0.75, t, 0.12); }
-    if (W.on) { B.amb.gain.cancelScheduledValues(t); B.amb.gain.setTargetAtTime(on ? W.level * 0.33 : W.level, t, 0.15); }
+    paused = !!on;
+    if (!ctx) return;
+    var t = now();
     if (on) {
-      pauseMusicStart();
-    } else if (PAUSE.src) {
-      var s = PAUSE.src; PAUSE.src = null;
-      B.pause.gain.cancelScheduledValues(t);
-      B.pause.gain.setValueAtTime(B.pause.gain.value, t);
-      B.pause.gain.linearRampToValueAtTime(0, t + 0.28);
-      try { s.stop(t + 0.32); } catch (_) {}
+      // Fade out ALL world audio (SFX, ambience, engines, sirens, TTS, screams, in-world music) right where it is
+      if (B.world) { B.world.gain.cancelScheduledValues(t); B.world.gain.setValueAtTime(B.world.gain.value, t); B.world.gain.linearRampToValueAtTime(0, t + 0.24); }
+      if (B.wmus)  { B.wmus.gain.cancelScheduledValues(t);  B.wmus.gain.setValueAtTime(B.wmus.gain.value, t);   B.wmus.gain.linearRampToValueAtTime(0, t + 0.24); }
+      if (B.cine)  { B.cine.gain.cancelScheduledValues(t);  B.cine.gain.setValueAtTime(B.cine.gain.value, t);   B.cine.gain.linearRampToValueAtTime(0, t + 0.24); }
+
+      // Snapshot active TTS speech position so it pauses right where it is and resumes cleanly on unpause
+      pausedSpeech = null;
+      if (activeSpeech && t < activeSpeech.endAt && activeSpeech.buf) {
+        var elapsed = Math.max(0, (t - activeSpeech.startAt) * (activeSpeech.rate || 1));
+        var nextOff = (activeSpeech.offset || 0) + elapsed;
+        if (nextOff < activeSpeech.buf.duration - 0.15) {
+          pausedSpeech = {
+            buf: activeSpeech.buf,
+            offset: nextOff,
+            gain: activeSpeech.gain,
+            dist: activeSpeech.dist,
+            pan: activeSpeech.pan,
+            opt: Object.assign({}, activeSpeech.opt || {}, { offset: nextOff })
+          };
+        }
+      }
+      // Stop all active TTS & scream sources cleanly right after the 0.24s world fade-out
+      for (var i = 0; i < voices.length; i++) {
+        try { voices[i].src.onended = null; voices[i].src.stop(t + 0.25); } catch (_) {}
+      }
+      voices = []; activeSpeech = null; activeScreams = []; paUntil = 0;
+
+      // After world audio finishes fading out, slowly fade in pause.mp3
+      pauseMusicStart(0.38);
+    } else {
+      // Fade out pause music cleanly
+      if (PAUSE.src) {
+        var s = PAUSE.src; PAUSE.src = null;
+        B.pause.gain.cancelScheduledValues(t);
+        B.pause.gain.setValueAtTime(B.pause.gain.value, t);
+        B.pause.gain.linearRampToValueAtTime(0, t + 0.32);
+        try { s.stop(t + 0.36); } catch (_) {}
+      }
+      // Restore world audio smoothly
+      if (B.world) { B.world.gain.cancelScheduledValues(t); B.world.gain.setValueAtTime(B.world.gain.value, t); B.world.gain.linearRampToValueAtTime(1, t + 0.35); }
+      if (B.wmus)  { B.wmus.gain.cancelScheduledValues(t);  B.wmus.gain.setValueAtTime(B.wmus.gain.value, t);   B.wmus.gain.linearRampToValueAtTime(1, t + 0.35); }
+      if (B.cine)  { B.cine.gain.cancelScheduledValues(t);  B.cine.gain.setValueAtTime(B.cine.gain.value, t);   B.cine.gain.linearRampToValueAtTime(1, t + 0.35); }
+      B.tone.frequency.cancelScheduledValues(t); B.tone.frequency.setTargetAtTime(17000, t, 0.09);
+
+      // Resume paused TTS right where it left off
+      if (pausedSpeech) {
+        var ps = pausedSpeech; pausedSpeech = null;
+        sfx.pcm(ps.buf, ps.buf.sampleRate, ps.gain, ps.dist, ps.pan, ps.opt);
+      }
     }
   }
 
