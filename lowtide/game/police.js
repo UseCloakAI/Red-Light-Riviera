@@ -142,6 +142,8 @@ export class Police {
     this.cops = o.cops || [];
     this.cops.forEach((pd, k) => { pd.k = k; });
     this.dispatchT = 0; this.patrolT = 3;
+    // the chopper's wreck gets thrown about by blasts like a car shell does
+    if (this.vehicles && this.vehicles.blastHooks) this.vehicles.blastHooks.push((x, y, z, size) => this.blastWreck(x, y, z, size));
     for (const pd of this.cops) {
       pd.gun = copGun(); pd.gun.visible = false; this.scene.add(pd.gun);
       pd.shotgun = shotgunModel(); pd.shotgun.visible = false; this.scene.add(pd.shotgun);
@@ -1134,7 +1136,8 @@ export class Police {
     h.rotorSpeed = Math.max(0, h.rotorSpeed - dt * 11);
     k.spin = Math.min(5, k.spin + dt * 2.6); h.rotation.y += k.spin * dt;
     h.rotation.z = Math.min(0.6, h.rotation.z + dt * 0.25); h.rotation.x = Math.min(0.5, h.rotation.x + dt * 0.2);
-    k.vy -= 9.8 * dt * 0.75; h.position.y += k.vy * dt; h.position.x += Math.sin(h.rotation.y) * 3 * dt; h.position.z += Math.cos(h.rotation.y) * 3 * dt;
+    k.vy -= 9.8 * dt * 0.75; k.vx = Math.sin(h.rotation.y) * 3; k.vz = Math.cos(h.rotation.y) * 3;
+    h.position.y += k.vy * dt; h.position.x += k.vx * dt; h.position.z += k.vz * dt;
     if (this.fx && (k.smoke -= dt) <= 0) { k.smoke = 0.05; this.fx.puff(h.position.clone(), new THREE.Vector3(0, 1.5, 0), 1.8, 2.2, 0x1e1c1a, 0.65); if (Math.random() < 0.4) this.fx.sparks(h.position.clone(), 5, new THREE.Vector3(0, -1, 0), 3, 0xff9040, 0.3); }
     if (this.heliSfx) this.heliSfx.set(Math.hypot(h.position.x - P.x, h.position.z - P.z), h.position.y);
     const g = this.world.heightAt(h.position.x, h.position.z);
@@ -1142,20 +1145,79 @@ export class Police {
       h.position.y = g + 1.1; h.rotation.z = 0.5; h.rotorSpeed = 0;
       if (this.vehicles.blast) { this.vehicles.blast(h.position.x, g + 1, h.position.z, 1.8); setTimeout(() => this.vehicles.blast && this.vehicles.blast(h.position.x + 1.5, g + 1, h.position.z - 1, 1.1), 260); }
       if (this.heliSfx) { this.heliSfx.stop(); this.heliSfx = null; }
-      h.crash = null; this.wreck = { h, t: 25 }; this.heli = null;
+      // it hits, bounces, rolls on: a wreck with its own momentum (tickWreck), not a prop stuck in the road
+      const ra = Math.random() * 6.283;
+      this.wreck = { h, t: 150, vx: (k.vx || 0) * 1.4 + Math.cos(ra) * 2, vz: (k.vz || 0) * 1.4 + Math.sin(ra) * 2, vy: 3 + Math.random() * 2.5, spin: k.spin * 0.6,
+        rollV: (Math.random() < 0.5 ? -1 : 1) * (2 + Math.random() * 2.5), pitchV: (Math.random() - 0.5) * 2, smokeT: 0, hitT: 0 };
+      h.crash = null; this.heli = null;
       this.heliWaitNext = 30;
     }
   }
 
   tickWreck(dt) {
     const w = this.wreck; if (!w) return;
-    w.t -= dt;
-    if (this.fx && Math.random() < dt * 10) this.fx.puff(w.h.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0.8, (Math.random() - 0.5) * 2)), new THREE.Vector3(0, 2.2, 0), 2, 2.5, Math.random() < 0.4 ? 0xff7a30 : 0x2a2624, 0.55);
-    if (w.t <= 0) {
+    const h = w.h, p = h.position, P = this.player.pos;
+    w.t -= dt; w.hitT -= dt;
+    if (this.fx && Math.random() < dt * (w.t > 110 ? 10 : 4)) this.fx.puff(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0.8, (Math.random() - 0.5) * 2)), new THREE.Vector3(0, 2.2, 0), 2, 2.5, w.t > 120 && Math.random() < 0.4 ? 0xff7a30 : 0x2a2624, 0.55);
+    // ballistic, tumbling
+    w.vy -= 9.8 * dt; p.x += w.vx * dt; p.y += w.vy * dt; p.z += w.vz * dt;
+    h.rotation.y += w.spin * dt; h.rotation.z += w.rollV * dt; h.rotation.x += w.pitchV * dt;
+    const g = this.world.heightAt(p.x, p.z), sz = Math.abs(Math.sin(h.rotation.z)), rest = 1.1 * (1 - sz) + 0.95 * sz;
+    if (p.y < g + rest) {
+      const vin = -w.vy; p.y = g + rest;
+      if (vin > 2.5) {   // a hard landing: scrape, sparks, a thump
+        if (this.fx) this.fx.sparks(p.clone().setY(g + 0.2), 18, new THREE.Vector3(w.vx, 1, w.vz).normalize(), 4, 0xffc070, 0.5);
+        if (this.sfx.crash) this.sfx.crash(Math.min(1, vin / 10) / (1 + Math.hypot(p.x - P.x, p.z - P.z) / 30));
+        w.rollV += (Math.random() - 0.5) * vin * 0.5;
+      }
+      w.vy = vin > 1.5 ? vin * 0.28 : 0;
+      // skids or side on the ground: friction, the spin dies off, it rocks onto skids, side or roof
+      const sp = Math.hypot(w.vx, w.vz), dec = Math.min(sp, 5.5 * dt); if (sp > 1e-4) { w.vx -= w.vx / sp * dec; w.vz -= w.vz / sp * dec; }
+      if (sp > 2.5 && this.fx && Math.random() < dt * 20) this.fx.sparks(p.clone().setY(g + 0.15), 3, new THREE.Vector3(-w.vx, 1, -w.vz).normalize(), 3, 0xffc070, 0.3);
+      w.spin *= Math.exp(-2.6 * dt);
+      const q = Math.PI / 2, tgt = Math.round(h.rotation.z / q) * q;
+      w.rollV += (tgt - h.rotation.z) * 22 * dt; w.rollV *= Math.exp(-5 * dt);
+      w.pitchV += -h.rotation.x * 16 * dt; w.pitchV *= Math.exp(-5 * dt);
+    }
+    // walls and buildings stop it
+    _vA.copy(p); this.world.grid.resolve(_vA, 2.0, p.y - 0.6, 1.4, (o) => !!o.car);
+    const mx = _vA.x - p.x, mz = _vA.z - p.z, ml = Math.hypot(mx, mz);
+    if (ml > 1e-4) { const nx = mx / ml, nz = mz / ml, vn = w.vx * nx + w.vz * nz; if (vn < 0) { w.vx -= nx * vn * 1.35; w.vz -= nz * vn * 1.35; } p.x = _vA.x; p.z = _vA.z; }
+    // cars shove it (and it shoves them): ram the wreck and it goes
+    const V = this.vehicles;
+    if (V && V.all) for (const c of V.all()) {
+      if (c.hidden || !c.S) continue;
+      const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), R = 2.2 + c.S.hw * 0.9;
+      if (d > R || d < 1e-3 || Math.abs((c.y || 0) - p.y) > 3) continue;
+      const nx = dx / d, nz = dz / d, cvx = c.vx !== undefined ? c.vx : Math.sin(c.a) * (c.speed || 0), cvz = c.vz !== undefined ? c.vz : Math.cos(c.a) * (c.speed || 0);
+      const vrel = (cvx - w.vx) * nx + (cvz - w.vz) * nz, pen = R - d;
+      p.x += nx * pen * 0.6; p.z += nz * pen * 0.6;
+      if (vrel > 0) {
+        w.vx += nx * vrel * 0.85; w.vz += nz * vrel * 0.85; w.spin += (Math.random() - 0.5) * vrel * 0.35; if (vrel > 6) w.vy = Math.max(w.vy, vrel * 0.18);
+        if (c.vx !== undefined && !c.ai) { if (V.wake && c !== V.car) V.wake(c); c.vx -= nx * vrel * 0.4; c.vz -= nz * vrel * 0.4; }
+        else if (c.speed !== undefined) c.speed *= 0.5;
+        if (vrel > 2.5 && w.hitT <= 0) {
+          w.hitT = 0.25;
+          if (V.impactCar) V.impactCar(c, c.x + nx * c.S.hw, c.z + nz * c.S.hw, -nx, -nz, Math.min(14, vrel));
+          if (this.fx) this.fx.sparks(new THREE.Vector3(c.x + nx * (d - 1.6), p.y, c.z + nz * (d - 1.6)), 14, new THREE.Vector3(nx, 0.6, nz), 3.5, 0xffc070, 0.4);
+          if (c === V.car && this.rig) this.rig.shake = Math.max(this.rig.shake || 0, Math.min(1, vrel / 12));
+        }
+      }
+    }
+    // gone once it's long cold, or far behind you
+    if (w.t <= 0 || Math.hypot(p.x - P.x, p.z - P.z) > 280) {
       this.disposeObj(w.h);
       if (w.h.userData && w.h.userData.spotlight) { this.disposeObj(w.h.userData.spotlight.beam); this.disposeObj(w.h.userData.spotlight.spot); }
       this.wreck = null;
     }
+  }
+  // a blast near the wreck throws it
+  blastWreck(x, y, z, size) {
+    const w = this.wreck; if (!w) return;
+    const p = w.h.position, d = Math.hypot(p.x - x, p.z - z); if (d > 11 * size) return;
+    const k = 1 - d / (11 * size), nx = (p.x - x) / (d || 1), nz = (p.z - z) / (d || 1);
+    w.vx += nx * 11 * k; w.vz += nz * 11 * k; w.vy = Math.max(w.vy, 3 + 7 * k);
+    w.rollV += (Math.random() - 0.5) * 8 * k; w.pitchV += (Math.random() - 0.5) * 4 * k; w.spin += (Math.random() - 0.5) * 4 * k; w.t = Math.max(w.t, 60);
   }
 
   snapToLane(c) {

@@ -22,9 +22,11 @@ import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpee
 import { Damage, dmgOf } from "./cardamage.js?v=dev";
 import { Seats, person } from "./occupants.js?v=dev";
 import { Ragdoll } from "./rig.js?v=dev";
+import { Boom } from "./boom.js?v=dev";
 
 const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
 const HZ = 120, REST = { thr: 0, brk: 0, steer: 0, hand: true, park: true }, COAST = { thr: 0, brk: 0.06, steer: 0, hand: false };
+const WRECK = { thr: 0, brk: 0.28, steer: 0, hand: false };   // a burnt-out shell: no handbrake, just dragging on its rims
 const SHIRTS = [0x3a4a6a, 0x6a3a3a, 0x2f2f33, 0xd8d2c4, 0x4a6a4a, 0x8a6a3a, 0x5a4a6a, 0x7a8a9a, 0xa04a3a, 0x2a5a6a];
 const hash = (x, z) => { const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return s - Math.floor(s); };
 const seeded = (x, z) => { let k = 0; return () => hash(x + (k += 1.618), z - k * 0.7); };
@@ -47,7 +49,7 @@ export class Vehicles {
     this.props = world.props || { lamps: [], hydrants: [] };
     for (const L of this.props.lamps) if (L.obj) L.obj.lamp = L;
     for (const H of this.props.hydrants) if (H.obj) H.obj.hydrant = H;
-    this.falling = []; this.geysers = []; this.burning = new Set();
+    this.falling = []; this.geysers = []; this.burning = new Set(); this.blastHooks = [];   // others that want to feel a blast (the police chopper's wreck)
     // the geysers' spray: one pool of square points
     const N = 360, g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3).fill(-999), 3));
     this.spray = { N, pts: Array.from({ length: N }, () => ({ p: new THREE.Vector3(0, -999, 0), v: new THREE.Vector3(), life: 0 })), k: 0, g };
@@ -83,19 +85,23 @@ export class Vehicles {
     rg.addColorStop(0, "rgba(255,250,220,1)"); rg.addColorStop(0.3, "rgba(255,190,90,.9)"); rg.addColorStop(0.7, "rgba(255,90,20,.35)"); rg.addColorStop(1, "rgba(255,60,0,0)"); g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
     const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter;
     this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); this.flash.visible = false; scene.add(this.flash); this.flashT = 0;
-    const DN = 64; this.debris = { N: DN, k: 0, mesh: new THREE.InstancedMesh(new THREE.BoxGeometry(0.35, 0.12, 0.5), new THREE.MeshLambertMaterial({ color: 0x2a2826, flatShading: true }), DN), list: Array.from({ length: DN }, () => ({ p: new THREE.Vector3(0, -99, 0), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3(), life: 0 })) };
+    this.boom = new Boom(scene, this.world);
+    const DN = 64; this.debris = { N: DN, k: 0, mesh: new THREE.InstancedMesh(new THREE.BoxGeometry(0.35, 0.12, 0.5), new THREE.MeshLambertMaterial({ color: 0x2a2826, flatShading: true }), DN), list: Array.from({ length: DN }, () => ({ p: new THREE.Vector3(0, -99, 0), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3(), life: 0, s: new THREE.Vector3(1, 1, 1), hot: 0, tr: 0 })) };
     this.debris.mesh.frustumCulled = false; this.debris.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.debris.mesh);
     for (let i = 0; i < DN; i++) this.debris.mesh.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
     this.scorchMat = new THREE.MeshBasicMaterial({ color: 0x0a0908, transparent: true, opacity: 0.7, depthWrite: false, ...flat(-5) }); this.scorches = [];
   }
   boomFx(dt) {
+    if (this.boom) this.boom.update(dt);
     if (this.flash && this.flashT > 0) { this.flashT -= dt; const k = Math.max(0, this.flashT / 0.4); this.flash.material.opacity = k; this.flash.scale.setScalar(10 + (1 - k) * 10); if (this.flashT <= 0) this.flash.visible = false; }
     const D = this.debris; if (!D) return; let any = false;
     for (let i = 0; i < D.N; i++) {
       const q = D.list[i]; if (q.life <= 0) continue; any = true; q.life -= dt;
-      q.v.y -= 9.8 * dt; q.p.addScaledVector(q.v, dt); q.r.x += q.w.x * dt; q.r.y += q.w.y * dt; q.r.z += q.w.z * dt;
-      const g = this.world.heightAt(q.p.x, q.p.z) + 0.06; if (q.p.y < g) { q.p.y = g; q.v.y *= -0.3; q.v.x *= 0.6; q.v.z *= 0.6; q.w.multiplyScalar(0.5); }
-      _m.compose(q.p, _q.setFromEuler(q.r), q.life > 0 ? _s : new THREE.Vector3(0, 0, 0)); D.mesh.setMatrixAt(i, _m);
+      q.v.y -= 9.8 * dt; q.v.multiplyScalar(Math.exp(-0.15 * dt)); q.p.addScaledVector(q.v, dt); q.r.x += q.w.x * dt; q.r.y += q.w.y * dt; q.r.z += q.w.z * dt;
+      const g = this.world.heightAt(q.p.x, q.p.z) + 0.06 * q.s.y; if (q.p.y < g) { q.p.y = g; q.v.y *= -0.3; q.v.x *= 0.6; q.v.z *= 0.6; q.w.multiplyScalar(0.5); if (q.hot > 0) q.hot *= 0.5; }
+      // burning chunks trail fire and smoke while they fly, and smoulder once down
+      if (q.hot > 0 && this.boom) { q.hot -= dt; if ((q.tr -= dt) <= 0) { q.tr = Math.hypot(q.v.x, q.v.y, q.v.z) > 2 ? 0.045 : 0.3; this.boom.trail(q.p, q.hot > 1.2); } }
+      _m.compose(q.p, _q.setFromEuler(q.r), q.life > 0 ? q.s : new THREE.Vector3(0, 0, 0)); D.mesh.setMatrixAt(i, _m);
     }
     if (any) D.mesh.instanceMatrix.needsUpdate = true;
   }
@@ -189,7 +195,9 @@ export class Vehicles {
     const was = this.car === c; if (was) this.exit(true);
     this.killInside(c, was);
     // thrown into the air, turning over
-    this.wake(c); c.vy = 6 + Math.random() * 3; c.airT = 0.01; c.flipV = (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 4); c.om += (Math.random() - 0.5) * 3;
+    const ka = Math.random() * 6.283, kh = 1.5 + Math.random() * 3;
+    this.wake(c); c.vy = 6.5 + Math.random() * 4; c.airT = 0.01; c.flipV = (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 5); c.om += (Math.random() - 0.5) * 5;
+    c.vx += Math.cos(ka) * kh; c.vz += Math.sin(ka) * kh;
     this.burning.add(c); c.smoke = 40;
     if (this.damage) this.damage.exploded(c);
     this.blast(c.x, (c.y || 0) + 1, c.z, 1, c);
@@ -219,20 +227,27 @@ export class Vehicles {
   // a blast at (x, y, z): the show, and everything nearby takes it
   blast(x, y, z, size = 1, from = null, harm = 1) {
     const at = new THREE.Vector3(x, y, z), P = this.player, dist = Math.hypot(x - P.pos.x, z - P.pos.z);
-    if (this.flash) { this.flash.position.set(x, y + 1, z); this.flash.visible = true; this.flashT = 0.4; }
-    if (this.fx) {
-      for (let i = 0; i < 10; i++) this.fx.puff(at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3)), new THREE.Vector3((Math.random() - 0.5) * 3, 3 + Math.random() * 4, (Math.random() - 0.5) * 3), (4 + Math.random() * 3) * size, 1.1 + Math.random() * 0.6, [0xfff0a0, 0xffb040, 0xff7020][i % 3], 0.95);
-      for (let i = 0; i < 6; i++) this.fx.puff(at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, 1 + Math.random() * 2, (Math.random() - 0.5) * 4)), new THREE.Vector3(0, 2.5 + Math.random() * 2, 0), (6 + Math.random() * 3) * size, 3, 0x1e1b19, 0.8);
-      this.fx.sparks(at, 70, new THREE.Vector3(0, 1, 0), 13, 0xffb050, 1.2);
-    }
+    if (this.boom) this.boom.blast(at, size, { onPop: (p, s) => { if (this.sfx.boom) this.sfx.boom(Math.hypot(p.x - P.pos.x, p.z - P.pos.z) * 0.6 + 8, 0); if (this.rig) { const k = Math.max(0, 1 - Math.hypot(p.x - P.pos.x, p.z - P.pos.z) / 50); this.rig.shake = Math.max(this.rig.shake || 0, 0.5 * k); } } });
+    else if (this.flash) { this.flash.position.set(x, y + 1, z); this.flash.visible = true; this.flashT = 0.4; }
+    // chunks: a spread of sizes, the big ones slower, a good few of them on fire
     const D = this.debris;
-    if (D) for (let n = 0; n < 16; n++) { const q = D.list[D.k++ % D.N]; q.p.copy(at); q.v.set((Math.random() - 0.5) * 16, 5 + Math.random() * 10, (Math.random() - 0.5) * 16); q.w.set(Math.random() * 12, Math.random() * 12, Math.random() * 12); q.life = 7; }
+    if (D) for (let n = 0; n < Math.round(20 * Math.min(1.6, size)); n++) {
+      const q = D.list[D.k++ % D.N], big = Math.random() < 0.3, sc = big ? 1.4 + Math.random() * 0.9 : 0.35 + Math.random() * 0.7, sp = (big ? 6 : 14) * Math.sqrt(size);
+      q.p.copy(at).add(_v.set((Math.random() - 0.5), Math.random() * 0.6, (Math.random() - 0.5)));
+      q.v.set((Math.random() - 0.5) * sp * 1.6, (big ? 4 : 6) + Math.random() * sp * 0.8, (Math.random() - 0.5) * sp * 1.6);
+      q.w.set((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18); q.life = 9 + Math.random() * 5;
+      q.s.set(sc * (0.6 + Math.random() * 0.8), sc * (0.5 + Math.random()), sc * (0.6 + Math.random() * 0.8)); q.hot = Math.random() < 0.55 ? 1.5 + Math.random() * 2.5 : 0; q.tr = 0;
+    }
     if (this.scorchMat) {
       if (!this.scorchGeo) this.scorchGeo = new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2);
       const m = new THREE.Mesh(this.scorchGeo, this.scorchMat); m.scale.setScalar(3.2 + Math.random()); m.position.set(x, this.world.heightAt(x, z) + 0.07, z); m.renderOrder = 2; this.scene.add(m); this.scorches.push(m); if (this.scorches.length > 14) this.scene.remove(this.scorches.shift());
     }
     if (this.sfx.explosion) this.sfx.explosion(dist); else if (this.sfx.boom) this.sfx.boom(dist * 0.3, 0);
-    if (this.rig) { const k = Math.max(0, 1 - dist / 90); this.rig.shake = Math.max(this.rig.shake || 0, 2.2 * k); this.rig.recoil = (this.rig.recoil || 0) + 0.06 * k; }
+    if (this.rig) {
+      const k = Math.max(0, 1 - dist / 90); this.rig.shake = Math.max(this.rig.shake || 0, 1.9 * k * Math.min(1.3, size)); this.rig.recoil = (this.rig.recoil || 0) + 0.04 * k;
+      if (this.rig.kick && dist < 60) this.rig.kick(_v.set(P.pos.x - x, 0.35, P.pos.z - z).normalize(), 3.2 * k * k * Math.min(1.4, size));
+    }
+    for (const f of this.blastHooks) f(x, y, z, size);
     // the people: you, the street (living, incapacitated, and nearby corpses get scorched & launched)
     if (this.life && dist < 11) { const k = 1 - dist / 11; this.life.damage((this.driving ? 70 : 130) * harm * Math.pow(k, 1.2 + (1 - harm) * 2), { point: at, dir: new THREE.Vector3(P.pos.x - x, 1.4, P.pos.z - z).normalize(), force: 10 * k, cause: "blast" }); }
     if (this.peds) {
@@ -248,8 +263,9 @@ export class Vehicles {
     if (this.traffic) this.traffic.panic(x, z, 90);
     // other cars take it: shoved away, dented on the near side (and may go up too); lamp posts go over
     for (const o of this.all()) {
-      if (o === from || o.wreck || o.hidden) continue; const d = Math.hypot(o.x - x, o.z - z); if (d > 9) continue;
+      if (o === from || o.hidden || !o.S) continue; const d = Math.hypot(o.x - x, o.z - z); if (d > 9) continue;
       const k = 1 - d / 9, nx = (o.x - x) / (d || 1), nz = (o.z - z) / (d || 1);
+      if (o.wreck) { this.wake(o); o.vx += nx * 9 * k; o.vz += nz * 9 * k; o.om += (Math.random() - 0.5) * 3 * k; if (k > 0.35) { o.vy = 3 + 5 * k; o.airT = 0.01; o.flipV = (o.flipV || 0) + (Math.random() < 0.5 ? -1 : 1) * 4 * k; } continue; }
       this.wake(o); o.vx += nx * 7 * k; o.vz += nz * 7 * k; o.om += (Math.random() - 0.5) * 2 * k; if (k > 0.5) { o.vy = 2 + 3 * k; o.airT = 0.01; }
       this.impactCar(o, o.x - nx * o.S.hw, o.z - nz * o.S.hw, nx, nz, 16 * k + 3); if (this.damage) this.damage.blast(o, k); else this.hurt(o, 55 * k);
     }
@@ -364,7 +380,7 @@ export class Vehicles {
           if (c.runaway.t > 12) c.runaway.crashed = true;
           ctl = c.runaway.crashed ? { thr: 0, brk: 0.75, steer: 0 } : { thr: c.runaway.thr, brk: 0, steer: c.runaway.steer };
         } else if (c.occ && !c.occ.dead) ctl = { thr: 0, brk: c.stun > 0 ? 0.5 : 0.25, steer: 0 };
-        else ctl = c.coast ? COAST : REST;
+        else ctl = c.wreck ? WRECK : c.coast ? COAST : REST;
         if (Math.abs(c.flip || 0) > 1.1) this.slide(c, h); else step(c, ctl, h, this.env);
         if (c !== this.car) c.brake = ctl.brk > 0.15;
       }
@@ -373,7 +389,16 @@ export class Vehicles {
     for (const c of list) {
       if (c !== this.car && this.peds && Math.hypot(c.vx, c.vz) > 3) this.runDown(c, false);
       const land = ride(c, dt, this.world.heightAt);
-      if (c.flipV) { if (c.airT > 0) c.flip = (c.flip || 0) + c.flipV * dt; else { const target = Math.abs(Math.sin((c.flip || 0) / 2)) > 0.7 ? Math.PI : 0; c.flip += ((target ? Math.sign(c.flip) * Math.PI : 0) - c.flip) * Math.min(1, dt * 6); if (Math.abs(c.flipV) < 0.3) c.flipV = 0; else c.flipV *= 0.3; } }
+      // rolling over in the air; on the ground it falls onto whichever is nearest: wheels, a side, or the roof (and stays there)
+      if (c.flipV || c.flip) {
+        if (c.airT > 0) c.flip = (c.flip || 0) + (c.flipV || 0) * dt;
+        else {
+          const q = Math.PI / 2, tgt = Math.round(c.flip / q) * q;
+          c.flip += (tgt - c.flip) * Math.min(1, dt * 7);
+          c.flipV = Math.abs(c.flipV || 0) < 0.3 ? 0 : c.flipV * 0.3;
+          if (!c.flipV && Math.abs(tgt - c.flip) < 0.003) c.flip = Math.abs(Math.sin(tgt)) < 0.5 && Math.abs(Math.cos(tgt) - 1) < 0.5 ? 0 : Math.atan2(Math.sin(tgt), Math.cos(tgt));
+        }
+      }
       if (land > 3 && c.m) { const v = land; if (this.sfx.crash) this.sfx.crash(Math.min(1, v / 14)); if (v > 6) { if (this.damage) this.damage.landing(c, v); else this.hurt(c, (v - 6) * 4); const d = this.fleet.detail(c); d.hit(_v.set(0, 0.05, c.m.axle[0] + 0.2), _u.set(0, 1, 0), v * 0.6, 0.5); } if (c === this.car && this.rig) this.rig.shake = Math.min(1, v / 10); }
       c.lift = (c.lift || 0) + (this.liftAt(c.x, c.z) - (c.lift || 0)) * Math.min(1, dt * 4);
       if (c !== this.car) {
@@ -386,7 +411,7 @@ export class Vehicles {
   }
   // on its roof (or side): it slides and scrapes to a stop
   slide(c, h) {
-    const sp = Math.hypot(c.vx, c.vz), dec = Math.min(sp, 6.5 * h);
+    const sp = Math.hypot(c.vx, c.vz), dec = Math.min(sp, (c.wreck ? 4.8 : 6.5) * h);
     if (sp > 1e-4) { c.vx -= c.vx / sp * dec; c.vz -= c.vz / sp * dec; }
     c.om *= 1 - Math.min(1, h * 2.5); c.a += c.om * h; c.x += c.vx * h; c.z += c.vz * h; c.speed = fwdSpeed(c);
     if (sp > 2 && this.fx && Math.random() < h * 30) { this.fx.sparks(new THREE.Vector3(c.x, c.y + 0.1, c.z), 3, new THREE.Vector3(-c.vx, 1, -c.vz).normalize(), 3, 0xffc070, 0.3); if (this.damage && Math.random() < 0.3) this.damage.ignite(c.x, c.z, 1.5, 0.35); }

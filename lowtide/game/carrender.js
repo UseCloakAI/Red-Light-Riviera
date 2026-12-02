@@ -17,7 +17,7 @@ import { NIGHT } from "./nightlights.js?v=dev";
 
 const FINE = 0.3;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, "YXZ"), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _v = new THREE.Vector3(), _c = new THREE.Color();
-const _s2 = new THREE.Vector3(), _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere(), _w = new THREE.Matrix4(), _l = new THREE.Matrix4();
+const _o = new THREE.Vector3(), _s2 = new THREE.Vector3(), _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere(), _w = new THREE.Matrix4(), _l = new THREE.Matrix4();
 
 // join baked geometries (same attributes) into one
 function join(list) {
@@ -244,7 +244,16 @@ export class Fleet {
     const flat = c.flats ? -0.06 : 0;
     _e.set((c.pitch || 0) - (c.gp || 0), c.a + (c.bend || 0) * 0.5, (c.roll || 0) + (c.gr || 0) + (c.bend || 0) + (c.flip || 0));
     _q.setFromEuler(_e);
-    return out.compose(_p.set(c.x, (c.y || 0) + (c.heave || 0) + (c.lift || 0) + flat, c.z), _q, _s);
+    _p.set(c.x, (c.y || 0) + (c.heave || 0) + (c.lift || 0) + flat, c.z);
+    // a car rolling over turns about the middle of its body, not the road under it: upside down it lies on its roof,
+    // on its side it lies on its side (it used to swing about its base and end up with the roof under the road)
+    const f = c.flip || 0;
+    if (f && c.m) {
+      const hc = c.m.cab.roof * 0.5, hw = c.S ? c.S.hw : 0.9, sf = Math.abs(Math.sin(f)), cf = Math.abs(Math.cos(f));
+      _p.y += hc + Math.max(0, hw * sf + hc * cf - hc);
+      _o.set(0, -hc, 0).applyQuaternion(_q); _p.add(_o);
+    }
+    return out.compose(_p, _q, _s);
   }
   // a car gets its own body (dentable) from now on
   detail(c) {

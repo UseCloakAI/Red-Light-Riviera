@@ -169,10 +169,11 @@ export class Player {
 
 /* ---------- camera rig ---------- */
 const _tmpA = new THREE.Vector3(), _tmpB = new THREE.Vector3(), _tmpC = new THREE.Vector3();
+const _sv = new THREE.Vector3(), _sr = new THREE.Vector3(), _su = new THREE.Vector3();
 export class CamRig {
   constructor(camera, world, yaw) {
     this.cam = camera; this.w = world; this.yaw = yaw + Math.PI; this.pitch = 0.16; this.dist = 4.3;
-    this.pivot = new THREE.Vector3(); this.cur = null; this.fov = 70; this.shake = 0; this.aim = 0; this.recoil = 0; this.slow = 1; this.car = null; this.idle = 0;
+    this.pivot = new THREE.Vector3(); this.cur = null; this.fov = 70; this.shake = 0; this.shT = 0; this.kO = new THREE.Vector3(); this.kV = new THREE.Vector3(); this.aim = 0; this.recoil = 0; this.slow = 1; this.car = null; this.idle = 0;
     this.sens = 1; this.invert = false; this.baseFov = 70; this.shakeMul = 1; this.motionBlur = true;   // from the settings
     this.lastDx = 0; this.lastDy = 0;
     // dynamic GTA camera state: smooth arm length, shoulder offset, footstep bob, landing spring, banking roll, look-ahead, post FX
@@ -193,6 +194,8 @@ export class CamRig {
     _tmpB.set(to.x, to.y - U * 0.85, to.z); best = Math.min(best, this.w.grid.ray(from, _tmpB));
     return best;
   }
+  // a shove from a blast: push the camera along dir (world), it springs back
+  kick(dir, amt) { this.kV.addScaledVector(dir, Math.min(6, amt)); }
   update(dt, input, player) {
     const [dx, dy] = input.take(), sens = 0.0022 * this.sens * (1 - this.aim * 0.35) * this.slow;
     this.lastDx = dx; this.lastDy = dy;
@@ -246,7 +249,10 @@ export class CamRig {
       }
     }
 
-    this.shake = Math.max(0, this.shake - dt * 3);
+    // shake is trauma: it eases off (fast at first, then gently), and what you see is its square (see below)
+    this.shake = Math.max(0, this.shake * Math.exp(-dt * 2.2) - dt * 0.18); this.shT += dt;
+    // a blast's shove: a damped spring on the camera's position (overshoots a touch, then settles)
+    this.kV.addScaledVector(this.kO, -170 * dt).multiplyScalar(Math.exp(-15 * dt)); this.kO.addScaledVector(this.kV, dt);
 
     // footstep bob + landing spring (weighted, GTA-like, quiet while aiming)
     const bobScale = (1 - this.aim * 0.88) * (this.shakeMul > 0 ? 1 : 0.22);
@@ -364,12 +370,20 @@ export class CamRig {
     }
     this.cam.position.copy(this.cur);
 
-    if (this.shake > 0 && this.shakeMul > 0) {
-      const k = this.shake * this.shakeMul * 0.28;
-      this.cam.position.add(new THREE.Vector3((Math.random() - 0.5) * k, (Math.random() - 0.5) * k, 0));
+    // smooth shake: layered sine noise (no frame-to-frame jitter), on the camera's own right/up, plus a little roll and pitch
+    let shR = 0, shP = 0;
+    if (this.shakeMul > 0 && (this.shake > 0.001 || this.kO.lengthSq() > 1e-6)) {
+      const a = Math.min(1.6, this.shake), amp = a * (0.45 + 0.55 * a) * this.shakeMul, t = this.shT;
+      const n = (f, s) => Math.sin(t * f + s) * 0.55 + Math.sin(t * f * 1.73 + s * 2.1) * 0.3 + Math.sin(t * f * 2.91 + s * 3.7) * 0.15;
+      const fq = 11 + a * 6;   // big shakes rattle faster
+      const fwd = _sv.copy(look).sub(this.cam.position).normalize(), right = _sr.crossVectors(fwd, _su.set(0, 1, 0)).normalize(), upv = _su.crossVectors(right, fwd);
+      this.cam.position.addScaledVector(right, n(fq, 0.3) * amp * 0.11).addScaledVector(upv, n(fq * 1.1, 1.7) * amp * 0.09).addScaledVector(this.kO, this.shakeMul);
+      shR = n(fq * 0.8, 4.1) * amp * 0.022; shP = n(fq * 0.9, 2.6) * amp * 0.012;
       if (!this.bounds) this.w.grid.resolve(this.cam.position, wallPad * 0.85, this.cam.position.y - 0.18, 0.36);
     }
     this.cam.lookAt(look);
+    if (shP) this.cam.rotateX(shP);
+    if (shR) this.cam.rotateZ(shR);
 
     // subtle dynamic banking roll on strafe/turns/cornering (zeroed while aiming)
     const latSpeed = vx * rx + vz * rz;
