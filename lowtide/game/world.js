@@ -10,6 +10,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildRoads, Mask, promenade, PROMENADE_GLSL, SIDEWALK, KERB, at, inPoly } from "./city/roads.js?v=dev";
 import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, ROOMS } from "./city/build.js?v=dev";
 import * as TY from "./city/types.js?v=dev";
+import { playerHouse } from "./city/playerhome.js?v=dev";
 import { flat, bakePS1Canvas } from "./ps1.js?v=dev";
 import { pickHome, homeFront } from "./home.js?v=dev";
 export { lanePoint, linkPath, laneEndPos } from "./city/roads.js?v=dev";
@@ -399,6 +400,7 @@ export async function buildWorld(scene, opts = {}) {
     platforms.push({ ob: true, cx: c[0], cz: c[2], hx: (u1 - u0) / 2, hz: (v1 - v0) / 2, cs: Math.cos(ang), sn: Math.sin(ang), y: F.o[1] + topY });
   };
   const platformBox = (x0, z0, x1, z1, y) => { platforms.push({ x0, z0, x1, z1, y }); };
+  let homeLot = null;
   const lotsToPaint = [], specials = new Set(), cars = [], entrances = [], roomRows = [];
   const ROOM_KIND = {
     store: 1, liquor: 1, pharmacy: 1, hardware: 1, surf: 14, pawn: 13, checks: 17,
@@ -429,6 +431,7 @@ export async function buildWorld(scene, opts = {}) {
       case "ware": r = TY.warehouse(kit, F, W, D, R, { skirt }); break;
       case "hall": r = TY.longshoreHall(kit, F, W, D, R, { skirt }); specials.add("hall"); break;
       case "house": r = TY.house(kit, F, W, D, R, { skirt }); break;
+      case "phouse": r = playerHouse(kit, F, W, D, R, { skirt }); specials.add("phouse"); homeLot = { F, r }; break;
       case "theatre": r = TY.theatre(kit, F, W, D, R, { skirt }); specials.add("theatre"); break;
       case "gas": r = TY.gasStation(kit, F, W, D, R, { skirt }); specials.add("gas"); break;
       case "hospital": r = TY.hospital(kit, F, W, D, R, { skirt }); specials.add("hospital"); break;
@@ -439,6 +442,7 @@ export async function buildWorld(scene, opts = {}) {
     }
     setBuilding(0);
 
+    if (c.t === "phouse") c.t = "house";   // from here on it's laid out like any house (map footprint, yard, envelope)
     const big = c.t === "motel" || c.t === "gas" || c.t === "house";
     if (r.solid) for (const s of r.solid) solid(F, ...s);
     else if (c.t === "motel") solid(F, 0, W, D - 11, D, r.h);
@@ -477,7 +481,7 @@ export async function buildWorld(scene, opts = {}) {
       const ent = {
         x: p[0], z: p[2], yaw: Math.atan2(F.n[0], F.n[2]), kind: dr.kind, name: dr.name, seed: (R() * 2147483647) | 0,
         u0: dr.u0 ?? 0, u1: dr.u1 ?? W, door: u, depth: dr.depth ?? D, face: dr.face || "shop", ws: dr.ws || 0, front: dr.front ?? v,
-        frame: { ox: F.o[0], oz: F.o[2], tx: F.t[0], tz: F.t[2], nx: F.n[0], nz: F.n[2] }
+        frame: { ox: F.o[0], oy: F.o[1], oz: F.o[2], tx: F.t[0], tz: F.t[2], nx: F.n[0], nz: F.n[2] }, homeLot: !!dr.home
       };
       entrances.push(ent);
       if (["hospital", "precinct", "gunshop", "club", "garage"].includes(dr.kind)) {
@@ -512,6 +516,23 @@ export async function buildWorld(scene, opts = {}) {
   }
 
   // Deterministically place all 5 signature authored landmarks FIRST so they always exist
+  // the player's house first, so its lot is guaranteed: the flattest free lot on a Bellwether street (the bluff is
+  // steep in places, and a house on a slope stands on a tall plinth above its own yard)
+  {
+    const spec = { t: "phouse", W: 22, D: 26, set: 1.5 }; let best = null;
+    for (const e of roads.edges) {
+      if (e.kind !== "street") continue;
+      const m = at(e.pl, e.L / 2); if (district(m.x, m.z) !== "bellwether") continue;
+      for (const s of [1, -1]) for (let t = e.s0 + 4; t < e.s1 - spec.W - 4; t += 3) {
+        const pc = at(e.pl, t + spec.W / 2), nx = pc.nx * s, nz = pc.nz * s, off = e.w / 2 + SIDEWALK + 0.5 + spec.set;
+        const F = new Frame(pc.x + nx * off - (-nz) * spec.W / 2, pc.z + nz * off - nx * spec.W / 2, nx, nz);
+        const fp = footprint(F, spec.W, spec.D); if (!sideFree(fp)) continue;
+        const ys = fp.map(([x, z]) => terrainY(x, z)), k = (Math.max(...ys) - Math.min(...ys)) + Math.abs(t + spec.W / 2 - e.L / 2) * 0.004;
+        if (!best || k < best.k) best = { F, k };
+      }
+    }
+    if (best) place(best.F, spec.W, spec.D, spec, "bellwether");
+  }
   const hospSpot = placeOnStreet("Salt Street", HOSPITAL_POS.x, HOSPITAL_POS.z, { t: "hospital", W: 28, D: 22, set: 2.5 }, "midtown");
   if (hospSpot) { HOSPITAL_POS.x = hospSpot.x; HOSPITAL_POS.z = hospSpot.z; HOSPITAL_POS.yaw = hospSpot.yaw; }
   const pdSpot = placeOnStreet("Exchange Street", STATION_POS.x, STATION_POS.z, { t: "precinct", W: 26, D: 20, set: 2.0 }, "downtown");
@@ -1129,7 +1150,7 @@ export async function buildWorld(scene, opts = {}) {
     entrances.push({
       x: ep[0], z: ep[2], yaw: Math.atan2(F.n[0], F.n[2]), kind: "baitshop", name: "Ruelas Bait & Ice",
       seed: 90210, u0: 0, u1: W, door: du, depth: D, face: "siding", ws: 0, front: 0,
-      frame: { ox: F.o[0], oz: F.o[2], tx: F.t[0], tz: F.t[2], nx: F.n[0], nz: F.n[2] }
+      frame: { ox: F.o[0], oy: F.o[1], oz: F.o[2], tx: F.t[0], tz: F.t[2], nx: F.n[0], nz: F.n[2] }
     });
     map.landmarks.push({ kind: "baitshop", label: "Ruelas Bait & Ice", x: ep[0], z: ep[2] });
   }
@@ -1205,9 +1226,11 @@ export async function buildWorld(scene, opts = {}) {
   ];
   map.parks.push(Array.from({ length: 24 }, (_, k) => ({ x: 10 + Math.cos(k / 24 * 6.283) * 18, z: 14 + Math.sin(k / 24 * 6.283) * 18 })));
 
-  // Start on Tideline Beach near the pier looking inland & across the coast
-  const sx = PIER.x0 - 16, spawn = { x: sx, z: promenade(sx) + 3, yaw: -0.25 };
-  const homeE = pickHome(entrances, spawn); if (homeE) homeFront(scene, grid, homeE);
+  // Start at home: on the front walk of the player's house in Bellwether, looking at it.
+  // (Fallback, if the lot couldn't be found: Tideline Beach by the pier, as it used to be.)
+  const sx = PIER.x0 - 16; let spawn = { x: sx, z: promenade(sx) + 3, yaw: -0.25 };
+  if (homeLot && homeLot.r.porch) { const F = homeLot.F, q = F.p(homeLot.r.porch.u, homeLot.r.porch.v, 0); spawn = { x: q[0], z: q[2], yaw: Math.atan2(F.n[0], F.n[2]) }; }
+  const homeE = pickHome(entrances, spawn); if (homeE) homeFront(scene, grid, homeE, { house: !!homeE.homeLot });
 
   return {
     chunks, entrances, grid, heightAt, districtAt: districtOf, spawn, map, EDGE, PIER, SHORE,

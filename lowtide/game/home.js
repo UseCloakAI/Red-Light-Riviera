@@ -6,6 +6,9 @@
 import * as THREE from "three";
 
 export function pickHome(entrances, spawn) {
+  // the house built as the player's (world.js, city/playerhome.js); else the nearest home to the spawn
+  const own = entrances.find((e) => e.homeLot);
+  if (own) { own.home = true; own.name = "Home"; return own; }
   let best = null, bd = Infinity;
   for (const e of entrances) if (e.kind === "apartment" || e.kind === "house") { const d = Math.hypot(e.x - spawn.x, e.z - spawn.z); if (d < bd) { bd = d; best = e; } }
   if (best) { best.home = true; best.name = "Home"; }
@@ -18,10 +21,10 @@ function tex(w, h, draw) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapLinearFilter; return t;
 }
 
-export function homeFront(scene, grid, e) {
+export function homeFront(scene, grid, e, opt = {}) {
   const f = e.frame; if (!f) return null;
   // the building's frame: u along the front, v into the building (the street is v < 0). Local x = -u, z = v.
-  const root = new THREE.Group(); root.position.set(f.ox, 0, f.oz); root.rotation.y = Math.atan2(f.nx, f.nz); scene.add(root);
+  const root = new THREE.Group(); root.position.set(f.ox, f.oy || 0, f.oz); root.rotation.y = Math.atan2(f.nx, f.nz); scene.add(root);
   const L = (o) => new THREE.MeshLambertMaterial(o);
   const glow = (c) => new THREE.MeshBasicMaterial({ color: c });
   const put = (geo, mat, u, v, y, o = {}) => { const m = new THREE.Mesh(geo, mat); m.position.set(-u, y, v); if (o.rx) m.rotation.x = o.rx; if (o.ry) m.rotation.y = o.ry; if (o.rz) m.rotation.z = o.rz; m.castShadow = !!o.cast; root.add(m); return m; };
@@ -46,6 +49,7 @@ export function homeFront(scene, grid, e) {
   const matT = tex(32, 16, (g, w, h) => { g.fillStyle = "#6a4a32"; g.fillRect(0, 0, w, h); g.fillStyle = "#8a6a44"; g.fillRect(2, 2, w - 4, h - 4); g.fillStyle = "#3a2a1e"; g.font = "bold 7px Arial"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("AHOY", w / 2, h / 2 + 1); });
   put(new THREE.BoxGeometry(1.0, 0.012, 0.55), [dark, dark, L({ map: matT }), dark, dark, dark], du, front - 0.45, 0.075);
 
+  if (opt.house) { houseBits(root, put, L, dark, e, f, grid, world); root.updateMatrixWorld(true); return root; }
   /* the awning: canvas stripes on a slope, a scalloped valance, two brackets */
   const awT = tex(32, 8, (g, w, h) => { for (let x = 0; x < w; x += 4) { g.fillStyle = (x / 4) % 2 ? "#f2ede2" : teal; g.fillRect(x, 0, 4, h); } });
   awT.wrapS = THREE.RepeatWrapping; awT.repeat.set(2, 1);
@@ -110,4 +114,22 @@ export function homeFront(scene, grid, e) {
   for (const [u, m] of [[du + 2.35, red], [du + 2.65, wht]]) { put(new THREE.SphereGeometry(0.13, 10, 8), m, u, front - 0.16, 1.55); put(new THREE.CylinderGeometry(0.006, 0.006, 0.4, 4), dark, u, front - 0.12, 1.85); }
   root.updateMatrixWorld(true);
   return root;
+}
+
+/* the house version: the porch already has its roof; a post mailbox at the kerb by the walk, with the name, and
+   two lanterns by the door (the door itself, number and mat come from the shared code above) */
+function houseBits(root, put, L, dark, e, f, grid, world) {
+  const du = e.door, front = e.front ?? 0;
+  for (const s of [-1, 1]) {
+    const u = du + s * 0.98;
+    put(new THREE.BoxGeometry(0.06, 0.06, 0.16), dark, u, front - 0.09, 1.98);
+    put(new THREE.BoxGeometry(0.2, 0.3, 0.2), new THREE.MeshBasicMaterial({ color: 0xffd890 }), u, front - 0.2, 1.88);
+    put(new THREE.BoxGeometry(0.26, 0.05, 0.26), dark, u, front - 0.2, 2.06);
+  }
+  const mbT = tex(32, 16, (g, w, h) => { g.fillStyle = "#2a3a5a"; g.fillRect(0, 0, w, h); g.fillStyle = "#f2ede2"; g.fillRect(3, 4, 26, 8); g.fillStyle = "#1a1a1a"; g.font = "bold 7px Arial"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("VANE", w / 2, 8.5); });
+  const mbM = L({ color: "#2a3a5a" }), post = L({ color: "#f2ede2" }), mu = du + 1.3, mv = 0.35;
+  put(new THREE.BoxGeometry(0.09, 1.05, 0.09), post, mu, mv, 0.52);
+  put(new THREE.BoxGeometry(0.5, 0.3, 0.22), [mbM, mbM, mbM, mbM, mbM, L({ map: mbT })], mu, mv, 1.18);
+  put(new THREE.BoxGeometry(0.03, 0.18, 0.05), L({ color: "#c23b2a" }), mu + 0.27, mv + 0.04, 1.3);   // the flag
+  const [wx, wz] = world(mu, mv); grid.circle(wx, wz, 0.15, 1.3);
 }
