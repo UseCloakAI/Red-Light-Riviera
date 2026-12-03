@@ -348,6 +348,7 @@
     var done = function () { var i = q.indexOf(w); if (i >= 0) q.splice(i, 1); if (id === 0x32) hid.st.lat += ((now() - w.t) - hid.st.lat) * 0.1; };
     hid.dev.sendReport(id, data).then(done, function (e) {
       done(); hid.st.err++;
+      if (id !== 0x32 && hid.st.err === 5) { console.warn("Offshore: the DualSense is refusing reports", id, e); toast("The DualSense is refusing light and trigger updates (" + ((e && e.message) || e) + ")"); }
       if (id === 0x32 && hid.hd && hid.st.err > 20 && hid.st.err > hid.st.sent / 4) { hid.hd = false; console.warn("Offshore: HD haptics refused, using rumble emulation", e); toast("HD haptics aren't available here, so the DualSense is using rumble emulation"); emit(); }
     });
     return true;
@@ -379,7 +380,7 @@
     if (hid.bt) {
       var d = new Uint8Array(77); d[0] = (hid.seq & 15) << 4; d[1] = 0x10; d.set(c, 2);
       putCrc(0x31, d); ok = send(0x31, d); if (ok) hid.seq = (hid.seq + 1) & 15;
-    } else { var u = new Uint8Array(63); u.set(c, 0); ok = send(0x02, u); }
+    } else { var u = new Uint8Array(hid.usbLen); u.set(c, 0); ok = send(0x02, u); }
     if (!ok) return;   // try again next frame rather than lose a trigger or light change
     hid.last = sig; hid.lastT = t; hid.first = false; if (!rumble(c)) hid.clearRumble = false;
   }
@@ -433,11 +434,18 @@
       }
     }
   }
+  // a report's data length, from the pad's own descriptor (macOS rejects any other length, silently to us)
+  function reportLen(dev, id, dflt) {
+    var n = 0;
+    dev.collections.forEach(function (c) { (c.outputReports || []).forEach(function (r) { if (r.reportId === id) (r.items || []).forEach(function (it) { n += (it.reportSize || 0) * (it.reportCount || 0); }); }); });
+    return n ? Math.ceil(n / 8) : dflt;
+  }
   function hasReport(dev, id) { return dev.collections.some(function (c) { return (c.outputReports || []).some(function (r) { return r.reportId === id; }); }); }
   function openHID(dev) {
     if (!dev || hid.dev === dev) return Promise.resolve();
     return (dev.opened ? Promise.resolve() : dev.open()).then(function () {
       hid.dev = dev; hid.bt = hasReport(dev, 0x31); hid.hd = hid.bt && hasReport(dev, 0x32); hid.first = true; hid.last = ""; hid.wasHD = null; hid.q31 = []; hid.q32 = [];
+      hid.usbLen = reportLen(dev, 0x02, 62);   // 63 bytes with the report id
       hid.cap = 8; hid.starved = false; hid.slow = 0; hid.grow = 0; hid.lastRate = 0; hid.st.t = 0;
       // reading the calibration report wakes a Bluetooth pad into its full report mode
       return (hid.bt ? dev.receiveFeatureReport(0x05).catch(function () {}) : Promise.resolve()).then(function () {
