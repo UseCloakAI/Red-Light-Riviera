@@ -435,6 +435,7 @@
   // a controller in hand doesn't need the mouse captured, so no "click to play" card
   function clickToPlay(on) { if (on && window.LT_PAD && LT_PAD.live()) on = false; $(".clickplay").classList.toggle("on", on); }
   if (window.LT_PAD) LT_PAD.on(function () { if (state === "pause" && tab === 3) renderSettings(); });
+  setInterval(function () { if (state === "pause" && tab === 3 && window.LT_PAD && LT_PAD.paired) renderSettings(); }, 1000);   // live stream stats
   function onLock(locked) {
     if (locked) { clickToPlay(false); return; }
     if (state === "game") openPause(0);   // Esc releases the mouse: that's the pause button
@@ -628,7 +629,7 @@
     { k: "padLight", label: "Controller light bar", bool: true, note: "Health, the heartbeat and your wanted level, on the DualSense" },
     { k: "padHD", label: "HD haptics", bool: true, note: "Experimental, DualSense over Bluetooth: streams real haptic waveforms (footsteps, road texture). Off uses rumble emulation" },
     { k: "padHDFmt", label: "HD haptics signal", choice: [["u8", "Type A"], ["s8", "Type B"]], note: "The two signal types the reverse-engineered format might use. If HD haptics feel weak, patchy or dead, switch this, then test" },
-    { act: "padtest", label: "Test HD haptics", note: function () { var s = window.LT_PAD && LT_PAD.paired ? LT_PAD.stats() : null; return s ? "Plays left, right, left. Stream: " + s.rate + " packets a second (about 94 is right), " + s.dropped + " dropped, " + s.late + " late, " + s.stuck + " stuck, " + s.err + " errors" : "Pair a DualSense over Bluetooth first"; } },
+    { act: "padtest", label: "Test HD haptics", note: function () { var s = window.LT_PAD && LT_PAD.paired ? LT_PAD.stats() : null; return s ? (s.starved ? "The link couldn't keep up, so it's on rumble emulation. Click to retry. " : "Plays left, right, left. ") + "Stream: " + s.rate + " packets a second (about 94 is right), " + s.lat + " ms a write, queue " + s.cap + ", " + s.dropped + " dropped, " + s.late + " late, " + s.stuck + " stuck, " + s.err + " errors" : "Pair a DualSense over Bluetooth first"; } },
     { act: "tips", label: "Show tips again" },
     { act: "reset", label: "Restore defaults" }
   ], ssel = 0;

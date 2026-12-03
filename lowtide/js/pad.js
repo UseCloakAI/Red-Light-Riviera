@@ -160,7 +160,7 @@
   var SR = 3000, FRAMES = 32;   // the HD stream: 3 kHz, 32 stereo frames (64 bytes) a packet
   var voices = [], layers = {};
   function gain() { return clamp(opt("padHaptics", 100) / 100, 0, 1.5); }
-  function hdActive() { return !!(hid.dev && hid.hd && opt("padHD", true)); }
+  function hdActive() { return !!(hid.dev && hid.hd && !hid.starved && opt("padHD", true)); }
   // a tap: { f, f1 (sweep to), a 0..1, dur s, atk s, pan -1..1, type sine|noise|click, delay s, hd (DualSense only) }
   function tap(o) {
     var g = gain(); if (!g || (!pad.gp && !hid.dev) || (o.hd && !hid.dev)) return;
@@ -253,7 +253,8 @@
 
   /* ================= DualSense over WebHID ================= */
   var hid = { dev: null, bt: false, hd: false, seq: 0, ctr: 0, first: true, last: "", lastT: 0, t0: 0, sent: 0, timer: 0, motors: [0, 0],
-    q31: [], q32: [], wasHD: null, clearRumble: true, st: { sent: 0, dropped: 0, late: 0, stuck: 0, err: 0, rate: 0, n: 0, t: 0 } };
+    q31: [], q32: [], wasHD: null, clearRumble: true, cap: 8, starved: false, slow: 0, grow: 0, lastRate: 0,
+    st: { sent: 0, dropped: 0, late: 0, stuck: 0, err: 0, rate: 0, n: 0, t: 0, lat: 0 } };
   var CRC = (function () { var t = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   function crc32(id, d, len) {   // Bluetooth output reports: CRC-32 over the 0xA2 header, the report id, then the data
     var c = 0xFFFFFFFF; c = CRC[(c ^ 0xA2) & 255] ^ (c >>> 8); c = CRC[(c ^ id) & 255] ^ (c >>> 8);
@@ -261,19 +262,22 @@
     return (c ^ 0xFFFFFFFF) >>> 0;
   }
   function putCrc(id, d) { var n = d.length - 4, k = crc32(id, d, n); d[n] = k & 255; d[n + 1] = (k >>> 8) & 255; d[n + 2] = (k >>> 16) & 255; d[n + 3] = (k >>> 24) & 255; }
-  // Writes are queued per report so the light/trigger report never waits behind the haptics stream. A write the
-  // browser never answers stops counting after 300 ms (before, a few of those blocked every report for good:
-  // no haptics, triggers stuck, until a reload).
+  // Writes are queued per report so the light/trigger report never waits behind the haptics stream.
+  // Over Bluetooth a write can take a long time to come back (~190 ms seen), so with only a few allowed in flight
+  // the stream starved at ~32 packets a second (it needs ~94): a third haptics, two thirds silence. So the haptics
+  // queue grows while writes still come back fast enough to keep latency low, shrinks if they don't, and a write
+  // the browser never answers stops counting after 1.5 s.
   function room(id) {
     var q = id === 0x32 ? hid.q32 : hid.q31, t = now();
-    while (q.length && t - q[0] > 300) { q.shift(); hid.st.stuck++; }
-    return q.length < (id === 0x32 ? 6 : 4);
+    while (q.length && t - q[0].t > 1500) { q.shift(); hid.st.stuck++; }
+    return q.length < (id === 0x32 ? hid.cap : 4);
   }
   function send(id, data) {
     if (!hid.dev || !room(id)) { hid.st.dropped++; return false; }
-    var q = id === 0x32 ? hid.q32 : hid.q31; q.push(now());
-    hid.dev.sendReport(id, data).then(function () { q.shift(); }, function (e) {
-      q.shift(); hid.st.err++;
+    var q = id === 0x32 ? hid.q32 : hid.q31, w = { t: now() }; q.push(w);
+    var done = function () { var i = q.indexOf(w); if (i >= 0) q.splice(i, 1); if (id === 0x32) hid.st.lat += ((now() - w.t) - hid.st.lat) * 0.1; };
+    hid.dev.sendReport(id, data).then(done, function (e) {
+      done(); hid.st.err++;
       if (id === 0x32 && hid.hd && hid.st.err > 20 && hid.st.err > hid.st.sent / 4) { hid.hd = false; console.warn("Offshore: HD haptics refused, using rumble emulation", e); toast("HD haptics aren't available here, so the DualSense is using rumble emulation"); emit(); }
     });
     return true;
@@ -336,13 +340,33 @@
     var t = now(), due = Math.floor((t - hid.t0) * SR / 1000 / FRAMES) + 1 - hid.sent;
     if (due > 6) { hid.st.late += due - 2; hid.t0 += (due - 2) * FRAMES * 1000 / SR; due = 2; }
     while (due-- > 0 && hdPacket()) hid.sent++;
-    if (t - hid.st.t > 1000) { hid.st.rate = Math.round((hid.st.sent - hid.st.n) * 1000 / (t - hid.st.t)); hid.st.n = hid.st.sent; hid.st.t = t; }
+    if (t - hid.st.t > 1000) {
+      var S = hid.st, first = !S.t; S.rate = first ? 0 : Math.round((S.sent - S.n) * 1000 / (t - S.t)); S.n = S.sent; S.t = t;
+      if (first || document.hidden) return;   // a background tab is throttled: don't judge the link by it
+      // Tune the queue. A link that's slow but takes writes in parallel just needs more in flight; one that sends
+      // them one at a time doesn't get faster with more, it only adds delay, so if growing doesn't help, go back.
+      if (S.rate >= 88) { hid.slow = 0; hid.grow = 0; hid.lastRate = 0; }
+      else {
+        if (hid.grow < 4 && hid.cap < 32) {
+          if (hid.grow >= 2 && S.rate < hid.lastRate * 1.15) { hid.grow = 4; hid.cap = 8; }
+          else { hid.lastRate = S.rate; hid.cap += 6; hid.grow++; }
+        }
+        hid.slow = S.rate < 70 ? hid.slow + 1 : 0;
+      }
+      // still starved after tuning: stuttering HD feels worse than steady rumble emulation
+      if (hid.slow >= 7) {
+        hid.starved = true; hid.slow = 0; emit();
+        console.warn("Offshore: the Bluetooth link only takes " + S.rate + " haptics packets a second (needs ~94); using rumble emulation", { lat: S.lat, cap: hid.cap });
+        toast("This connection only takes " + S.rate + " HD haptics packets a second (it needs about 94), so the DualSense is using rumble emulation. Test HD haptics in Settings to try again");
+      }
+    }
   }
   function hasReport(dev, id) { return dev.collections.some(function (c) { return (c.outputReports || []).some(function (r) { return r.reportId === id; }); }); }
   function openHID(dev) {
     if (!dev || hid.dev === dev) return Promise.resolve();
     return (dev.opened ? Promise.resolve() : dev.open()).then(function () {
       hid.dev = dev; hid.bt = hasReport(dev, 0x31); hid.hd = hid.bt && hasReport(dev, 0x32); hid.first = true; hid.last = ""; hid.wasHD = null; hid.q31 = []; hid.q32 = [];
+      hid.cap = 8; hid.starved = false; hid.slow = 0; hid.grow = 0; hid.lastRate = 0; hid.st.t = 0;
       // reading the calibration report wakes a Bluetooth pad into its full report mode
       return (hid.bt ? dev.receiveFeatureReport(0x05).catch(function () {}) : Promise.resolve()).then(function () {
         hid.t0 = now(); hid.sent = 0; clearInterval(hid.timer); hid.timer = setInterval(pump, 4);
@@ -531,8 +555,9 @@
     // how far the fire trigger must travel before a shot (the break point of its resistance)
     fireAt: function (v) { fireAt = clamp(v, 0.3, 0.95); },
     // a left-right-left test buzz, for checking HD haptics (Settings)
-    test: function () { for (var k = 0; k < 3; k++) tap({ f: 160, a: 0.7, dur: 0.12, pan: k % 2 ? 0.8 : -0.8, delay: k * 0.22 }); },
-    stats: function () { return hid.st; },
+    test: function () { if (hid.starved) { hid.starved = false; hid.slow = 0; hid.cap = 8; hid.grow = 0; hid.lastRate = 0; hid.t0 = now(); hid.sent = 0; hid.st.t = 0; emit(); }
+      for (var k = 0; k < 3; k++) tap({ f: 160, a: 0.7, dur: 0.12, pan: k % 2 ? 0.8 : -0.8, delay: k * 0.22 }); },
+    stats: function () { return { rate: hid.st.rate, lat: Math.round(hid.st.lat), cap: hid.cap, starved: hid.starved, hd: hdActive(), dropped: hid.st.dropped, late: hid.st.late, stuck: hid.st.stuck, err: hid.st.err }; },
     triggers: function (l, r) { if (l) trig.l = l; if (r) trig.r = r; },
     triggerPulse: function (side, d, ms) { pulse[side] = { d: d, until: now() + (ms || 80) }; },
     light: function (r, g, b, bright) { light.r = q4(r); light.g = q4(g); light.b = q4(b); if (bright !== undefined) light.bright = bright; },
