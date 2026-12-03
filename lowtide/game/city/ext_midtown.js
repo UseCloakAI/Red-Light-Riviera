@@ -4,6 +4,8 @@
    stay clear of the entry doors world.js adds (frame u±0.78, lamp at y 2.62-2.8, v -0.3..0). */
 import * as THREE from "three";
 import { emit, tri, Frame } from "./build.js?v=dev";
+// a facing direction tilted up by k (0 = straight out, 1 = straight up), normalised
+const norm3 = (d, k) => { const x = d[0] * (1 - k), y = k, z = d[2] * (1 - k), l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; };
 
 export const col = (h, k = 0) => new THREE.Color(h).multiplyScalar(1 - k);
 export const IRON = col("#26292e");
@@ -49,7 +51,8 @@ export function sills(F, B, u0, nb, bw, yb, c, skip) {
   for (let k = 0; k < nb; k++) {
     if (skip && skip(k)) continue;
     const a = u0 + k * bw + bw * 0.17, b = u0 + k * bw + bw * 0.83;
-    F.box(B, B, a, b, -0.13, 0, yb + 0.46, yb + 0.6, c, c, 4, 4, "f");
+    // one sloped quad: reads as a sill from the street at a quarter of the cost of a box
+    emit(B, F.p(a, -0.13, yb + 0.46), F.p(b, -0.13, yb + 0.46), F.p(b, 0, yb + 0.6), F.p(a, 0, yb + 0.6), norm3(F.d(0, -1), 0.7), [[0, 0], [1, 0], [1, 0.1], [0, 0.1]], c);
   }
 }
 

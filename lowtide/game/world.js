@@ -418,6 +418,7 @@ export async function buildWorld(scene, opts = {}) {
 
     let r;
     const row = roomRows.length; roomRows.push(null); setBuilding(row + 1);
+    const triCount = () => { let n = 0; for (const k in B) n += B[k].p.length; return n / 9; }, tri0 = triCount();
     switch (c.t) {
       case "deco": r = TY.decoHotel(kit, F, W, D, R, { skirt }); break;
       case "motel": r = TY.motel(kit, F, W, D, R, { skirt }); specials.add("motel"); break;
@@ -441,6 +442,7 @@ export async function buildWorld(scene, opts = {}) {
       case "chopshop": r = TY.chopshop(kit, F, W, D, R, { skirt }); specials.add("chopshop"); break;
     }
     setBuilding(0);
+    map.tris = map.tris || {}; { const t = map.tris[c.t] || (map.tris[c.t] = [0, 0]); t[0] += triCount() - tri0; t[1]++; }   // dev stat: triangles per building type
 
     if (c.t === "phouse") c.t = "house";   // from here on it's laid out like any house (map footprint, yard, envelope)
     const big = c.t === "motel" || c.t === "gas" || c.t === "house";
@@ -466,15 +468,16 @@ export async function buildWorld(scene, opts = {}) {
       if (!dr.roller) {
         const fc = new THREE.Color("#2e2925"), sc = new THREE.Color("#9e988c");
         F.wall(B.entry, u - 0.6, v - 0.06, u + 0.6, v - 0.06, 0.06, 2.3, null, 1.2, 2.3);
-        F.box(B.plain, B.plain, u - 0.78, u - 0.6, v - 0.2, v, 0, 2.48, fc, fc, 8, 8);
-        F.box(B.plain, B.plain, u + 0.6, u + 0.78, v - 0.2, v, 0, 2.48, fc, fc, 8, 8);
-        F.box(B.plain, B.plain, u - 0.78, u + 0.78, v - 0.22, v, 2.3, 2.48, fc, fc, 8, 8);
+        // the frame: only the faces you can see (the backs sit in the wall; the jambs' tops sit under the header)
+        F.box(B.plain, null, u - 0.78, u - 0.6, v - 0.2, v, 0, 2.3, fc, null, 8, 8, "flr");
+        F.box(B.plain, null, u + 0.6, u + 0.78, v - 0.2, v, 0, 2.3, fc, null, 8, 8, "flr");
+        F.box(B.plain, B.plain, u - 0.78, u + 0.78, v - 0.22, v, 2.3, 2.48, fc, fc, 8, 8, "flr"); F.under(B.plain, u - 0.6, u + 0.6, v - 0.22, v, 2.3, fc);
         // the stoop's own foundation: only as deep as the ground right under it (the building's whole-lot skirt
         // depth made a tall dark pillar under every door on a slope)
         { const ys = [[u - 0.95, v - 0.7], [u + 0.95, v - 0.7], [u - 0.95, v], [u + 0.95, v]].map(([a, b]) => { const q = F.p(a, b, 0); return terrainY(q[0], q[2]); });
           const dep = F.o[1] - Math.min(...ys); if (dep > 0.05) F.skirt(B.concrete, u - 0.95, u + 0.95, v - 0.7, v, dep + 0.15); }
-        F.slab(B.concrete, B.concrete, u - 0.95, u + 0.95, v - 0.7, v, 0, 0.06, sc);
-        F.box(B.lamp, B.lamp, u - 0.12, u + 0.12, v - 0.3, v - 0.04, 2.62, 2.8, null, null, 8, 8);
+        F.box(B.concrete, B.concrete, u - 0.95, u + 0.95, v - 0.7, v, 0, 0.06, sc, sc, 4, 4, "flr");   // the step: no underside, no back
+        F.box(B.lamp, null, u - 0.12, u + 0.12, v - 0.3, v - 0.04, 2.62, 2.8, null, null, 8, 8, "flr"); F.under(B.lamp, u - 0.12, u + 0.12, v - 0.3, v - 0.04, 2.62, null);
       }
       const p = F.p(u, v - 1.4, 0);
       if (dr.face !== "none" && !dr.roller) {
