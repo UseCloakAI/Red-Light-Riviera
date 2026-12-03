@@ -766,6 +766,7 @@ export async function buildWorld(scene, opts = {}) {
         const p = at(e.pl, t), o = e.w / 2 + SIDEWALK - 0.45, x = p.x + p.nx * s * o, z = p.z + p.nz * s * o, a = Math.atan2(-p.nx * s, -p.nz * s);
         const r = R();
         if (inMarina(x, z) || nearPt(trees, x, z, 1.9) || nearPt(palms, x, z, 1.9) || lampGap(x, z) < 1.9) continue;
+        if (bocc.get(x, z) || bocc.get(x + p.nx * s * 1.2, z + p.nz * s * 1.2)) continue;   // not in front of an entrance or canopy
         const ty = terrainY(x, z);
         if (r < 0.28) { benches.push({ x, z, a }); grid.obb(x, z, 0.9, 0.3, -a, ty + 0.6, ty - 1); }
         else if (r < 0.56) { bins.push({ x, z, a, obj: grid.circle(x, z, 0.3, ty + 1.0, ty - 1) }); }
@@ -978,9 +979,14 @@ export async function buildWorld(scene, opts = {}) {
     for (const [u, v] of [[0, 0], [16, 0], [0, 12], [16, 12]]) grid.circle(CX0 + v + 0.45, z + u + 0.45, 0.75, 26);
   }
   for (const [x, z, r] of [[-370, -295, 8], [-348, -295, 6], [-370, 185, 7], [-345, 185, 5]]) {
-    if (occ.get(x, z) || mask.get(x, z)) continue;
-    TY.tank(kit, round(x, z, r), r, 9 + r, new THREE.Color("#CEC9C0"));
-    grid.circle(x, z, r, 14 + r);
+    // the nearest spot where the whole tank fits clear of buildings and roads (they used to vanish if a warehouse was in the way)
+    const free = (cx, cz) => { for (let k = 0; k < 16; k++) { const a = k / 16 * 6.283; for (const rr of [0, r * 0.6, r + 1.5]) { const qx = cx + Math.cos(a) * rr, qz = cz + Math.sin(a) * rr; if (occ.get(qx, qz) || mask.get(qx, qz) || land.get(qx, qz) !== 1) return false; } } return true; };
+    let spot = null;
+    for (let d = 0; d <= 36 && !spot; d += 3) for (let k = 0; k < Math.max(1, d * 2) && !spot; k++) { const a = k / Math.max(1, d * 2) * 6.283, cx = x + Math.cos(a) * d, cz = z + Math.sin(a) * d; if (free(cx, cz)) spot = [cx, cz]; }
+    if (!spot) continue;
+    const [tx, tz] = spot;
+    TY.tank(kit, round(tx, tz, r), r, 9 + r, new THREE.Color("#CEC9C0"));
+    grid.circle(tx, tz, r, 14 + r); occ.poly(Array.from({ length: 12 }, (_, k) => ({ x: tx + Math.cos(k / 12 * 6.283) * (r + 1), z: tz + Math.sin(k / 12 * 6.283) * (r + 1) })), 1);
   }
 
   // Connected Drivable Mainland Viaduct Bridge (approach ramp + steel truss span + MKPD barricade checkpoint)

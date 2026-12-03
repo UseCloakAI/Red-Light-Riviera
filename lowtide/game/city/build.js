@@ -626,20 +626,22 @@ export class Frame {
     emit(B, a, b, c, d, this.d(1, 0), [[x0, ty0], [x1, ty0], [x1, ty1], [x0, ty1]], col);
     emit(B, b, a, d, c, this.d(-1, 0), [[x0, ty0], [x1, ty0], [x1, ty1], [x0, ty1]], col);
   }
-  // true vertical 1:3 aspect blade sign (stacked neon letters, never squashed!)
+  // vertical blade sign: lettered on both sides AND on the street-facing edge (head-on it used to be a black slat).
+  // The atlas cells are 1:6, so the front face is sized to match and the box widened to carry it.
   vblade(B, Bframe, kit, name, u, v, y0, y1, out, col) {
     const k = kit.blades.index(name);
     const [x0, ty0, x1, ty1] = kit.blades.uv(k);
+    const hw = Math.max(0.15, Math.min(0.42, (y1 - y0) / 12)), dark = new THREE.Color(0x1f2228);
     if (Bframe) {
-      // metal brackets anchoring blade to wall
       this.box(Bframe, null, u - 0.06, u + 0.06, v - out * 0.4, v, y0 + 0.4, y0 + 0.56, new THREE.Color(0x2a2e34), null, 4, 4);
       this.box(Bframe, null, u - 0.06, u + 0.06, v - out * 0.4, v, y1 - 0.56, y1 - 0.4, new THREE.Color(0x2a2e34), null, 4, 4);
-      this.box(Bframe, Bframe, u - 0.14, u + 0.14, v - out - 0.05, v - 0.05, y0, y1, new THREE.Color(0x1f2228), new THREE.Color(0x1f2228), 4, 4);
+      this.box(Bframe, Bframe, u - hw + 0.01, u + hw - 0.01, v - out - 0.05, v - 0.05, y0, y1, dark, dark, 4, 4);
     }
-    const a1 = this.p(u + 0.15, v - 0.06, y0), b1 = this.p(u + 0.15, v - out - 0.04, y0), c1 = this.p(u + 0.15, v - out - 0.04, y1), d1 = this.p(u + 0.15, v - 0.06, y1);
-    emit(B, a1, b1, c1, d1, this.d(1, 0), [[x0, ty0], [x1, ty0], [x1, ty1], [x0, ty1]], col);
-    const a2 = this.p(u - 0.15, v - out - 0.04, y0), b2 = this.p(u - 0.15, v - 0.06, y0), c2 = this.p(u - 0.15, v - 0.06, y1), d2 = this.p(u - 0.15, v - out - 0.04, y1);
-    emit(B, a2, b2, c2, d2, this.d(-1, 0), [[x0, ty0], [x1, ty0], [x1, ty1], [x0, ty1]], col);
+    const uv = [[x0, ty0], [x1, ty0], [x1, ty1], [x0, ty1]], e = hw + 0.005, f = v - out - 0.065;
+    emit(B, this.p(u + e, v - 0.06, y0), this.p(u + e, f, y0), this.p(u + e, f, y1), this.p(u + e, v - 0.06, y1), this.d(1, 0), uv, col);
+    emit(B, this.p(u - e, f, y0), this.p(u - e, v - 0.06, y0), this.p(u - e, v - 0.06, y1), this.p(u - e, f, y1), this.d(-1, 0), uv, col);
+    // the front edge, facing the street
+    emit(B, this.p(u - hw, f, y0), this.p(u + hw, f, y0), this.p(u + hw, f, y1), this.p(u - hw, f, y1), this.d(0, -1), uv, col);
   }
 }
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
