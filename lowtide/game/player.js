@@ -7,23 +7,27 @@ import * as THREE from "three";
 /* ---------- input ---------- */
 export class Input {
   constructor(el) {
-    this.el = el; this.keys = new Set(); this.dx = 0; this.dy = 0; this.locked = false; this.active = true;
+    this.el = el; this.keys = new Set(); this.dx = 0; this.dy = 0; this.mouseLock = false; this.active = true;
+    // a controller (js/pad.js) writes pad (sticks, triggers) and padLive; its buttons arrive as key codes in keys
+    this.pad = null; this.padLive = false;
     this.onLock = null; this.wheel = 0; this.pressed = new Set();
     addEventListener("keydown", (e) => { if (!this.active) return; this.keys.add(e.code); if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault(); });
     addEventListener("keyup", (e) => { this.keys.delete(e.code); this.pressed.delete(e.code); });
     addEventListener("blur", () => { this.keys.clear(); this.pressed.clear(); });
-    addEventListener("mousemove", (e) => { if (this.locked) { this.dx += e.movementX; this.dy += e.movementY; } });
+    addEventListener("mousemove", (e) => { if (this.mouseLock) { this.dx += e.movementX; this.dy += e.movementY; } });
     // mouse buttons read like keys: Mouse0 fires, Mouse2 aims; the wheel switches weapons
-    el.addEventListener("mousedown", (e) => { if (this.locked && this.active) { this.keys.add("Mouse" + e.button); e.preventDefault(); } });
+    el.addEventListener("mousedown", (e) => { if (this.mouseLock && this.active) { this.keys.add("Mouse" + e.button); e.preventDefault(); } });
     addEventListener("mouseup", (e) => { this.keys.delete("Mouse" + e.button); this.pressed.delete("Mouse" + e.button); });
     el.addEventListener("contextmenu", (e) => e.preventDefault());
-    addEventListener("wheel", (e) => { if (this.locked) this.wheel += Math.sign(e.deltaY); }, { passive: true });
+    addEventListener("wheel", (e) => { if (this.mouseLock) this.wheel += Math.sign(e.deltaY); }, { passive: true });
     document.addEventListener("pointerlockchange", () => {
-      this.locked = document.pointerLockElement === el;
-      if (!this.locked) { this.keys.clear(); this.pressed.clear(); }
-      if (this.onLock) this.onLock(this.locked);
+      this.mouseLock = document.pointerLockElement === el;
+      if (!this.mouseLock) { this.keys.clear(); this.pressed.clear(); }
+      if (this.onLock) this.onLock(this.mouseLock);
     });
   }
+  // playing: the mouse is captured, or a controller is in hand
+  get locked() { return this.mouseLock || (this.padLive && this.active); }
   lock() { const p = this.el.requestPointerLock && this.el.requestPointerLock(); if (p && p.catch) p.catch(() => {}); }
   down(...codes) { return codes.some((c) => this.keys.has(c)); }
   // true once per press
@@ -75,15 +79,19 @@ export class Player {
     this.aimYaw = null; this.afterPose = null;   // set by the weapons while aiming; afterPose runs IK after the clips
   }
   update(dt, input, camYaw) {
-    const f = (input.down("KeyW", "ArrowUp") ? 1 : 0) - (input.down("KeyS", "ArrowDown") ? 1 : 0);
-    const s = (input.down("KeyD", "ArrowRight") ? 1 : 0) - (input.down("KeyA", "ArrowLeft") ? 1 : 0);
+    let f = (input.down("KeyW", "ArrowUp") ? 1 : 0) - (input.down("KeyS", "ArrowDown") ? 1 : 0);
+    let s = (input.down("KeyD", "ArrowRight") ? 1 : 0) - (input.down("KeyA", "ArrowLeft") ? 1 : 0);
+    // a stick: direction from the stick, and how far it's pushed sets the pace (a nudge walks, all the way runs)
+    const pad = input.pad, stick = pad && pad.on ? Math.min(1, Math.hypot(pad.lx, pad.ly)) : 0;
+    if (stick > 0.02) { f = -pad.ly; s = pad.lx; }
     const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw), rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
     let wx = fx * f + rx * s, wz = fz * f + rz * s; const wl = Math.hypot(wx, wz);
     if (wl > 0) { wx /= wl; wz /= wl; }
     const aiming = this.aimYaw !== null;
     this.sprinting = wl > 0 && !aiming && !this.burden && input.down("ShiftLeft", "ShiftRight");
     // burden: a body over the shoulder (carry.js) slows you to a heavy trudge
-    const target = (wl ? (aiming ? 2.3 : this.sprinting ? SPRINT : input.down("AltLeft", "ControlLeft") ? WALK : RUN) : 0) * (this.burden ? 0.55 : 1);
+    const pace = stick > 0.02 ? WALK * Math.min(1, 0.45 + stick / 0.35 * 0.55) + (RUN - WALK) * THREE.MathUtils.clamp((stick - 0.35) / 0.5, 0, 1) : RUN;
+    const target = (wl ? (aiming ? 2.3 * Math.max(0.5, stick || 1) : this.sprinting ? SPRINT : input.down("AltLeft", "ControlLeft") ? WALK : pace) : 0) * (this.burden ? 0.55 : 1);
     const acc = this.ground ? (target > this.speed ? 22 : 30) : 4;
     const k = 1 - Math.exp(-acc * dt * 0.35);
     this.vel.x += (wx * target - this.vel.x) * k; this.vel.z += (wz * target - this.vel.z) * k;
