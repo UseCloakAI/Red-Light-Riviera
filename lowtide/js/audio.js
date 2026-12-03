@@ -1180,6 +1180,61 @@
       bp.frequency.exponentialRampToValueAtTime(bat ? 1500 : 2400, t + (bat ? 0.22 : 0.1));
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime((bat ? 0.32 : 0.18) * v, t + (bat ? 0.14 : 0.05)); g.gain.exponentialRampToValueAtTime(0.0001, t + (bat ? 0.3 : 0.15)); chain(n, bp, g, B.sfx);
     },
+    /* the confetti-mode toys (gore setting "confetti"): water guns, a wooden log, a sheet of paper, party pops */
+    // water pistol: a tight hiss-squirt with a little plastic click
+    squirt: function (dist, pan) {
+      if (!ctx) return; var t = now(), v = 1 / (1 + (dist || 0) / 12), p = P(pan || 0); p.connect(B.sfx);
+      var n = noise("white", t, 0.22), bp = F("bandpass", 3200, 1.4), g = G(0); bp.frequency.exponentialRampToValueAtTime(1800, t + 0.2);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.28 * v, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.21); chain(n, bp, g, p);
+      var k = noise("white", t, 0.02), kb = F("bandpass", 2400, 3), kg = G(0); perc(kg, t, 0.0005, 0.12 * v, 0.012); chain(k, kb, kg, p);
+    },
+    // super soaker: a big pressurised gush with a low "shoomp"
+    soak: function (dist, pan) {
+      if (!ctx) return; var t = now(), v = 1 / (1 + (dist || 0) / 16), p = P(pan || 0); p.connect(B.sfx);
+      var n = noise("pink", t, 0.5), bp = F("bandpass", 1400, 0.8), g = G(0); bp.frequency.exponentialRampToValueAtTime(700, t + 0.45);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.42 * v, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.48); chain(n, bp, g, p);
+      var o = O("sine", 180, t), og = G(0); o.frequency.exponentialRampToValueAtTime(70, t + 0.18); perc(og, t, 0.004, 0.35 * v, 0.16); chain(o, og, p); o.start(t); o.stop(t + 0.3);
+    },
+    // pumping up the soaker: a squeaky plastic stroke and an air hiss
+    plasticPump: function () {
+      if (!ctx) return; var t = now();
+      var o = O("triangle", 900, t), og = G(0); o.frequency.linearRampToValueAtTime(1300, t + 0.1); perc(og, t, 0.005, 0.05, 0.1); chain(o, og, B.sfx); o.start(t); o.stop(t + 0.15);
+      var n = noise("white", t + 0.08, 0.14), hp = F("highpass", 3000), g = G(0); perc(g, t + 0.08, 0.01, 0.08, 0.1); chain(n, hp, g, B.sfx);
+    },
+    // refilling: water glugging into the tank
+    refill: function () {
+      if (!ctx) return; var t = now();
+      for (var i = 0; i < 6; i++) { var at = t + i * 0.13 + rnd() * 0.04, o = O("sine", 260 + rnd() * 140, at), og = G(0); o.frequency.exponentialRampToValueAtTime(520 + rnd() * 200, at + 0.07); perc(og, at, 0.004, 0.09, 0.07); chain(o, og, B.sfx); o.start(at); o.stop(at + 0.1); }
+    },
+    // water landing on something
+    splash: function (dist, pan) {
+      if (!ctx) return; var t = now(), v = 1 / (1 + (dist || 0) / 10), p = P(pan || 0); p.connect(B.sfx);
+      var n = noise("white", t, 0.25), bp = F("bandpass", 2200, 0.7), g = G(0); perc(g, t, 0.003, 0.22 * v, 0.16); chain(n, bp, g, p);
+      for (var i = 0; i < 3; i++) { var at = t + 0.02 + rnd() * 0.08, o = O("sine", 900 + rnd() * 900, at), og = G(0); o.frequency.exponentialRampToValueAtTime(1800 + rnd() * 800, at + 0.04); perc(og, at, 0.002, 0.05 * v, 0.04); chain(o, og, p); o.start(at); o.stop(at + 0.06); }
+    },
+    // the log: two hollow wooden knocks, "tung, tung"
+    tung: function (dist, pan) {
+      if (!ctx) return; var t = now(), v = 1 / (1 + (dist || 0) / 10), p = P(pan || 0); p.connect(B.sfx); send(p, street(), 0.15);
+      [0, 0.16].forEach(function (dt, i) {
+        var at = t + dt;
+        [180, 412, 690].forEach(function (f, k) { var o = O(k ? "sine" : "triangle", f * (i ? 0.94 : 1), at), og = G(0); perc(og, at, 0.001, [0.5, 0.22, 0.1][k] * v, [0.16, 0.09, 0.05][k]); chain(o, og, p); o.start(at); o.stop(at + 0.25); });
+        var n = noise("white", at, 0.03), bp = F("bandpass", 1600, 2), ng = G(0); perc(ng, at, 0.0005, 0.25 * v, 0.02); chain(n, bp, ng, p);
+      });
+    },
+    // a sheet of paper: a crisp rustle through the air, and a papery slap
+    paper: function (hit, dist) {
+      if (!ctx) return; var t = now(), v = 1 / (1 + (dist || 0) / 8);
+      var n = noise("white", t, hit ? 0.08 : 0.28), bp = F("bandpass", hit ? 2600 : 4200, hit ? 1 : 0.6), g = G(0);
+      if (hit) perc(g, t, 0.001, 0.3 * v, 0.06); else { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.14 * v, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26); }
+      chain(n, bp, g, B.sfx);
+      if (!hit) for (var i = 0; i < 5; i++) { var at = t + 0.03 + i * 0.04, c = noise("white", at, 0.015), cb = F("highpass", 5000), cg = G(0); perc(cg, at, 0.0005, 0.05 * v, 0.01); chain(c, cb, cg, B.sfx); }
+    },
+    // confetti bursting out: a party popper and a little kazoo-ish toot
+    party: function (dist, pan) {
+      if (!ctx) return; var t = now(), v = 1 / (1 + (dist || 0) / 12), p = P(pan || 0); p.connect(B.sfx);
+      var n = noise("white", t, 0.06), hp = F("highpass", 1800), g = G(0); perc(g, t, 0.0005, 0.35 * v, 0.04); chain(n, hp, g, p);
+      var o = O("sawtooth", 520, t + 0.03), lp = F("lowpass", 1800), og = G(0); o.frequency.linearRampToValueAtTime(700, t + 0.2); perc(og, t + 0.03, 0.01, 0.07 * v, 0.18); chain(o, lp, og, p); o.start(t + 0.03); o.stop(t + 0.28);
+    },
     // a blow landing: a fist (a chesty thud and a slap), a bat (a wooden crack over the thud), a car (sheet metal)
     punch: function (kind, dist) {
       if (!ctx) return; var t = now(), v = 1 / (1 + (dist || 0) / 10); if (v < 0.05) return;

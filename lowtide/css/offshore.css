@@ -450,3 +450,6 @@ body.low-ui .ow svg,body.low-ui .weapon svg{filter:none}
 body.low-ui .st-grain{display:none}
 body.low-ui .cash,body.low-ui .cash-delta,body.low-ui .area b,body.low-ui .subtitle{text-shadow:0 2px 0 rgba(0,0,0,.75)}
 
+
+/* confetti mode: the toy weapons have no icons of their own; the name says it */
+.fun .weapon svg{display:none!important}

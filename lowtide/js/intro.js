@@ -613,6 +613,7 @@
     { k: "shake", label: "Camera shake", bool: true },
     { k: "motionBlur", label: "Motion blur", bool: true, note: "Slight directional & speed blur when turning fast or sprinting" },
     { k: "subtitles", label: "Subtitles", bool: true },
+    { k: "gore", label: "Gore", choice: [["full", "Full"], ["medium", "Medium"], ["low", "Low"], ["confetti", "Confetti"], ["none", "None"]], note: "Full: as real as it gets. Medium: blood only. Low: wounds, little blood. Confetti: a party (and toy weapons). None: nothing" },
     { k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High"], ["low", "Low"], ["verylow", "Very Low"]], note: "Auto detects Chromebooks & slow GPUs and targets 60 FPS (drops to 30 if needed)" },
     { k: "ps1", label: "PS1 look", bool: true, note: "Crisp nearest-neighbour PS1 textures & retro shading (zero screen gridlines or wobble)" },
     { k: "fps", label: "Show FPS", bool: true },

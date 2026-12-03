@@ -59,6 +59,28 @@ function woundTex(isHead) {
   const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; return t;
 }
 
+/* how much gore (Settings > Gore). full: everything; medium: blood only, less of it, no gibs or dismemberment;
+   low: wounds and a few droplets, barely any pooling; confetti: confetti sprays out of wounds and piles up instead
+   of pooling (and the weapons turn into toys, weapons.js); none: nothing at all */
+export const GORE_MODES = {
+  full: { blood: 1, pool: 1, splat: 1, gibs: true, dis: true, wounds: true, char: true },
+  medium: { blood: 0.55, pool: 0.5, splat: 0.55, gibs: false, dis: false, wounds: true, char: true },
+  low: { blood: 0.3, pool: 0.12, splat: 0.2, gibs: false, dis: false, wounds: true, char: true },
+  confetti: { blood: 1, pool: 0.75, splat: 1, gibs: true, dis: false, wounds: false, char: false, conf: true },
+  none: { off: true, blood: 0, pool: 0, splat: 0 }
+};
+const CONF = [0xff3b6b, 0xffd23f, 0x3bd6ff, 0x7dff5a, 0xb15cff, 0xff8a2a, 0xffffff].map((h) => new THREE.Color(h));
+const confColor = () => CONF[(Math.random() * CONF.length) | 0];
+function confettiTex(seed, pile) {
+  const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d");
+  let s = seed; const R = () => (s = (s * 16807) % 2147483647) / 2147483647, cols = ["#ff3b6b", "#ffd23f", "#3bd6ff", "#7dff5a", "#b15cff", "#ff8a2a", "#ffffff"];
+  for (let i = 0; i < (pile ? 120 : 40); i++) {
+    const a = R() * 6.28, d = pile ? Math.sqrt(R()) * 14 : R() * 13, x = 16 + Math.cos(a) * d, y = 16 + Math.sin(a) * d;
+    g.fillStyle = cols[(R() * cols.length) | 0]; g.fillRect(x | 0, y | 0, 1 + (R() * 2 | 0), 1 + (R() * 2 | 0));
+  }
+  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; return t;
+}
+
 const _wPos = new THREE.Vector3(), _wQuat = new THREE.Quaternion(), _lPos = new THREE.Vector3(), _lNorm = new THREE.Vector3();
 const _zAxis = new THREE.Vector3(0, 0, 1), _tmpQ = new THREE.Quaternion(), _tmpE = new THREE.Euler(), _tmpS = new THREE.Vector3();
 const HEAD_SLOTS = ["hair", "eyes", "brows", "lashes", "hat"];
@@ -69,9 +91,15 @@ export class Gore {
     // airborne blood droplets
     const N = 420, g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3).fill(-999), 3));
-    this.drops = { N, k: 0, g, list: Array.from({ length: N }, () => ({ p: new THREE.Vector3(0, -999, 0), v: new THREE.Vector3(), life: 0 })) };
-    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0x6e090c, size: 0.075, transparent: true, opacity: 0.95, depthWrite: false }));
-    pts.frustumCulled = false; scene.add(pts);
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(N * 3).fill(0.43), 3));
+    this.drops = { N, k: 0, g, list: Array.from({ length: N }, () => ({ p: new THREE.Vector3(0, -999, 0), v: new THREE.Vector3(), life: 0, conf: false, ph: 0 })) };
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, vertexColors: true, size: 0.075, transparent: true, opacity: 0.95, depthWrite: false }));
+    pts.frustumCulled = false; scene.add(pts); this.pts = pts;
+    // confetti mode: its own splats (flecks) and piles (instead of blood pools)
+    this.confSplats = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ map: confettiTex(11, false), transparent: true, depthWrite: false, ...flat(-4) }), 110);
+    this.confSplats.count = 0; this.csi = 0; this.confSplats.frustumCulled = false; this.confSplats.renderOrder = 2; scene.add(this.confSplats);
+    this.confPoolMat = new THREE.MeshLambertMaterial({ map: confettiTex(29, true), transparent: true, depthWrite: false, ...flat(-5) });
+    this.M = GORE_MODES.full; this._mode = "full";
 
     // physical bouncing gibs (skull shards, flesh chunks, exploded debris)
     const GN = 72;
@@ -113,17 +141,27 @@ export class Gore {
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._z = new THREE.Vector3(0, 0, 1);
   }
 
-  // blood burst at impact point
+  set mode(m) { this._mode = GORE_MODES[m] ? m : "full"; this.M = GORE_MODES[this._mode]; this.pts.material.size = this.M.conf ? 0.12 : 0.075; }
+  get mode() { return this._mode; }
+  get dismember() { return !!this.M.dis; }
+  get confetti() { return !!this.M.conf; }
+
+  // blood burst at impact point (or confetti, or less blood, or nothing: see GORE_MODES)
   hit(point, dir, amount = 1, fx) {
-    const D = this.drops, n = Math.round(16 * amount), d = dir.clone().setY(Math.max(dir.y, 0)).normalize();
+    const M = this.M; if (M.off) return;
+    amount *= M.blood;
+    const D = this.drops, n = Math.round(16 * amount * (M.conf ? 1.6 : 1)), d = dir.clone().setY(Math.max(dir.y, 0)).normalize(), ca = D.g.attributes.color;
     for (let i = 0; i < n; i++) {
-      const q = D.list[D.k++ % D.N];
-      q.p.copy(point);
+      const idx = D.k++ % D.N, q = D.list[idx];
+      q.p.copy(point); q.conf = !!M.conf; q.ph = Math.random() * 6.28;
+      if (q.conf) { const c = confColor(); ca.setXYZ(idx, c.r, c.g, c.b); } else { const r = 0.36 + Math.random() * 0.12; ca.setXYZ(idx, r, 0.03, 0.04); }
       const back = Math.random() < 0.32 ? -0.65 : 1;
       q.v.set(d.x * back * (2.2 + Math.random() * 4.5) + (Math.random() - 0.5) * 2.4, 0.6 + Math.random() * 2.8, d.z * back * (2.2 + Math.random() * 4.5) + (Math.random() - 0.5) * 2.4);
-      q.life = 1.7;
+      q.life = q.conf ? 3.2 : 1.7;
+      if (q.conf) q.v.multiplyScalar(1.15).setY(q.v.y + 1.5);
     }
-    if (fx) fx.puff(point, d.clone().multiplyScalar(0.8), 0.35 + amount * 0.22, 0.52, 0x5a0808, 0.72);
+    ca.needsUpdate = true;
+    if (fx && !M.conf) fx.puff(point, d.clone().multiplyScalar(0.8), 0.35 + amount * 0.22, 0.52, 0x5a0808, 0.72 * Math.min(1, M.blood + 0.2));
     const end = point.clone().addScaledVector(d, 3.8), h = this.world.grid.hit(point, end);
     if (h.t < 1) this.splat(point.clone().lerp(end, h.t), new THREE.Vector3(h.nx, h.ny, h.nz), 0.6 + amount * 0.42);
     const gp = point.clone().addScaledVector(d, 0.7 + Math.random() * 1.1); gp.y = this.world.heightAt(gp.x, gp.z);
@@ -132,6 +170,8 @@ export class Gore {
 
   // spawn physical bouncing flesh/skull/charred gib chunks
   spawnGibs(point, dir, count = 10, kind = "head") {
+    if (!this.M.gibs) return;
+    const conf = !!this.M.conf;
     const G = this.gibs, c = new THREE.Color();
     const baseDir = dir ? dir.clone().normalize() : new THREE.Vector3(0, 1, 0);
     for (let i = 0; i < count; i++) {
@@ -148,7 +188,8 @@ export class Gore {
       const sx = 0.55 + Math.random() * 0.95, sy = 0.4 + Math.random() * 0.7, sz = 0.55 + Math.random() * 0.95;
       q.s.set(sx, sy, sz);
       q.life = 14 + Math.random() * 6; q.rest = false; q.bounces = 0; q.i = idx;
-      if (kind === "head" && i % 4 === 0) c.setHex(0xd6ccb8);       // pale skull shard
+      if (conf) { q.s.set(0.9 + Math.random(), 0.12, 0.6 + Math.random() * 0.6); c.copy(confColor()); q.life = 30; }   // paper chips, not flesh
+      else if (kind === "head" && i % 4 === 0) c.setHex(0xd6ccb8);       // pale skull shard
       else if (kind === "head" && i % 5 === 1) c.setHex(0xa83840);  // brain/pink tissue
       else if (kind === "blast" && i % 2 === 0) c.setHex(0x281414); // charred meat
       else c.setHex(i % 2 ? 0x6c0a0d : 0x4a0608);                   // dark crimson flesh
@@ -160,7 +201,7 @@ export class Gore {
 
   // attach a persistent 3D bullet wound / headshot cavity directly onto the struck bone
   wound(pd, bone, worldPos, worldNormal, kind = "body") {
-    if (!pd || !bone || !worldPos) return;
+    if (!pd || !bone || !worldPos || !this.M.wounds) return;
     if (kind === "head" && pd.headless) return;
     pd.wounds = pd.wounds || [];
     if (pd.wounds.length >= 6) {
@@ -193,6 +234,7 @@ export class Gore {
   // shotgun / close explosion decapitation: vanishes head, adds bloody neck stump + exposed spine + gibs + arterial fountain
   decapitate(pd, dir, point, fx, whole = false) {
     if (!pd || pd.headless || !pd.B) return;
+    if (!this.M.dis) { if (point) this.hit(point, dir || new THREE.Vector3(0, 1, 0), 2, fx); return; }
     pd.headless = true;
     if (pd.rag && pd.rag.cut) pd.rag.cut(["top"], "neck");
     // collapse head bone so skinned head geometry shrinks cleanly inside the neck stump
@@ -241,6 +283,7 @@ export class Gore {
      part collapsed to nothing, and the piece tumbles as a two-point body. The body keeps a ragged stump that pumps. */
   sever(pd, part, at = "distal", o = {}) {
     if (!pd || !pd.B || !pd.h) return false;
+    if (!this.M.dis) return false;
     const spec = CUTS[part] && (CUTS[part][at] || CUTS[part].root); if (!spec) return false;
     pd.cuts = pd.cuts || {}; pd.cutBones = pd.cutBones || []; pd.stumps = pd.stumps || [];
     if (part === "head" ? pd.headless : pd.cuts[part] === "root" || pd.cuts[part] === at) return false;
@@ -337,6 +380,7 @@ export class Gore {
   // a limb under a tyre: mangled and broken the first time (or at low speed), torn off at speed
   crushLimb(pd, limb, at, dir, speed, fx) {
     if (!pd || !pd.B || !CUTS[limb]) return false;
+    if (!this.M.dis) { const p = new THREE.Vector3().setFromMatrixPosition(CUTS[limb].distal.bone(pd.B).matrixWorld); this.hit(p, dir, 1.2, fx); return false; }
     pd.mangled = pd.mangled || {};
     if (speed > 7 || (pd.mangled[limb] && speed > 3.5)) return this.sever(pd, limb, at, { dir, speed: Math.min(6, speed * 0.4), fx, crush: true });
     if (!pd.mangled[limb]) {
@@ -366,9 +410,9 @@ export class Gore {
 
   // exploded / charred body: scorched dark skin & clothes, blast gibs, shrapnel wounds, rising smoke
   charBody(pd, blastOrigin, dist = 3, fx) {
-    if (!pd || !pd.h) return;
+    if (!pd || !pd.h || this.M.off) return;
     pd.exploded = true;
-    if (!pd._origMats) {
+    if (!pd._origMats && this.M.char) {
       pd._origMats = [];
       pd.h.group.traverse((m) => {
         if (!m.isMesh || !m.material) return;
@@ -434,6 +478,13 @@ export class Gore {
   }
 
   splat(p, n, size) {
+    const M = this.M; if (M.off || Math.random() > M.splat) return;
+    if (M.conf) {   // a scatter of confetti on the wall / the ground
+      const m = this._m, q = this._q.setFromUnitVectors(this._z, n.lengthSq() ? n.normalize() : n.set(0, 1, 0));
+      q.multiply(new THREE.Quaternion().setFromAxisAngle(this._z, Math.random() * 6.28));
+      m.compose(p.clone().addScaledVector(n, 0.02), q, new THREE.Vector3(size * 1.2, size * 1.2, size * 1.2));
+      this.confSplats.setMatrixAt(this.csi % 110, m); this.csi++; this.confSplats.count = Math.min(110, this.csi); this.confSplats.instanceMatrix.needsUpdate = true; return;
+    }
     const m = this._m, q = this._q.setFromUnitVectors(this._z, n.lengthSq() ? n.normalize() : n.set(0, 1, 0));
     q.multiply(new THREE.Quaternion().setFromAxisAngle(this._z, Math.random() * 6.28));
     m.compose(p.clone().addScaledVector(n, 0.02), q, new THREE.Vector3(size, size, size));
@@ -441,8 +492,9 @@ export class Gore {
   }
 
   pool(at) {
-    const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2), this.poolMat); mesh.scale.setScalar(0.01); mesh.renderOrder = 2; this.scene.add(mesh);
-    this.pools.push({ mesh, at, t: 0, size: 0.9 + Math.random() * 0.65 });
+    const M = this.M; if (M.off || M.pool <= 0) return;
+    const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2), M.conf ? this.confPoolMat : this.poolMat); mesh.scale.setScalar(0.01); mesh.renderOrder = 2; this.scene.add(mesh);
+    this.pools.push({ mesh, at, t: 0, size: (0.9 + Math.random() * 0.65) * M.pool });
     if (this.pools.length > 24) { const o = this.pools.shift(); this.scene.remove(o.mesh); o.mesh.geometry.dispose(); }
   }
 
@@ -469,6 +521,8 @@ export class Gore {
   clearNear(x, z, r) {
     const m = this._m, p = new THREE.Vector3(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < this.splats.count; i++) { this.splats.getMatrixAt(i, m); p.setFromMatrixPosition(m); if (Math.hypot(p.x - x, p.z - z) < r) this.splats.setMatrixAt(i, zero); }
+    for (let i = 0; i < this.confSplats.count; i++) { this.confSplats.getMatrixAt(i, m); p.setFromMatrixPosition(m); if (Math.hypot(p.x - x, p.z - z) < r) this.confSplats.setMatrixAt(i, zero); }
+    this.confSplats.instanceMatrix.needsUpdate = true;
     this.splats.instanceMatrix.needsUpdate = true;
     this.pools = this.pools.filter((P) => { const q = P.mesh.position; if (Math.hypot(q.x - x, q.z - z) < r) { this.scene.remove(P.mesh); P.mesh.geometry.dispose(); return false; } return true; });
     for (const q of this.drops.list) if (Math.hypot(q.p.x - x, q.p.z - z) < r) { q.life = 0; q.p.y = -999; }
@@ -487,9 +541,12 @@ export class Gore {
       const q = D.list[i];
       if (q.life > 0) {
         dropDirty = true;
-        q.life -= dt; q.v.y -= 9.8 * dt; q.p.addScaledVector(q.v, dt);
+        q.life -= dt;
+        if (q.conf) { q.v.multiplyScalar(Math.exp(-1.6 * dt)); q.v.y -= 2.4 * dt; q.ph += dt * 7; q.v.x += Math.sin(q.ph) * dt * 1.4; q.v.z += Math.cos(q.ph * 0.8) * dt * 1.4; }
+        else q.v.y -= 9.8 * dt;
+        q.p.addScaledVector(q.v, dt);
         const g = this.world.heightAt(q.p.x, q.p.z);
-        if (q.p.y <= g) { if (Math.random() < 0.22) this.splat(new THREE.Vector3(q.p.x, g, q.p.z), new THREE.Vector3(0, 1, 0), 0.18 + Math.random() * 0.24); q.life = 0; }
+        if (q.p.y <= g) { if (Math.random() < (q.conf ? 0.12 : 0.22)) this.splat(new THREE.Vector3(q.p.x, g, q.p.z), new THREE.Vector3(0, 1, 0), 0.18 + Math.random() * 0.24); q.life = 0; }
         if (q.life <= 0) q.p.y = -999;
         pa.setXYZ(i, q.p.x, q.p.y, q.p.z);
       }
