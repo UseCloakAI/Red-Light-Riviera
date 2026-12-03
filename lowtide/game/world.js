@@ -314,8 +314,9 @@ export async function buildWorld(scene, opts = {}) {
       push(WB, [ia.x, ya + GROUND_Y, ia.z], [ib.x, yb + GROUND_Y, ib.z], b, a, [nx, 0, nz], [[0, 0], [1, 0], [1, 0.1], [0, 0.1]], kerbCol);
     }
   };
-  for (const c of roads.corners) fan(c.inner, c.outer, KERB);
-  for (const c of roads.caps) fan(c.inner, c.outer, KERB);
+  // corner fans sit 8 mm proud of the strips they lap over at tight junctions (same mesh, so no polygonOffset)
+  for (const c of roads.corners) fan(c.inner, c.outer, KERB + 0.008);
+  for (const c of roads.caps) fan(c.inner, c.outer, KERB + 0.008);
   add(new THREE.Mesh(geometry(RB), L({ map: roadTex, vertexColors: true, ...flat() })), false, true);
   const walkMat = L({ map: walkTex, vertexColors: true, side: THREE.DoubleSide, ...flat() });
   add(new THREE.Mesh(geometry(WB), walkMat), false, true);
@@ -690,7 +691,8 @@ export async function buildWorld(scene, opts = {}) {
     // Deck containers on the freighter
     for (let z = fz - 18; z <= fz + 38; z += 13) for (let cx = -4.2; cx <= 4.2; cx += 4.2) {
       const h = 1 + ((R() * 2) | 0);
-      for (let k = 0; k < h; k++) containers.push({ x: fx + cx, y: SEA + 8.0 + k * 2.6, z, c: [0x9e3a28, 0x265670, 0xbc8c32, 0x32623c, 0x767a80][(R() * 5) | 0] });
+      // a: fore-and-aft along the hull (12.2 m long boxes laid athwartships 4.2 m apart overlapped by 8 m)
+      for (let k = 0; k < h; k++) containers.push({ x: fx + cx, y: SEA + 8.0 + k * 2.6, z, a: Math.PI / 2, c: [0x9e3a28, 0x265670, 0xbc8c32, 0x32623c, 0x767a80][(R() * 5) | 0] });
     }
   }
 
@@ -962,9 +964,9 @@ export async function buildWorld(scene, opts = {}) {
     // Leave open roadway gap where Mainland Viaduct Bridge connects at z ≈ BRIDGE.zc on east shore
     if (a.x > 395 && b.x > 395 && Math.abs((a.z + b.z) / 2 - BRIDGE.zc) < BRIDGE.hw + 2) continue;
     const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz), ang = Math.atan2(dz, dx), cx = (a.x + b.x) / 2, cz = (a.z + b.z) / 2;
-    const cy = terrainY(cx, cz);
-    quay.push(new THREE.BoxGeometry(len + 0.8, 4.5 + cy, 1.2).rotateY(-ang).translate(cx, (cy - 4.2) / 2, cz));
-    quay.push(new THREE.BoxGeometry(len + 0.8, 0.85, 0.55).rotateY(-ang).translate(cx, cy + 0.42, cz));
+    const cy = terrainY(cx, cz), zf = (i % 2) * 0.08;   // alternate blocks a touch thicker: overlapping joints never share a face
+    quay.push(new THREE.BoxGeometry(len + 0.8, 4.5 + cy + zf / 2, 1.2 + zf).rotateY(-ang).translate(cx, (cy - 4.2) / 2, cz));
+    quay.push(new THREE.BoxGeometry(len + 0.8, 0.85 + zf / 2, 0.55 + zf).rotateY(-ang).translate(cx, cy + 0.42, cz));
     grid.obb(cx, cz, len / 2 + 0.4, 0.55, ang, cy + 1.4, -4);
     if ((a.x > -420 || b.x > -420) && !inMarina(cx, cz)) {
       for (let k = 0; k < len; k += 4) {
@@ -1000,9 +1002,10 @@ export async function buildWorld(scene, opts = {}) {
       const xa = BRIDGE.x0 + i * dx, xb = xa + dx, xm = (xa + xb) / 2;
       const ya = bridgeDeckY(xa, BRIDGE.zc) ?? 0, yb = bridgeDeckY(xb, BRIDGE.zc) ?? 0, ym = (ya + yb) / 2;
       const slope = Math.atan2(yb - ya, dx), segL = Math.hypot(dx, yb - ya);
-      deck.push(new THREE.BoxGeometry(segL + 0.25, 1.1, BRIDGE.hw * 2).rotateZ(slope).translate(xm, ym - 0.55, BRIDGE.zc));
+      const sL = segL + (i % 2 ? -0.25 : 0.25);   // even spans lap the joints, odd spans stop where they begin: no shared faces
+      deck.push(new THREE.BoxGeometry(sL, 1.1, BRIDGE.hw * 2).rotateZ(slope).translate(xm, ym - 0.55, BRIDGE.zc));
       for (const s of [-1, 1]) {
-        deck.push(new THREE.BoxGeometry(segL + 0.25, 1.05, 0.45).rotateZ(slope).translate(xm, ym + 0.52, BRIDGE.zc + s * (BRIDGE.hw - 0.22)));
+        deck.push(new THREE.BoxGeometry(sL, 1.05, 0.45).rotateZ(slope).translate(xm, ym + 0.52, BRIDGE.zc + s * (BRIDGE.hw - 0.22)));
       }
       if (i % 3 === 1 && xm > BRIDGE.x0 + 25) {
         deck.push(new THREE.BoxGeometry(2.8, ym + 4, 11).translate(xm, (ym - 4) / 2, BRIDGE.zc));
