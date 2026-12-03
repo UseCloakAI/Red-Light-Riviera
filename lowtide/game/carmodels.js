@@ -253,7 +253,7 @@ export function buildModel(m, fine = 0.22) {
   if (m.bed) {
     const bed = clipZ(sil, zTail - 1, m.bed.z1);
     for (const s of [-1, 1]) P.add(extrude(bed, s < 0 ? -hw : hw - 0.08, s < 0 ? -hw + 0.08 : hw, taper), BODY, PAINT, 0, true);
-    P.add(extrude(clipZ(bed.map(([z, y]) => [z, Math.min(y, m.bed.floor)]), zTail - 1, m.bed.z1), -hw + 0.06, hw - 0.06, taper), BODY, PAINT, 0, true);
+    P.add(extrude(clipZ(bed.map(([z, y]) => [z, Math.min(y, m.bed.floor)]), zTail - 1, m.bed.z1), -hw + 0.08, hw - 0.08, taper), BODY, PAINT, 0, true);
     P.box(m.W - 0.14, 0.32, 0.06, 0, 0.96, zTail + 0.05, BODY, PAINT, 0, true);   // the tailgate
     P.box(m.W - 0.16, 0.32, 0.06, 0, 0.98, m.bed.z1 + 0.03, BODY, PAINT, 0, true);   // the bulkhead behind the cab
     P.box(m.W - 0.18, 0.02, m.bed.z1 - zTail - 0.16, 0, m.bed.floor + 0.012, (m.bed.z1 + zTail) / 2, [0.16, 0.16, 0.17]);   // a bed liner
@@ -356,7 +356,7 @@ export function buildModel(m, fine = 0.22) {
   const py = m.clear + 0.24, ty0 = m.lamps.tail[1] - 0.2;
   P.box(0.32, 0.1, 0.02, 0, py, Math.max(fz(py), zEnd + 0.055), [0.92, 0.9, 0.84]).userData.tag = "bumperF";
   P.box(0.32, 0.1, 0.02, 0, ty0, Math.min(rz(ty0), zTail - 0.055), [0.92, 0.9, 0.84]).userData.tag = "plateR";
-  for (const az of m.axle) P.box(m.W - 0.52, m.wheelR + 0.06, m.wheelR * 2 + 0.08, 0, m.wheelR + 0.05, az, [0.035, 0.035, 0.04]);
+  for (const az of m.axle) P.box(m.W - 0.52, m.wheelR + 0.06, m.wheelR * 2 + 0.06, 0, m.wheelR + 0.05, az, [0.035, 0.035, 0.04]);
   // rocker trim: flush along the sill strictly between rear and front wheel arches (stays on body under open doors)
   if (!(STYLE[m.id] || {}).sport) {
     const rArch = m.wheelR + 0.12;
@@ -387,7 +387,7 @@ export function buildModel(m, fine = 0.22) {
   // inside: the dash, the wheel, the seats, the console (seen through the glass)
   const [sx, sy, sz] = m.seat, [wx, wy, wz] = m.wheelAt;
   P.box(m.W - 0.2, 0.22, 0.42, 0, c.belt - 0.06, c.zf - 0.24, DASH);
-  P.box(m.W - 0.24, 0.04, 0.5, 0, c.belt + 0.06, c.zf - 0.28, [0.07, 0.07, 0.08]);
+  P.box(m.W - 0.24, 0.04, 0.48, 0, c.belt + 0.06, c.zf - 0.28, [0.07, 0.07, 0.08]);   // stops 1cm short of the dash face
   P.add(new THREE.TorusGeometry(0.17, 0.022, 4, 12).rotateX(-0.42).translate(wx, wy, wz), RUBBER);
   P.add(new THREE.CylinderGeometry(0.025, 0.025, 0.36, 5).rotateX(Math.PI / 2 - 0.42).translate(wx, wy - 0.06, wz + 0.17), RUBBER);
   P.box(0.22, 0.2, 0.7, 0, m.clear + 0.26, (c.zf + sz) / 2 - 0.1, [0.13, 0.13, 0.14]);   // console
@@ -493,7 +493,7 @@ export function wheelGeometry(style = "alloy") {
     for (const s of [-1, 1]) P.add(new THREE.CircleGeometry(0.66, 10).rotateY(s * Math.PI / 2).translate(s * 0.27, 0, 0), [0.5, 0.51, 0.54]);
     for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; P.add(new THREE.BoxGeometry(0.08, 0.56, 0.12).translate(0, 0.3, 0).rotateX(a).translate(0.3, 0, 0), [0.7, 0.71, 0.74]); }
   }
-  P.add(new THREE.CylinderGeometry(0.15, 0.15, 0.66, 6).rotateZ(Math.PI / 2), [0.32, 0.32, 0.34]);
+  P.add(new THREE.CylinderGeometry(0.15, 0.15, 0.71, 6).rotateZ(Math.PI / 2), [0.32, 0.32, 0.34]);   // proud of the spoke/hubcap faces (covers where the spokes overlap; no shared plane)
   WHEEL[style] = bake(P.list, 0); return WHEEL[style];
 }
 

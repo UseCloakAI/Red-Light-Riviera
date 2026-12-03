@@ -1697,8 +1697,32 @@ export class Interiors {
       return L2;
     };
 
+    /* Z-fight guard (see CLAUDE.md "Z-fighting"). No two visible faces may share a plane: every
+       axis-aligned face is registered here with the side it is seen from (+1/-1, 0 = either). A new face
+       that would overlap an earlier one in the same plane, seen from the same side, is stood off by ZF_IN:
+       boxes grow by it, loose quads (decals, rugs, plaques, labels) move off the surface they sit on.
+       Faces seen from opposite sides (a box back against a wall, a crate on a crate) are hidden contacts. */
+    const ZF_IN = 0.003, zfPlanes = [[], [], []];
+    const zfAxis = (P) => { for (let ax = 0; ax < 3; ax++) if (Math.abs(P[0][ax] - P[1][ax]) < 1e-6 && Math.abs(P[0][ax] - P[2][ax]) < 1e-6 && Math.abs(P[0][ax] - P[3][ax]) < 1e-6) return ax; return -1; };
+    const zfRect = (P, ax) => { const i = ax === 0 ? 1 : 0, j = ax === 2 ? 1 : 2; return [Math.min(...P.map((q) => q[i])), Math.max(...P.map((q) => q[i])), Math.min(...P.map((q) => q[j])), Math.max(...P.map((q) => q[j]))]; };
+    const zfHit = (ax, c, r, side) => {
+      for (const f of zfPlanes[ax]) if (Math.abs(f.c - c) < ZF_IN * 0.66 && f.side * side >= 0 && f.r[0] < r[1] - 1e-4 && f.r[1] > r[0] + 1e-4 && f.r[2] < r[3] - 1e-4 && f.r[3] > r[2] + 1e-4) return f;
+      return null;
+    };
+    const zfAdd = (ax, c, r, side) => zfPlanes[ax].push({ c, r, side });
+    const zfQuad = (P, o) => {   // returns the (possibly moved) corners of a loose quad
+      const ax = zfAxis(P); if (ax < 0 || o.zf === false) return P;
+      const r = zfRect(P, ax), lim = ax === 0 ? w : ax === 1 ? H : d;
+      let c = P[0][ax], hit = zfHit(ax, c, r, 0), n = 0;
+      const dir = hit && hit.side ? hit.side : ax === 1 ? (c > H - 0.35 ? -1 : 1) : (c < lim / 2 ? 1 : -1);
+      while (hit && n++ < 12) { c += dir * ZF_IN; hit = zfHit(ax, c, r, 0); }
+      zfAdd(ax, c, r, o.zfSide || 0);
+      return c === P[0][ax] ? P : P.map((q) => { const v = q.slice(); v[ax] = c; return v; });
+    };
+
     // Per-vertex lit quad (supports optional grid subdivision for smooth multi-color pools on floors/walls/ceilings!)
     const quad = (a, b, c, e, col, o = {}) => {
+      [a, b, c, e] = zfQuad([a, b, c, e], o);
       const L2 = layer(o.tex || "flat", o.tex ? (o.map || tex(o.tex)) : null, o.glow);
       const uv = o.uv || [[0, 0], [1, 0], [1, 1], [0, 1]], sh = o.shade || 1;
       const emitV = (v, t) => {
@@ -1743,13 +1767,21 @@ export class Interiors {
     const solid = (x0, x1, z0, z1, h = 2) => { this.solid.push(this.world.grid.box(ox + x0, oz + z0, ox + x1, oz + z1, h)); };
     const box = (x0, x1, y0, y1, z0, z1, col, o = {}) => {
       if (o.skip) { if (o.solid !== false && y0 < 1.6) solid(x0, x1, z0, z1, y1); return; }
-      const c = typeof col === "string" ? C(col) : col, s = o.shade || 1, t = o.tex ? { tex: o.tex } : {}, gl = o.glow;
+      // grow the box off any same-facing face it would share a plane with (Z-fight guard above)
+      const under = y0 > 0.02;   // raised boxes get an underside: an open bottom shows contacts inside the box from below
+      const faces = () => [[1, y1, [x0, x1, z0, z1], 1], ...(under ? [[1, y0, [x0, x1, z0, z1], -1]] : []), [2, z0, [x0, x1, y0, y1], -1], [2, z1, [x0, x1, y0, y1], 1], [0, x0, [y0, y1, z0, z1], -1], [0, x1, [y0, y1, z0, z1], 1]];
+      if (o.zf !== false) {
+        for (let n = 0; n < 12 && faces().some(([ax, c, r, sd]) => zfHit(ax, c, r, sd)); n++) { x0 -= ZF_IN; x1 += ZF_IN; z0 -= ZF_IN; z1 += ZF_IN; y1 += ZF_IN; if (under) y0 -= ZF_IN; }
+        for (const [ax, c, r, sd] of faces()) zfAdd(ax, c, r, sd);
+      }
+      const c = typeof col === "string" ? C(col) : col, s = o.shade || 1, t = o.tex ? { tex: o.tex, zf: false } : { zf: false }, gl = o.glow;
       const k = o.uvs || 1, sx = (x1 - x0) * k, sy = (y1 - y0) * k, sz = (z1 - z0) * k, F2 = o.fit ? [[0, 0], [1, 0], [1, 1], [0, 1]] : null;
       quad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], c, { ...t, shade: 1.05 * s, glow: gl, uv: o.fit ? [[0, 0], [1, 0], [1, 0.12], [0, 0.12]] : [[0, 0], [sx, 0], [sx, sz], [0, sz]] });
       quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], c, { ...t, shade: 0.82 * s, glow: gl, uv: F2 || [[0, 0], [sx, 0], [sx, sy], [0, sy]] });
       quad([x1, y0, z1], [x0, y0, z1], [x0, y1, z1], [x1, y1, z1], c, { ...t, shade: 0.72 * s, glow: gl, uv: F2 || [[0, 0], [sx, 0], [sx, sy], [0, sy]] });
       quad([x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1], c, { ...t, shade: 0.66 * s, glow: gl, uv: F2 || [[0, 0], [sz, 0], [sz, sy], [0, sy]] });
       quad([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], c, { ...t, shade: 0.76 * s, glow: gl, uv: F2 || [[0, 0], [sz, 0], [sz, sy], [0, sy]] });
+      if (under) quad([x0, y0, z1], [x1, y0, z1], [x1, y0, z0], [x0, y0, z0], c, { ...t, shade: 0.55 * s, glow: gl, uv: [[0, 0], [sx, 0], [sx, sz], [0, sz]] });
       if (o.solid !== false && y0 < 1.6) solid(x0, x1, z0, z1, y1);
     };
     const plaque = (wall, at, bw, bh, y, map, glow = false) => {
@@ -1780,24 +1812,24 @@ export class Interiors {
     if (conv) WALL = "cs_block";
     const fs = { cs_floor: 0.6, cs_checker: 1.8 }[FLOOR] || (FLOOR === "tile" || FLOOR === "hospitaltile" ? 1 : 2), wsc = WALL === "cs_block" ? 0.8 : 2;
     const seedTint = conv ? C(["#f4eedc", "#eef0ea", "#f6ead2", "#e8eef2"][(R() * 4) | 0]) : R() < 0.5 ? C("#ffffff") : C(["#f6eee2", "#eaeef2", "#f2e8dc", "#e8eee8"][(R() * 4) | 0]);
-    quad([0, 0, 0], [w, 0, 0], [w, 0, d], [0, 0, d], C("#ffffff"), { tex: FLOOR, shade: 0.96, sub: 1.4, uv: [[0, 0], [w / fs, 0], [w / fs, d / fs], [0, d / fs]] });
+    quad([0, 0, 0], [w, 0, 0], [w, 0, d], [0, 0, d], C("#ffffff"), { tex: FLOOR, shade: 0.96, sub: 1.4, zfSide: 1, uv: [[0, 0], [w / fs, 0], [w / fs, d / fs], [0, d / fs]] });
 
     const wall = (x0, z0, x1, z1, inset) => {
-      const L2 = Math.hypot(x1 - x0, z1 - z0), ix = inset[0], iz = inset[1];
-      quad([x0, 0, z0], [x1, 0, z1], [x1, H, z1], [x0, H, z0], seedTint, { tex: WALL, shade: 0.90, sub: 1.5, uv: [[0, 0], [L2 / wsc, 0], [L2 / wsc, H / wsc], [0, H / wsc]] });
+      const L2 = Math.hypot(x1 - x0, z1 - z0), ix = inset[0], iz = inset[1], zfSide = Math.sign(ix + iz);
+      quad([x0, 0, z0], [x1, 0, z1], [x1, H, z1], [x0, H, z0], seedTint, { tex: WALL, shade: 0.90, sub: 1.5, zfSide, uv: [[0, 0], [L2 / wsc, 0], [L2 / wsc, H / wsc], [0, H / wsc]] });
       if (conv) { // painted brand stripe + vinyl cove base, the classic corner-store wall
-        quad([x0 + ix, 2.3, z0 + iz], [x1 + ix, 2.3, z1 + iz], [x1 + ix, 2.46, z1 + iz], [x0 + ix, 2.46, z0 + iz], C(brand));
-        quad([x0 + ix, 2.5, z0 + iz], [x1 + ix, 2.5, z1 + iz], [x1 + ix, 2.54, z1 + iz], [x0 + ix, 2.54, z0 + iz], C("#f4f0e4"));
+        quad([x0 + ix, 2.3, z0 + iz], [x1 + ix, 2.3, z1 + iz], [x1 + ix, 2.46, z1 + iz], [x0 + ix, 2.46, z0 + iz], C(brand), { zfSide });
+        quad([x0 + ix, 2.5, z0 + iz], [x1 + ix, 2.5, z1 + iz], [x1 + ix, 2.54, z1 + iz], [x0 + ix, 2.54, z0 + iz], C("#f4f0e4"), { zfSide });
       }
-      quad([x0 + ix, 0, z0 + iz], [x1 + ix, 0, z1 + iz], [x1 + ix, 0.14, z1 + iz], [x0 + ix, 0.14, z0 + iz], C("#302a26"));
+      quad([x0 + ix, 0, z0 + iz], [x1 + ix, 0, z1 + iz], [x1 + ix, 0.14, z1 + iz], [x0 + ix, 0.14, z0 + iz], C("#302a26"), { zfSide });
       if (["diner", "cafe", "hotel", "apartment", "house", "bar", "hall", "home", "precinct"].includes(kind)) {
-        quad([x0 + ix, 0.95, z0 + iz], [x1 + ix, 0.95, z1 + iz], [x1 + ix, 1.03, z1 + iz], [x0 + ix, 1.03, z0 + iz], C(kind === "diner" ? "#a62e22" : kind === "precinct" ? "#263c5a" : "#5a3e28"));
+        quad([x0 + ix, 0.95, z0 + iz], [x1 + ix, 0.95, z1 + iz], [x1 + ix, 1.03, z1 + iz], [x0 + ix, 1.03, z0 + iz], C(kind === "diner" ? "#a62e22" : kind === "precinct" ? "#263c5a" : "#5a3e28"), { zfSide });
       }
     };
     wall(0, 0, w, 0, [0, 0.02]); wall(w, 0, w, d, [-0.02, 0]); wall(w, d, 0, d, [0, -0.02]); wall(0, d, 0, 0, [0.02, 0]);
     for (const [x0, z0, x1, z1] of [[-0.5, -0.5, w + 0.5, 0], [w, -0.5, w + 0.5, d + 0.5], [-0.5, d, w + 0.5, d + 0.5], [-0.5, -0.5, 0, d + 0.5]]) solid(x0, x1, z0, z1, H + 2);
     const ceilTex = conv ? "cs_ceiling" : ["warehouse", "garage", "gunshop", "club"].includes(kind) ? "concrete" : "ceil", cs = conv ? 2.4 : 1.2;
-    quad([0, H, 0], [w, H, 0], [w, H, d], [0, H, d], kind === "club" ? C("#2c2438") : C("#ffffff"), { tex: ceilTex, shade: conv ? 0.9 : 0.78, sub: 1.6, uv: [[0, 0], [w / cs, 0], [w / cs, d / cs], [0, d / cs]] });
+    quad([0, H, 0], [w, H, 0], [w, H, d], [0, H, d], kind === "club" ? C("#2c2438") : C("#ffffff"), { tex: ceilTex, shade: conv ? 0.9 : 0.78, sub: 1.6, zfSide: -1, uv: [[0, 0], [w / cs, 0], [w / cs, d / cs], [0, d / cs]] });
 
     for (let i = 0; i < lamps.length; i++) {
       const [lx, lz] = lamps[i];
@@ -1843,8 +1875,8 @@ export class Interiors {
         if (c - a < 0.3) continue;
         const x0 = u1 - c, x1 = u1 - a, y0 = FACE[2], y1 = FACE[3];
         quad([x0, y0, 0.03], [x1, y0, 0.03], [x1, y1, 0.03], [x0, y1, 0.03], C("#121a2c"), { glow: true });
-        for (let y = y0 + 0.12; y < y1; y += 0.14) quad([x0, y, 0.035], [x1, y, 0.035], [x1, y + 0.03, 0.035], [x0, y + 0.03, 0.035], C("#3a4458"), { glow: true });
-        for (let k = 0; k < 3; k++) { const lx = x0 + 0.1 + R() * (x1 - x0 - 0.2), ly = y0 + 0.2 + R() * (y1 - y0 - 0.4); quad([lx, ly, 0.04], [lx + 0.05, ly, 0.04], [lx + 0.05, ly + 0.05, 0.04], [lx, ly + 0.05, 0.04], C("#ffd890"), { glow: true }); }
+        for (let y = y0 + 0.12; y < y1; y += 0.14) quad([x0, y, 0.04], [x1, y, 0.04], [x1, y + 0.03, 0.04], [x0, y + 0.03, 0.04], C("#3a4458"), { glow: true });
+        for (let k = 0; k < 3; k++) { const lx = x0 + 0.1 + R() * (x1 - x0 - 0.2), ly = y0 + 0.2 + R() * (y1 - y0 - 0.4); quad([lx, ly, 0.05], [lx + 0.05, ly, 0.05], [lx + 0.05, ly + 0.05, 0.05], [lx, ly + 0.05, 0.05], C("#ffd890"), { glow: true }); }
         box(x0 - 0.04, x1 + 0.04, y0 - 0.08, y0, 0.02, 0.16, "#c8c2b8", { solid: false });
       }
     }
@@ -1871,7 +1903,8 @@ export class Interiors {
     F({ w, d, R, door: DX, box: (...a) => rec.push(["b", a]), quad: (...a) => rec.push(["q", a]), tv: (...a) => rec.push(["t", a]), act, plaque, board, C, H, kind, fan, spots, brand });
     keepDoorClear(rec, spots, w, d, DX);
     const screens = [], acts = [], walls = [];
-    for (const [t, a] of rec) {
+    // boxes before loose quads: a quad laid on a box face is detail and must be the one stood off it
+    for (const [t, a] of [...rec.filter((r) => r[0] !== "q"), ...rec.filter((r) => r[0] === "q")]) {
       if (t === "b") { box(...a); if ((!a[7] || a[7].solid !== false) && a[2] < 1.6 && !(a[7] && a[7].skip && a[7].solid === false)) walls.push([Math.min(a[0], a[1]), Math.max(a[0], a[1]), Math.min(a[4], a[5]), Math.max(a[4], a[5])]); }
       else if (t === "t") screens.push(a);
       else if (t === "s") acts.push({ x: (a[0] + a[1]) / 2, z: (a[4] + a[5]) / 2, ...a[6] });
@@ -3102,16 +3135,16 @@ const FURNISH = {
     let lane0 = dx - 1.3, lane1 = dx + 1.3;
     if (lane0 < 0.55) { lane1 += 0.55 - lane0; lane0 = 0.55; }
     if (lane1 > w - 0.55) { lane0 -= lane1 - (w - 0.55); lane1 = w - 0.55; }
-    // Hydraulic 2-post car lift + stripped coupe suspended at y = 1.65 m
+    // Hydraulic 2-post car lift + stripped coupe hoisted clear of head height (it used to sit at 1.55 m and you walked through it)
     const lx = w > 7.5 ? (lane1 + w - 0.5) / 2 : w / 2;
     const lz = Math.min(d - 3.6, Math.max(5.2, d * 0.52));
     if (w > 5.5 && d > 7.5) {
-      o.box(lx - 1.45, lx - 1.2, 0, 3.3, lz - 0.14, lz + 0.14, "#a62e22", { tex: "steel" });
-      o.box(lx + 1.2, lx + 1.45, 0, 3.3, lz - 0.14, lz + 0.14, "#a62e22", { tex: "steel" });
-      o.box(lx - 1.3, lx + 1.3, 1.45, 1.55, lz - 0.1, lz + 0.1, "#44484e", { tex: "steel", solid: false });
+      o.box(lx - 1.45, lx - 1.2, 0, 3.6, lz - 0.14, lz + 0.14, "#a62e22", { tex: "steel" });
+      o.box(lx + 1.2, lx + 1.45, 0, 3.6, lz - 0.14, lz + 0.14, "#a62e22", { tex: "steel" });
+      o.box(lx - 1.3, lx + 1.3, 2.0, 2.1, lz - 0.1, lz + 0.1, "#44484e", { tex: "steel", solid: false });
       // Low-poly coupe body hoisted on the lift
-      o.box(lx - 0.92, lx + 0.92, 1.55, 2.25, lz - 2.1, lz + 2.1, "#3a5a7a", { solid: false });
-      o.box(lx - 0.78, lx + 0.78, 2.25, 2.8, lz - 0.85, lz + 0.65, "#263646", { solid: false });
+      o.box(lx - 0.92, lx + 0.92, 2.1, 2.8, lz - 2.1, lz + 2.1, "#3a5a7a", { solid: false });
+      o.box(lx - 0.78, lx + 0.78, 2.8, 3.35, lz - 0.85, lz + 0.65, "#263646", { solid: false });
     }
     // Stacked tires + red rolling tool chest
     o.box(0.45, 1.15, 0, 1.25, 3.4, 4.1, "#1c1c20");
