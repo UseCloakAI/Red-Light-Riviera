@@ -33,7 +33,7 @@
   // standard mapping: 0 A/Cross 1 B/Circle 2 X/Square 3 Y/Triangle 4 LB/L1 5 RB/R1 6 LT/L2 7 RT/R2
   // 8 View/Create 9 Menu/Options 10 L3 11 R3 12-15 D-pad up/down/left/right 16 Home/PS 17 touchpad
   var pad = { gp: null, idx: -1, kind: "none", id: "", b: [], pb: [], lx: 0, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0, used: 0 };
-  var ctx = "menu", held = {}, rep = {}, live = false, lastFeel = 0, lookT = 0;
+  var ctx = "menu", held = {}, rep = {}, live = false, lastFeel = 0, lookT = 0, sprint = false, sprintHeld = false, fireAt = 0.3;
   function kindOf(id) {
     id = id.toLowerCase();
     if ((/054c/.test(id) && /(0ce6|0df2)/.test(id)) || /dualsense/.test(id)) return "dualsense";
@@ -107,14 +107,15 @@
     if (ctx === "dead") return { 0: ["Enter"], 2: ["Space"] };
     if (ctx === "car") return { 2: ["Space"], 5: ["Space"], 3: ["KeyE"], 12: ["KeyL"] };
     return {
-      0: ["ShiftLeft"], 1: ["KeyF"], 2: ["Space"], 3: ["KeyE"], 4: ["Tab"], 5: ["KeyR"], 6: ["Mouse2"], 7: ["Mouse0"],
-      10: ["KeyX"], 11: ["KeyQ"], 12: ["KeyL"], 13: ["KeyG"], 14: aiming ? ["KeyZ"] : [], 15: aiming ? ["KeyC"] : []
+      0: ["Space"], 1: ["KeyF"], 2: ["KeyX"], 3: ["KeyE"], 4: ["Tab"], 5: ["KeyR"], 6: ["Mouse2"], 7: ["Mouse0"],
+      11: ["KeyQ"], 12: ["KeyL"], 13: ["KeyG"], 14: aiming ? ["KeyZ"] : [], 15: aiming ? ["KeyC"] : []
     };
   }
   function release() {
     var G = window.__offshore, inp = G && G.input;
     for (var i in held) if (inp) held[i].forEach(function (c) { inp.keys.delete(c); inp.pressed.delete(c); });
-    held = {};
+    held = {}; sprint = false;
+    if (sprintHeld && inp) inp.keys.delete("ShiftLeft"); sprintHeld = false;
     unrepeat();
   }
   function route(t) {
@@ -138,11 +139,16 @@
       inp.dx += pad.rx * curve * rate * dt; inp.dy += pad.ry * curve * rate * dt;
     }
     var B = binds();
+    // the fire trigger only fires once it's pulled through the trigger's resistance (when there is any to pull through)
+    var stiff = !!hid.dev && opt("padTriggers", true) && ctx === "foot", fire = stiff ? fireAt : 0.3;
     for (var i = 0; i < 18; i++) {
-      var down = pad.b[i] > (i === 6 || i === 7 ? 0.3 : 0.5);
+      var down = pad.b[i] > (i === 7 ? (held[7] ? fire - 0.08 : fire) : i === 6 ? 0.3 : 0.5);
       if (down && !held[i]) { held[i] = (B[i] || []).slice(); held[i].forEach(function (c) { inp.keys.add(c); }); }
       else if (!down && held[i]) { held[i].forEach(function (c) { inp.keys.delete(c); inp.pressed.delete(c); }); delete held[i]; }
     }
+    // sprint: click the left stick; it stays on until you let the stick go (or stop on foot)
+    if (ctx === "foot") { if (edge(10)) sprint = !sprint; if (Math.hypot(pad.lx, pad.ly) < 0.2) sprint = false; } else sprint = false;
+    if (sprint !== sprintHeld) { sprintHeld = sprint; if (sprint) inp.keys.add("ShiftLeft"); else { inp.keys.delete("ShiftLeft"); inp.pressed.delete("ShiftLeft"); } }
     // d-pad left/right cycles weapons when you're not aiming
     if (ctx === "foot" && pad.l2 <= 0.3) { if (edge(14)) inp.wheel -= 1; if (edge(15)) inp.wheel += 1; }
     // Options pauses; Create/View and the touchpad open the map (the pause screen listens for keys)
@@ -195,7 +201,7 @@
         s = osc(v, v.f + (v.f1 - v.f) * ((v.t - v.delay) / v.dur), h) * v.a * e;
         l += s * Math.min(1, 1 - v.pan); r += s * Math.min(1, 1 + v.pan);
       }
-      out[i * 2] = Math.tanh(l * 1.2); out[i * 2 + 1] = Math.tanh(r * 1.2);
+      out[i * 2] = Math.tanh(l * 1.8); out[i * 2 + 1] = Math.tanh(r * 1.8);   // 8-bit: lift the quiet stuff clear of the bottom bits
     }
     voices = voices.filter(alive);
   }
@@ -246,7 +252,8 @@
   }
 
   /* ================= DualSense over WebHID ================= */
-  var hid = { dev: null, bt: false, hd: false, seq: 0, ctr: 0, first: true, last: "", lastT: 0, inflight: 0, t0: 0, sent: 0, timer: 0, motors: [0, 0] };
+  var hid = { dev: null, bt: false, hd: false, seq: 0, ctr: 0, first: true, last: "", lastT: 0, t0: 0, sent: 0, timer: 0, motors: [0, 0],
+    q31: [], q32: [], wasHD: null, clearRumble: true, st: { sent: 0, dropped: 0, late: 0, stuck: 0, err: 0, rate: 0, n: 0, t: 0 } };
   var CRC = (function () { var t = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   function crc32(id, d, len) {   // Bluetooth output reports: CRC-32 over the 0xA2 header, the report id, then the data
     var c = 0xFFFFFFFF; c = CRC[(c ^ 0xA2) & 255] ^ (c >>> 8); c = CRC[(c ^ id) & 255] ^ (c >>> 8);
@@ -254,22 +261,34 @@
     return (c ^ 0xFFFFFFFF) >>> 0;
   }
   function putCrc(id, d) { var n = d.length - 4, k = crc32(id, d, n); d[n] = k & 255; d[n + 1] = (k >>> 8) & 255; d[n + 2] = (k >>> 16) & 255; d[n + 3] = (k >>> 24) & 255; }
+  // Writes are queued per report so the light/trigger report never waits behind the haptics stream. A write the
+  // browser never answers stops counting after 300 ms (before, a few of those blocked every report for good:
+  // no haptics, triggers stuck, until a reload).
+  function room(id) {
+    var q = id === 0x32 ? hid.q32 : hid.q31, t = now();
+    while (q.length && t - q[0] > 300) { q.shift(); hid.st.stuck++; }
+    return q.length < (id === 0x32 ? 6 : 4);
+  }
   function send(id, data) {
-    if (!hid.dev || hid.inflight > 10) return;
-    hid.inflight++;
-    hid.dev.sendReport(id, data).then(function () { hid.inflight--; }, function (e) {
-      hid.inflight--;
-      if (id === 0x32 && hid.hd) { hid.hd = false; console.warn("Offshore: HD haptics refused, using rumble emulation", e); toast("HD haptics aren't available here, so the DualSense is using rumble emulation"); emit(); }
+    if (!hid.dev || !room(id)) { hid.st.dropped++; return false; }
+    var q = id === 0x32 ? hid.q32 : hid.q31; q.push(now());
+    hid.dev.sendReport(id, data).then(function () { q.shift(); }, function (e) {
+      q.shift(); hid.st.err++;
+      if (id === 0x32 && hid.hd && hid.st.err > 20 && hid.st.err > hid.st.sent / 4) { hid.hd = false; console.warn("Offshore: HD haptics refused, using rumble emulation", e); toast("HD haptics aren't available here, so the DualSense is using rumble emulation"); emit(); }
     });
+    return true;
   }
   // the 47-byte common block of the DualSense output report
   function common() {
     var c = new Uint8Array(47), lit = opt("padLight", true), rumble = !hdActive();
-    c[0] = (rumble ? 0x03 : 0) | 0x0C;               // compatible vibration + haptics select; both trigger effects
+    // While HD haptics stream, this report must not touch the rumble emulation: its flags switch the actuators back
+    // to emulated rumble, which cut the HD stream out every time the light or a trigger changed. Only once, on the
+    // way into HD, it zeroes the emulated motors so nothing is left running.
+    c[0] = (rumble ? 0x03 : hid.clearRumble ? 0x01 : 0) | 0x0C;   // compatible vibration (+ haptics select); both trigger effects
     c[1] = 0x04 | 0x10;                              // light bar, player LEDs
     c[2] = rumble ? hid.motors[1] : 0; c[3] = rumble ? hid.motors[0] : 0;   // right = the small motor, left = the big one
     c.set(effect(trigNow("r")), 10); c.set(effect(trigNow("l")), 21);
-    c[38] = 0x04 | (hid.first ? 0x02 : 0);           // improved rumble emulation; light bar setup (once)
+    c[38] = (rumble ? 0x04 : 0) | (hid.first ? 0x02 : 0);   // improved rumble emulation (rumble only); light bar setup (once)
     c[41] = hid.first ? 0x02 : 0;                    // fade out the pairing light so ours shows
     c[42] = light.bright | 0;
     c[43] = (lit ? [0, 0x04, 0x0A, 0x15, 0x1B, 0x1F][clamp(light.n | 0, 0, 5)] : 0) | 0x20;
@@ -278,38 +297,52 @@
   }
   function sendState(force) {
     if (!hid.dev) return;
+    var hd = hdActive(); if (hd !== hid.wasHD) { hid.wasHD = hd; hid.clearRumble = true; force = true; }
     var c = common(), sig = Array.prototype.join.call(c, ","), t = now();
-    if (!force && (sig === hid.last ? t - hid.lastT < 1000 : t - hid.lastT < (hdActive() ? 30 : 16))) return;
-    hid.last = sig; hid.lastT = t;
+    // with HD streaming, keep this report sparse (20 a second at most) so it doesn't crowd the haptics on the radio
+    if (!force && (sig === hid.last ? t - hid.lastT < 1000 : t - hid.lastT < (hd ? 50 : 16))) return;
+    var ok;
     if (hid.bt) {
       var d = new Uint8Array(77); d[0] = (hid.seq & 15) << 4; d[1] = 0x10; d.set(c, 2);
-      hid.seq = (hid.seq + 1) & 15; putCrc(0x31, d); send(0x31, d);
-    } else { var u = new Uint8Array(63); u.set(c, 0); send(0x02, u); }
-    hid.first = false;
+      putCrc(0x31, d); ok = send(0x31, d); if (ok) hid.seq = (hid.seq + 1) & 15;
+    } else { var u = new Uint8Array(63); u.set(c, 0); ok = send(0x02, u); }
+    if (!ok) return;   // try again next frame rather than lose a trigger or light change
+    hid.last = sig; hid.lastT = t; hid.first = false; if (!rumble(c)) hid.clearRumble = false;
   }
-  // the HD stream: ~94 packets a second, each 32 frames of 3 kHz stereo, signed 8-bit
+  function rumble(c) { return (c[0] & 0x02) !== 0; }
+  // the HD stream: ~94 packets a second, each 32 frames of 3 kHz stereo 8-bit. SAxense's own examples disagree on
+  // signed (ffmpeg -f s8) or unsigned (PipeWire audio.format=u8); unsigned is the default here, centred on 128.
+  // Sent signed to a pad that reads unsigned, silence is the actuator pinned at one end of its travel, which
+  // smothers everything else: weak, patchy or no haptics. Settings > HD haptics signal switches it.
   var buf = new Float32Array(FRAMES * 2);
   function hdPacket() {
+    if (!room(0x32)) return false;   // the radio's backed up: hold this slice of time for the next go
     render(FRAMES, buf);
+    var signed = opt("padHDFmt", "u8") === "s8";
     var d = new Uint8Array(141);
     d[0] = (hid.ctr & 15) << 4;
     d[1] = 0x91; d[2] = 7; d[3] = 0xFE; d[8] = 0xFF; d[9] = hid.ctr & 255;   // sub-packet 0x11: control, with the counter
     d[10] = 0x92; d[11] = 64;                                                 // sub-packet 0x12: the samples
-    for (var i = 0; i < 64; i++) d[12 + i] = Math.round(clamp(buf[i], -1, 1) * 127) & 255;
+    for (var i = 0; i < 64; i++) { var v = Math.round(clamp(buf[i], -1, 1) * 127); d[12 + i] = signed ? v & 255 : v + 128; }
     hid.ctr = (hid.ctr + 1) & 255;
-    putCrc(0x32, d); send(0x32, d);
+    putCrc(0x32, d); send(0x32, d); hid.st.sent++;
+    return true;
   }
+  // Keep the stream on the clock, one packet ahead so a late timer doesn't leave the pad with nothing to play.
+  // Called from a 4 ms timer, every frame and every game frame, so a long frame can't starve it. After a real
+  // stall (over ~60 ms) it re-anchors the clock instead of dumping a burst or dropping what was due.
   function pump() {
     if (!hdActive()) return;
-    var due = Math.floor((now() - hid.t0) * SR / 1000 / FRAMES) - hid.sent;
-    if (due > 3) { hid.sent += due - 1; due = 1; }   // fell behind (a background tab): drop, don't pile up latency
-    while (due-- > 0) { hdPacket(); hid.sent++; }
+    var t = now(), due = Math.floor((t - hid.t0) * SR / 1000 / FRAMES) + 1 - hid.sent;
+    if (due > 6) { hid.st.late += due - 2; hid.t0 += (due - 2) * FRAMES * 1000 / SR; due = 2; }
+    while (due-- > 0 && hdPacket()) hid.sent++;
+    if (t - hid.st.t > 1000) { hid.st.rate = Math.round((hid.st.sent - hid.st.n) * 1000 / (t - hid.st.t)); hid.st.n = hid.st.sent; hid.st.t = t; }
   }
   function hasReport(dev, id) { return dev.collections.some(function (c) { return (c.outputReports || []).some(function (r) { return r.reportId === id; }); }); }
   function openHID(dev) {
     if (!dev || hid.dev === dev) return Promise.resolve();
     return (dev.opened ? Promise.resolve() : dev.open()).then(function () {
-      hid.dev = dev; hid.bt = hasReport(dev, 0x31); hid.hd = hid.bt && hasReport(dev, 0x32); hid.first = true; hid.last = "";
+      hid.dev = dev; hid.bt = hasReport(dev, 0x31); hid.hd = hid.bt && hasReport(dev, 0x32); hid.first = true; hid.last = ""; hid.wasHD = null; hid.q31 = []; hid.q32 = [];
       // reading the calibration report wakes a Bluetooth pad into its full report mode
       return (hid.bt ? dev.receiveFeatureReport(0x05).catch(function () {}) : Promise.resolve()).then(function () {
         hid.t0 = now(); hid.sent = 0; clearInterval(hid.timer); hid.timer = setInterval(pump, 4);
@@ -339,7 +372,7 @@
   function tick() {
     requestAnimationFrame(tick);
     var t = now(), dt = Math.min(0.1, (t - lastTick) / 1000); lastTick = t;
-    poll();
+    poll(); pump();
     glyphAll(false);   // context changed (on foot / in a car / a menu): the same key can be a different button
     // nobody driving the feel (menus, paused, loading): let it all go and show the brand colour
     if (t - lastFeel > 250) { quiet(); trig.l = trig.r = OFF; light.r = 25; light.g = 195; light.b = 177; light.n = 0; light.bright = 0; ctx = "menu"; }
@@ -378,7 +411,7 @@
     ui: { Enter: 0, E: 3, Space: 2, Esc: 1, Backspace: 1, W: "du", S: "dd", A: "dl", D: "dr", "↑": "du", "↓": "dd" },
     dead: { Enter: 0, Space: 2 },
     car: { W: "r2", S: "l2", A: "ls", D: "ls", Space: 2, E: 3, L: "du", Esc: "start", M: "select" },
-    foot: { W: "ls", A: "ls", S: "ls", D: "ls", Shift: 0, Space: 2, E: 3, F: 1, Tab: "l1", R: "r1", Q: "r3", X: "l3", L: "du", G: "dd",
+    foot: { W: "ls", A: "ls", S: "ls", D: "ls", Shift: "l3", Space: 0, E: 3, F: 1, Tab: "l1", R: "r1", Q: "r3", X: 2, L: "du", G: "dd",
       Z: "dl", C: "dr", 1: "dlr", 2: "dlr", 3: "dlr", 4: "dlr", 5: "dlr", Esc: "start", M: "select", Enter: 0 }
   };
   var LABEL = {
@@ -489,13 +522,20 @@
   var subs = [];
   function emit() { subs.forEach(function (f) { try { f(api.state()); } catch (e) { console.warn(e); } }); }
 
+  // the light in steps of 4: a smooth fade still looks smooth, but the report isn't resent for every tiny change
+  function q4(x) { return clamp(Math.round((+x || 0) / 4) * 4, 0, 255); }
   var api = window.LT_PAD = {
     poll: poll, pair: pair, tap: tap, layer: layer, quiet: quiet,
     // the game says it's driving the feel this frame, and what you're doing: foot, car, ui or dead
-    frame: function (c) { lastFeel = now(); ctx = c || "foot"; },
+    frame: function (c) { lastFeel = now(); ctx = c || "foot"; pump(); },
+    // how far the fire trigger must travel before a shot (the break point of its resistance)
+    fireAt: function (v) { fireAt = clamp(v, 0.3, 0.95); },
+    // a left-right-left test buzz, for checking HD haptics (Settings)
+    test: function () { for (var k = 0; k < 3; k++) tap({ f: 160, a: 0.7, dur: 0.12, pan: k % 2 ? 0.8 : -0.8, delay: k * 0.22 }); },
+    stats: function () { return hid.st; },
     triggers: function (l, r) { if (l) trig.l = l; if (r) trig.r = r; },
     triggerPulse: function (side, d, ms) { pulse[side] = { d: d, until: now() + (ms || 80) }; },
-    light: function (r, g, b, bright) { light.r = clamp(r | 0, 0, 255); light.g = clamp(g | 0, 0, 255); light.b = clamp(b | 0, 0, 255); if (bright !== undefined) light.bright = bright; },
+    light: function (r, g, b, bright) { light.r = q4(r); light.g = q4(g); light.b = q4(b); if (bright !== undefined) light.bright = bright; },
     leds: function (n) { light.n = n; },
     live: function () { return !!pad.gp && pad.used > now() - 15000; },
     get kind() { return pad.kind; },

@@ -40,6 +40,8 @@ export function pedal(v) {
   if (v < PEDAL_WALL) return 0.85 * Math.pow((v - 0.04) / (PEDAL_WALL - 0.04), 1.6);
   return Math.min(1, 0.85 + 0.15 * (v - PEDAL_WALL) / (0.96 - PEDAL_WALL));
 }
+// the brake has no wall: firm and progressive all the way, full at the end of the pull
+export function brakePedal(v) { return v < 0.04 ? 0 : Math.min(1, Math.pow((v - 0.04) / 0.9, 1.35)); }
 
 export class Vehicles {
   constructor({ world, player, rig, camera, hud, peds, sfx, prompt, scene, fx, traffic, low }) {
@@ -655,7 +657,7 @@ export class Vehicles {
     if (input.hit("KeyE")) { if (Math.abs(u) > 3.2) { this.bail(); return true; } this.leaving = true; }
     // keys are all-or-nothing; a controller's triggers squeeze (R2 throttle, L2 brake / reverse), its stick steers
     const pad = input.pad && input.pad.on ? input.pad : null, ctl = this.ctl;
-    const aW = Math.max(input.down("KeyW", "ArrowUp") ? 1 : 0, pad ? pedal(pad.r2) : 0), aS = Math.max(input.down("KeyS", "ArrowDown") ? 1 : 0, pad ? pedal(pad.l2) : 0);
+    const aW = Math.max(input.down("KeyW", "ArrowUp") ? 1 : 0, pad ? pedal(pad.r2) : 0), aS = Math.max(input.down("KeyS", "ArrowDown") ? 1 : 0, pad ? brakePedal(pad.l2) : 0);
     const W = aW > 0.04, S = aS > 0.04;
     // throttle and brakes; S at a stop is reverse, W while reversing brakes
     // the throttle is a key, but the foot isn't: it squeezes in over a fifth of a second and comes off quicker

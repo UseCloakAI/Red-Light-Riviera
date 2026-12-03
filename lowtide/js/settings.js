@@ -5,7 +5,7 @@
   var KEY = "lowtide_settings";
   var isChromeOS = /\bCrOS\b/i.test(navigator.userAgent || "") || !!(navigator.userAgentData && /Chrome\s*OS/i.test(navigator.userAgentData.platform || ""));
   var DEF = { master: 100, music: 70, sfx: 100, voices: 100, sens: 100, aimMode: "partial", aimStrength: 80, aimZone: "chest", invert: false, fov: 70, shake: true, motionBlur: true, subtitles: true, pixels: 270, quality: isChromeOS ? "low" : "auto", ps1: true, ps1Grit: "classic", fps: false,
-    padSens: 100, padHaptics: 100, padTriggers: true, padLight: true, padHD: true, gore: "full" };
+    padSens: 100, padHaptics: 100, padTriggers: true, padLight: true, padHD: true, padHDFmt: "u8", gore: "full" };
   var S = {}, subs = [];
   Object.keys(DEF).forEach(function (k) { S[k] = DEF[k]; });
   try { var saved = JSON.parse(localStorage.getItem(KEY) || "{}"); Object.keys(DEF).forEach(function (k) { if (saved[k] !== undefined) S[k] = saved[k]; }); } catch (e) { /* defaults */ }

@@ -145,8 +145,9 @@ export class Feel {
     const lim = (c.limiter || 0) > 0;
     P.layer("lim", 24, lim ? 0.16 : 0, 0, "click");
     // the pedals
-    // light springs through the travel, then a stiff wall over the last 30% (PEDAL_WALL in vehicles.js): push through it to floor it
-    let R = dead ? { mode: "off" } : { mode: "feedback", zones: [0, 1, 1, 1, 1, 2, 2, 7, 8, 8] }, Lt = { mode: "feedback", zones: [0, 2, 2, 2, 3, 3, 3, 7, 8, 8] };
+    // throttle: next to no resistance, then a light wall over the last 30% (PEDAL_WALL in vehicles.js) to push through to floor it.
+    // brake: firm and building steadily all the way down, no hard stop at the end
+    let R = dead ? { mode: "off" } : { mode: "feedback", zones: [0, 0, 0, 0, 0, 0, 1, 4, 5, 5] }, Lt = { mode: "feedback", zones: [0, 1, 2, 2, 3, 3, 4, 4, 5, 5] };
     if (!dead && spin > 0.15) R = { mode: "vibration", pos: 1, amp: Math.round(2 + spin * 6), freq: 38, buzz: spin * 0.7 };
     else if (!dead && lim) R = { mode: "vibration", pos: 1, amp: 5, freq: 24, buzz: 0.4 };
     if (abs) Lt = { mode: "vibration", pos: 2, amp: 6, freq: 16, buzz: 0.5 };
@@ -155,15 +156,18 @@ export class Feel {
 
   onFoot(off) {
     const P = this.P, A = this.arsenal, w = A && A.weapon;
+    P.fireAt && P.fireAt(0.3);
     if (off || !A) { P.triggers({ mode: "off" }, { mode: "off" }); return; }
     if (!w) { P.triggers({ mode: "off" }, { mode: "off" }); return; }
     if (w.melee) { P.triggers({ mode: "off" }, { mode: "feedback", pos: 3, str: w.blade ? 2 : 3 }); return; }
-    const L = { mode: "feedback", pos: 2, str: 2 };
+    const L = { mode: "feedback", pos: 2, str: 1 };   // aim: just a little take-up
     let R;
     if (A.reloading > 0 || w.ammo <= 0) R = { mode: "off" };   // slack: nothing to pull against
     else if (w.id === "shotgun") R = { mode: "weapon", start: 3, end: 7, str: 8 };
     else if (w.id === "pistol") R = { mode: "weapon", start: 4, end: 6, str: 6 };
     else R = { mode: "weapon", start: 4, end: 6, str: 5 };
+    // the shot goes off only once the trigger has broken through its resistance (just past the end zone)
+    if (R.mode === "weapon" && P.fireAt) P.fireAt((R.end + 0.8) / 10);
     P.triggers(L, R);
   }
 

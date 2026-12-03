@@ -36,7 +36,7 @@ Story Mode shows a loading screen, then drops you on Tideline Beach. Click to ca
 
 ### Controllers
 
-Any pad the browser sees works (Xbox, PlayStation, generic), in the menus and in game, through `js/pad.js`. Sticks and triggers are analog: how far you push the left stick sets your pace, R2 and L2 squeeze the throttle and brake. `game/feel.js` turns what's happening into haptics, trigger resistance and the light bar.
+Any pad the browser sees works (Xbox, PlayStation, generic), in the menus and in game, through `js/pad.js`. Sticks and triggers are analog: how far you push the left stick sets your pace, R2 and L2 squeeze the throttle and brake. On a DualSense the throttle is nearly free until a light wall near the end (push through it to floor it), the brake firms up steadily, and a gun only fires once its trigger breaks through the resistance. `game/feel.js` turns what's happening into haptics, trigger resistance and the light bar.
 
 | Pad (PlayStation / Xbox) | On foot | Driving |
 |---|---|---|
@@ -44,15 +44,16 @@ Any pad the browser sees works (Xbox, PlayStation, generic), in the menus and in
 | Right stick | Look | Look |
 | R2 / RT | Fire | Throttle |
 | L2 / LT | Aim | Brake, reverse |
-| Cross / A | Sprint | |
-| Square / X | Jump | Handbrake |
+| Cross / A | Jump | |
+| Square / X | Hands up (hold) | Handbrake |
 | Triangle / Y | Use, enter car | Get out |
 | Circle / B | Melee | |
 | R1 / RB | Reload | Handbrake |
 | L1 / LB | Weapon wheel (hold) | |
 | D-pad left / right | Change weapon (switch target while aiming) | |
 | D-pad up / down | Flashlight / talk (hold) | Flashlight |
-| L3 / R3 | Hands up / lock on | |
+| L3 (click) | Sprint, until you let the stick go | |
+| R3 | Lock on | |
 | Options, Create, touchpad | Pause, map, map | |
 
 On-screen prompts follow whatever you last touched: they show the pad's buttons (PlayStation shapes on a DualSense or DualShock, coloured A B X Y on an Xbox pad, position diamonds and neutral labels on anything else) and go back to keys the moment you use the keyboard or mouse. The same key can be a different button depending on what you're doing (W is the left stick on foot, R2 at the wheel).

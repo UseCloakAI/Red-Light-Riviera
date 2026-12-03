@@ -627,6 +627,8 @@
     { k: "padTriggers", label: "Adaptive triggers", bool: true, note: "DualSense trigger resistance; trigger rumble on Xbox pads" },
     { k: "padLight", label: "Controller light bar", bool: true, note: "Health, the heartbeat and your wanted level, on the DualSense" },
     { k: "padHD", label: "HD haptics", bool: true, note: "Experimental, DualSense over Bluetooth: streams real haptic waveforms (footsteps, road texture). Off uses rumble emulation" },
+    { k: "padHDFmt", label: "HD haptics signal", choice: [["u8", "Type A"], ["s8", "Type B"]], note: "The two signal types the reverse-engineered format might use. If HD haptics feel weak, patchy or dead, switch this, then test" },
+    { act: "padtest", label: "Test HD haptics", note: function () { var s = window.LT_PAD && LT_PAD.paired ? LT_PAD.stats() : null; return s ? "Plays left, right, left. Stream: " + s.rate + " packets a second (about 94 is right), " + s.dropped + " dropped, " + s.late + " late, " + s.stuck + " stuck, " + s.err + " errors" : "Pair a DualSense over Bluetooth first"; } },
     { act: "tips", label: "Show tips again" },
     { act: "reset", label: "Restore defaults" }
   ], ssel = 0;
@@ -651,6 +653,7 @@
     if (r.act === "tips") { try { localStorage.removeItem("lowtide_tips"); } catch (e) { /* */ } LT.ui.select(); r.label = "Tips will show again"; renderSettings(); return; }
     if (r.act === "reset") { LT_SET.reset(); LT.ui.select(); renderSettings(); return; }
     if (r.act === "pad") { LT.ui.select(); if (window.LT_PAD) LT_PAD.pair().then(renderSettings); return; }
+    if (r.act === "padtest") { if (window.LT_PAD) { LT_PAD.test(); setTimeout(renderSettings, 900); } return; }
     var v = LT_SET.get(r.k);
     if (r.bool) v = !v;
     else if (r.choice) { var k = 0; r.choice.forEach(function (c, j) { if (c[0] === v) k = j; }); v = r.choice[(k + (d || 1) + r.choice.length) % r.choice.length][0]; }
