@@ -145,7 +145,8 @@ export class Feel {
     const lim = (c.limiter || 0) > 0;
     P.layer("lim", 24, lim ? 0.16 : 0, 0, "click");
     // the pedals
-    let R = dead ? { mode: "off" } : { mode: "feedback", pos: 1, str: 2 }, Lt = { mode: "feedback", pos: 2, str: 4 };
+    // light springs through the travel, then a stiff wall over the last 30% (PEDAL_WALL in vehicles.js): push through it to floor it
+    let R = dead ? { mode: "off" } : { mode: "feedback", zones: [0, 1, 1, 1, 1, 2, 2, 7, 8, 8] }, Lt = { mode: "feedback", zones: [0, 2, 2, 2, 3, 3, 3, 7, 8, 8] };
     if (!dead && spin > 0.15) R = { mode: "vibration", pos: 1, amp: Math.round(2 + spin * 6), freq: 38, buzz: spin * 0.7 };
     else if (!dead && lim) R = { mode: "vibration", pos: 1, amp: 5, freq: 24, buzz: 0.4 };
     if (abs) Lt = { mode: "vibration", pos: 2, amp: 6, freq: 16, buzz: 0.5 };

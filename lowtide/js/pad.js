@@ -219,9 +219,17 @@
   var light = { r: 25, g: 195, b: 177, n: 0, bright: 0 };
   function trigNow(s) { var p = pulse[s]; if (p && now() < p.until) return p.d; pulse[s] = null; return trig[s]; }
   // DualSense trigger effect encodings (after Nielk1's trigger effect generator): zones 0..9 along the pull, strengths 1..8
+  // feedback can also take zones: [10 strengths, 0 = free], a different resistance at each point of the pull
   function effect(d) {
     var e = new Uint8Array(11);
     if (!d || d.mode === "off" || !opt("padTriggers", true)) { e[0] = 0x05; return e; }
+    if (d.mode === "feedback" && d.zones) {
+      var zs = 0, fs = 0;
+      for (var z = 0; z < 10; z++) { var v = d.zones[z] | 0; if (v > 0) { zs |= 1 << z; fs += clamp(v - 1, 0, 7) * Math.pow(8, z); } }
+      e[0] = 0x21; e[1] = zs & 255; e[2] = zs >> 8;
+      for (var q = 0; q < 4; q++) { e[3 + q] = Math.floor(fs / Math.pow(256, q)) % 256; }
+      return e;
+    }
     if (d.mode === "feedback" || d.mode === "vibration") {
       var pos = clamp(d.pos | 0, 0, 9), st = clamp(((d.mode === "vibration" ? d.amp : d.str) | 0) - 1, 0, 7), zones = 0, force = 0;
       for (var i = pos; i < 10; i++) { zones |= 1 << i; force |= st << (3 * i); }

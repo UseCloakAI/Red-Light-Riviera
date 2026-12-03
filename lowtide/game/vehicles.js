@@ -31,6 +31,16 @@ const SHIRTS = [0x3a4a6a, 0x6a3a3a, 0x2f2f33, 0xd8d2c4, 0x4a6a4a, 0x8a6a3a, 0x5a
 const hash = (x, z) => { const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return s - Math.floor(s); };
 const seeded = (x, z) => { let k = 0; return () => hash(x + (k += 1.618), z - k * 0.7); };
 
+// a trigger as a pedal: the free travel is progressive so a light squeeze is a light touch (up to 85%);
+// the last part of the pull, where the DualSense's trigger stiffens (game/feel.js, from 70% of the travel),
+// takes it from 85% to floored
+export const PEDAL_WALL = 0.7;
+export function pedal(v) {
+  if (v < 0.04) return 0;
+  if (v < PEDAL_WALL) return 0.85 * Math.pow((v - 0.04) / (PEDAL_WALL - 0.04), 1.6);
+  return Math.min(1, 0.85 + 0.15 * (v - PEDAL_WALL) / (0.96 - PEDAL_WALL));
+}
+
 export class Vehicles {
   constructor({ world, player, rig, camera, hud, peds, sfx, prompt, scene, fx, traffic, low }) {
     Object.assign(this, { world, player, rig, camera, hud, peds, sfx: sfx || {}, prompt, scene, fx, traffic });
@@ -645,7 +655,7 @@ export class Vehicles {
     if (input.hit("KeyE")) { if (Math.abs(u) > 3.2) { this.bail(); return true; } this.leaving = true; }
     // keys are all-or-nothing; a controller's triggers squeeze (R2 throttle, L2 brake / reverse), its stick steers
     const pad = input.pad && input.pad.on ? input.pad : null, ctl = this.ctl;
-    const aW = Math.max(input.down("KeyW", "ArrowUp") ? 1 : 0, pad ? pad.r2 : 0), aS = Math.max(input.down("KeyS", "ArrowDown") ? 1 : 0, pad ? pad.l2 : 0);
+    const aW = Math.max(input.down("KeyW", "ArrowUp") ? 1 : 0, pad ? pedal(pad.r2) : 0), aS = Math.max(input.down("KeyS", "ArrowDown") ? 1 : 0, pad ? pedal(pad.l2) : 0);
     const W = aW > 0.04, S = aS > 0.04;
     // throttle and brakes; S at a stop is reverse, W while reversing brakes
     // the throttle is a key, but the foot isn't: it squeezes in over a fifth of a second and comes off quicker
