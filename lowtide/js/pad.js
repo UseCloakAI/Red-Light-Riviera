@@ -157,66 +157,136 @@
   }
 
   /* ================= feel: one haptics model ================= */
-  var SR = 3000, FRAMES = 32;   // the HD stream: 3 kHz, 32 stereo frames (64 bytes) a packet
-  var voices = [], layers = {};
+  var SR = 3000, FRAMES = 32;   // the Bluetooth HD stream: 3 kHz, 32 stereo frames (64 bytes) a packet
+  // The synth: taps and layers in, a stereo waveform out, at any sample rate. Self-contained on purpose: the same
+  // source runs here (3 kHz, for the Bluetooth stream and the rumble mix) and inside the USB audio worklet (48 kHz).
+  function makeSynth(SR, drive) {
+    var voices = [], layers = {};
+    function cl(x, a, b) { return x < a ? a : x > b ? b : x; }
+    function env(v) {
+      if (v.t < v.delay) return 0;
+      var t = v.t - v.delay; if (t >= v.dur) return 0;
+      return t < v.atk ? t / v.atk : Math.pow(1 - (t - v.atk) / Math.max(1e-3, v.dur - v.atk), 2);
+    }
+    function osc(o, f, h) {   // one sample of a voice or layer at frequency f
+      o.ph += f * h; if (o.ph > 1) o.ph -= Math.floor(o.ph);
+      if (o.type === "noise") { var k = 1 - Math.exp(-6.283 * f * h); o.y += k * ((Math.random() * 2 - 1) - o.y); return cl(o.y * 2.2, -1, 1); }
+      if (o.type === "click") return o.ph < 0.5 ? 1 : -1;
+      return Math.sin(o.ph * 6.283);
+    }
+    function alive(v) { return v.t - v.delay < v.dur; }
+    return {
+      // a tap: { f, f1 (sweep to), a 0..1, dur s, atk s, pan -1..1, type sine|noise|click, delay s }
+      tap: function (o) {
+        voices.push({ f: o.f || 80, f1: o.f1 || o.f || 80, a: o.a, dur: o.dur || 0.06, atk: o.atk || 0.003, pan: o.pan || 0, type: o.type || "sine", delay: o.delay || 0, t: 0, ph: 0, y: 0 });
+        if (voices.length > 32) voices.shift();
+      },
+      // a layer: held until changed; strength and pitch glide so it never clicks
+      layer: function (name, f, a, pan, type) {
+        var L = layers[name] || (layers[name] = { f: f, tf: f, a: 0, ta: 0, ph: 0, y: 0, pan: 0, type: type || "sine" });
+        L.tf = f; L.ta = a; L.pan = pan || 0; if (type) L.type = type;
+      },
+      quiet: function () { for (var k in layers) layers[k].ta = 0; },
+      clear: function () { voices = []; for (var k in layers) layers[k].ta = layers[k].a = 0; },
+      // n frames into outL / outR (-1..1); the layers glide over ~25 ms whatever the block size
+      render: function (n, outL, outR) {
+        var h = 1 / SR, k, L, ga = 1 - Math.exp(-n * h / 0.025), gf = 1 - Math.exp(-n * h / 0.015);
+        for (k in layers) { L = layers[k]; L.a0 = L.a; L.f0 = L.f; L.a1 = L.a + (L.ta - L.a) * ga; L.f1 = L.f + (L.tf - L.f) * gf; }
+        for (var i = 0; i < n; i++) {
+          var l = 0, r = 0, u = (i + 1) / n, s;
+          for (k in layers) {
+            L = layers[k]; L.a = L.a0 + (L.a1 - L.a0) * u; L.f = L.f0 + (L.f1 - L.f0) * u;
+            if (L.a < 0.002) continue;
+            s = osc(L, L.f, h) * L.a; l += s * Math.min(1, 1 - L.pan); r += s * Math.min(1, 1 + L.pan);
+          }
+          for (var j = 0; j < voices.length; j++) {
+            var v = voices[j]; v.t += h; var e = env(v); if (e <= 0) continue;
+            s = osc(v, v.f + (v.f1 - v.f) * ((v.t - v.delay) / v.dur), h) * v.a * e;
+            l += s * Math.min(1, 1 - v.pan); r += s * Math.min(1, 1 + v.pan);
+          }
+          outL[i] = Math.tanh(l * drive); outR[i] = Math.tanh(r * drive);
+        }
+        voices = voices.filter(alive);
+      },
+      // the same model as two rumble motors: low frequencies on the big one, high on the small one
+      rumble: function (dt) {
+        var strong = 0, weak = 0;
+        function add(f, a, type) { var lo = cl((150 - f) / 100, 0, 1); if (type === "noise") lo = Math.max(lo, 0.5); strong += a * lo; weak += a * (1 - lo * 0.6); }
+        for (var k in layers) { var L = layers[k]; L.a += (L.ta - L.a) * Math.min(1, dt * 20); L.f = L.tf; if (L.a > 0.01) add(L.f, L.a, L.type); }
+        for (var j = 0; j < voices.length; j++) { var v = voices[j]; v.t += dt; var e = env(v); if (e > 0) add(v.f, v.a * e, v.type); }
+        voices = voices.filter(alive);
+        return [cl(strong, 0, 1), cl(weak, 0, 1)];
+      }
+    };
+  }
+  var S = makeSynth(SR, 1.8);   // 8-bit over Bluetooth: lift the quiet stuff clear of the bottom bits
+
   function gain() { return clamp(opt("padHaptics", 100) / 100, 0, 1.5); }
-  function hdActive() { return !!(hid.dev && hid.hd && !hid.starved && opt("padHD", true)); }
-  // a tap: { f, f1 (sweep to), a 0..1, dur s, atk s, pan -1..1, type sine|noise|click, delay s, hd (DualSense only) }
+  // HD haptics, two ways: streamed over Bluetooth (report 0x32), or over USB as the pad's own haptic audio channels
+  function hdBT() { return !!(hid.dev && hid.bt && hid.hd && !hid.starved && opt("padHD", true)); }
+  function hdUSB() { return !!(ua.node && opt("padHD", true)); }
+  function hdActive() { return hdBT() || hdUSB(); }
+  var sent = {};   // what each layer last told the worklet, so it's only told about changes
   function tap(o) {
-    var g = gain(); if (!g || (!pad.gp && !hid.dev) || (o.hd && !hid.dev)) return;
-    voices.push({ f: o.f || 80, f1: o.f1 || o.f || 80, a: clamp((o.a || 0.5) * g, 0, 1), dur: o.dur || 0.06, atk: o.atk || 0.003, pan: o.pan || 0, type: o.type || "sine", delay: o.delay || 0, t: 0, ph: 0, y: 0 });
-    if (voices.length > 32) voices.shift();
+    var g = gain(); if (!g || (!pad.gp && !hid.dev && !ua.node) || (o.hd && !hid.dev && !ua.node)) return;
+    var v = { f: o.f, f1: o.f1, a: clamp((o.a || 0.5) * g, 0, 1), dur: o.dur, atk: o.atk, pan: o.pan, type: o.type, delay: o.delay };
+    if (hdUSB()) ua.node.port.postMessage({ t: "tap", o: v }); else S.tap(v);
   }
-  // a layer: held until changed; strength and pitch glide so it never clicks
   function layer(name, f, a, pan, type, hd) {
-    var L = layers[name] || (layers[name] = { f: f, tf: f, a: 0, ta: 0, ph: 0, y: 0, pan: 0, type: type || "sine" });
-    L.tf = f; L.ta = (hd && !hid.dev) ? 0 : clamp(a * gain(), 0, 1); L.pan = pan || 0; if (type) L.type = type;
+    var ta = (hd && !hid.dev && !ua.node) ? 0 : clamp(a * gain(), 0, 1);
+    if (hdUSB()) {
+      var k = sent[name], q = Math.round(ta * 200) + "/" + Math.round(f) + "/" + Math.round((pan || 0) * 20) + "/" + (type || "");
+      if (k !== q) { sent[name] = q; ua.node.port.postMessage({ t: "layer", n: name, f: f, a: ta, p: pan || 0, y: type }); }
+    } else S.layer(name, f, ta, pan, type);
   }
-  function quiet() { for (var k in layers) layers[k].ta = 0; }
-  function env(v) {
-    if (v.t < v.delay) return 0;
-    var t = v.t - v.delay; if (t >= v.dur) return 0;
-    return t < v.atk ? t / v.atk : Math.pow(1 - (t - v.atk) / Math.max(1e-3, v.dur - v.atk), 2);
+  function quiet() { S.quiet(); if (ua.node) { ua.node.port.postMessage({ t: "quiet" }); sent = {}; } }
+
+  /* ---- USB: the DualSense is also a 4-channel sound card; channels 3 and 4 drive the actuators ---- */
+  // This is Sony's own HD haptics path on PC: no reverse engineering, full 48 kHz, and the synth runs on the
+  // audio thread, so a slow game frame can't starve it. Chrome only names audio devices once the page has had
+  // microphone permission (nothing is recorded), so the first connect asks for it once.
+  var ua = { ctx: null, node: null, dev: "" };
+  var WORKLET = "var makeSynth = " + makeSynth.toString() + ";\n" +
+    "class LTHaptics extends AudioWorkletProcessor {\n" +
+    "  constructor() { super(); var s = this.s = makeSynth(sampleRate, 1.2);\n" +
+    "    this.port.onmessage = function (e) { var m = e.data; if (m.t === 'tap') s.tap(m.o); else if (m.t === 'layer') s.layer(m.n, m.f, m.a, m.p, m.y); else if (m.t === 'quiet') s.quiet(); }; }\n" +
+    "  process(ins, outs) { var o = outs[0]; if (o.length >= 4) this.s.render(o[2].length, o[2], o[3]); return true; }\n" +   // 1, 2 (the speaker) stay silent
+    "}\nregisterProcessor('lt-haptics', LTHaptics);";
+  function findAudio() {
+    return navigator.mediaDevices.enumerateDevices().then(function (l) {
+      return l.filter(function (d) { return d.kind === "audiooutput" && d.deviceId && /dualsense|wireless controller/i.test(d.label); })[0] || null;
+    });
   }
-  function osc(o, f, h) {   // one sample of a voice or layer at frequency f
-    o.ph += f * h; if (o.ph > 1) o.ph -= Math.floor(o.ph);
-    if (o.type === "noise") { var k = 1 - Math.exp(-6.283 * f * h); o.y += k * ((Math.random() * 2 - 1) - o.y); return clamp(o.y * 2.2, -1, 1); }
-    if (o.type === "click") return o.ph < 0.5 ? 1 : -1;
-    return Math.sin(o.ph * 6.283);
+  function usbAudio(ask) {
+    if (ua.node) return Promise.resolve(true);
+    var md = navigator.mediaDevices, AC = window.AudioContext;
+    if (!md || !md.enumerateDevices || !AC || !window.AudioWorkletNode || !AC.prototype.setSinkId) { if (ask) toast("This browser can't send audio to a chosen device: use Chrome or Edge 110 or later"); return Promise.resolve(false); }
+    var unlock = ask ? md.getUserMedia({ audio: true }).then(function (st) { st.getTracks().forEach(function (t) { t.stop(); }); }) : Promise.resolve();
+    return unlock.then(findAudio).then(function (d) {
+      if (!d) { if (ask) toast("No DualSense sound device found. Connect the DualSense with a USB cable, then try again"); return false; }
+      var ctx = new AC({ latencyHint: "interactive" });
+      return ctx.setSinkId(d.deviceId).then(function () {
+        if (ctx.destination.maxChannelCount < 4) { ctx.close(); if (ask) toast("The DualSense's sound device only shows " + ctx.destination.maxChannelCount + " channels here, so the haptic channels can't be reached"); return false; }
+        var dst = ctx.destination; dst.channelCount = 4; dst.channelCountMode = "explicit"; dst.channelInterpretation = "discrete";
+        var url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
+        return ctx.audioWorklet.addModule(url).then(function () {
+          ua.node = new AudioWorkletNode(ctx, "lt-haptics", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [4] });
+          ua.node.connect(dst); ua.ctx = ctx; ua.dev = d.deviceId; sent = {};
+          // an audio context can only start from a click or a key: wake it on the next one if it's still asleep
+          if (ctx.state !== "running") { var wake = function () { ctx.resume(); removeEventListener("pointerdown", wake, true); removeEventListener("keydown", wake, true); }; addEventListener("pointerdown", wake, true); addEventListener("keydown", wake, true); ctx.resume().catch(function () {}); }
+          hid.wasHD = null; emit();
+          toast("HD haptics on, through the DualSense's USB haptic channels");
+          tap({ f: 160, a: 0.6, dur: 0.1, pan: -0.8 }); tap({ f: 160, a: 0.6, dur: 0.1, pan: 0.8, delay: 0.16 });
+          return true;
+        });
+      });
+    }).catch(function (e) { console.warn("Offshore: USB haptics", e); if (ask) toast("Couldn't start USB haptics: " + ((e && e.message) || e)); return false; });
   }
-  function alive(v) { return v.t - v.delay < v.dur; }
-  // render n stereo frames into out (interleaved L,R, -1..1)
-  function render(n, out) {
-    var h = 1 / SR, k, L;
-    for (k in layers) { L = layers[k]; L.a0 = L.a; L.f0 = L.f; L.a1 = L.a + (L.ta - L.a) * 0.35; L.f1 = L.f + (L.tf - L.f) * 0.5; }
-    for (var i = 0; i < n; i++) {
-      var l = 0, r = 0, u = (i + 1) / n, s;
-      for (k in layers) {
-        L = layers[k]; L.a = L.a0 + (L.a1 - L.a0) * u; L.f = L.f0 + (L.f1 - L.f0) * u;
-        if (L.a < 0.002) continue;
-        s = osc(L, L.f, h) * L.a; l += s * Math.min(1, 1 - L.pan); r += s * Math.min(1, 1 + L.pan);
-      }
-      for (var j = 0; j < voices.length; j++) {
-        var v = voices[j]; v.t += h; var e = env(v); if (e <= 0) continue;
-        s = osc(v, v.f + (v.f1 - v.f) * ((v.t - v.delay) / v.dur), h) * v.a * e;
-        l += s * Math.min(1, 1 - v.pan); r += s * Math.min(1, 1 + v.pan);
-      }
-      out[i * 2] = Math.tanh(l * 1.8); out[i * 2 + 1] = Math.tanh(r * 1.8);   // 8-bit: lift the quiet stuff clear of the bottom bits
-    }
-    voices = voices.filter(alive);
-  }
-  // the same model as two rumble motors: low frequencies on the big one, high on the small one
-  function rumbleMix(dt) {
-    var strong = 0, weak = 0;
-    function add(f, a, type) {
-      var lo = clamp((150 - f) / 100, 0, 1); if (type === "noise") lo = Math.max(lo, 0.5);
-      strong += a * lo; weak += a * (1 - lo * 0.6);
-    }
-    for (var k in layers) { var L = layers[k]; L.a += (L.ta - L.a) * Math.min(1, dt * 20); L.f = L.tf; if (L.a > 0.01) add(L.f, L.a, L.type); }
-    for (var j = 0; j < voices.length; j++) { var v = voices[j]; v.t += dt; var e = env(v); if (e > 0) add(v.f, v.a * e, v.type); }
-    voices = voices.filter(alive);
-    return [clamp(strong, 0, 1), clamp(weak, 0, 1)];
-  }
+  function usbAudioStop() { if (!ua.node) return; try { ua.node.disconnect(); ua.ctx.close(); } catch (e) { /* gone */ } ua.node = ua.ctx = null; ua.dev = ""; sent = {}; hid.wasHD = null; emit(); }
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", function () {
+    if (ua.node) findAudio().then(function (d) { if (!d || d.deviceId !== ua.dev) usbAudioStop(); });
+    else if (hid.dev && !hid.bt) usbAudio(false);   // plugged back in, permission already given
+  });
 
   /* ---- triggers and light: what the game wants; a pulse overrides for a moment ---- */
   // a trigger: { mode: off|feedback|weapon|vibration, pos, str, start, end, amp, freq, buzz (Xbox trigger rumble 0..1) }
@@ -318,16 +388,16 @@
   // signed (ffmpeg -f s8) or unsigned (PipeWire audio.format=u8); unsigned is the default here, centred on 128.
   // Sent signed to a pad that reads unsigned, silence is the actuator pinned at one end of its travel, which
   // smothers everything else: weak, patchy or no haptics. Settings > HD haptics signal switches it.
-  var buf = new Float32Array(FRAMES * 2);
+  var bufL = new Float32Array(FRAMES), bufR = new Float32Array(FRAMES);
   function hdPacket() {
     if (!room(0x32)) return false;   // the radio's backed up: hold this slice of time for the next go
-    render(FRAMES, buf);
+    S.render(FRAMES, bufL, bufR);
     var signed = opt("padHDFmt", "u8") === "s8";
     var d = new Uint8Array(141);
     d[0] = (hid.ctr & 15) << 4;
     d[1] = 0x91; d[2] = 7; d[3] = 0xFE; d[8] = 0xFF; d[9] = hid.ctr & 255;   // sub-packet 0x11: control, with the counter
     d[10] = 0x92; d[11] = 64;                                                 // sub-packet 0x12: the samples
-    for (var i = 0; i < 64; i++) { var v = Math.round(clamp(buf[i], -1, 1) * 127); d[12 + i] = signed ? v & 255 : v + 128; }
+    for (var i = 0; i < 64; i++) { var v = Math.round(clamp(i & 1 ? bufR[i >> 1] : bufL[i >> 1], -1, 1) * 127); d[12 + i] = signed ? v & 255 : v + 128; }
     hid.ctr = (hid.ctr + 1) & 255;
     putCrc(0x32, d); send(0x32, d); hid.st.sent++;
     return true;
@@ -336,7 +406,7 @@
   // Called from a 4 ms timer, every frame and every game frame, so a long frame can't starve it. After a real
   // stall (over ~60 ms) it re-anchors the clock instead of dumping a burst or dropping what was due.
   function pump() {
-    if (!hdActive()) return;
+    if (!hdBT()) return;
     var t = now(), due = Math.floor((t - hid.t0) * SR / 1000 / FRAMES) + 1 - hid.sent;
     if (due > 6) { hid.st.late += due - 2; hid.t0 += (due - 2) * FRAMES * 1000 / SR; due = 2; }
     while (due-- > 0 && hdPacket()) hid.sent++;
@@ -357,7 +427,9 @@
       if (hid.slow >= 7) {
         hid.starved = true; hid.slow = 0; emit();
         console.warn("Offshore: the Bluetooth link only takes " + S.rate + " haptics packets a second (needs ~94); using rumble emulation", { lat: S.lat, cap: hid.cap });
-        toast("This connection only takes " + S.rate + " HD haptics packets a second (it needs about 94), so the DualSense is using rumble emulation. Test HD haptics in Settings to try again");
+        var mac = /Mac/.test(navigator.platform || navigator.userAgent);
+        toast("This connection only takes " + S.rate + " HD haptics packets a second (it needs about 94), so the DualSense is using rumble emulation. " +
+          (mac ? "On a Mac, connect it with a USB cable and turn on Settings > HD haptics over USB" : "Test HD haptics in Settings to try again"));
       }
     }
   }
@@ -371,7 +443,8 @@
       return (hid.bt ? dev.receiveFeatureReport(0x05).catch(function () {}) : Promise.resolve()).then(function () {
         hid.t0 = now(); hid.sent = 0; clearInterval(hid.timer); hid.timer = setInterval(pump, 4);
         sendState(true); emit();
-        toast("DualSense paired: " + (hid.hd ? "HD haptics" : "haptics") + ", adaptive triggers and light bar on");
+        if (!hid.bt) usbAudio(false);   // on a cable: the haptic audio channels too, if the page already may use them
+        toast("DualSense paired: " + (hid.hd ? "HD haptics" : "haptics") + ", adaptive triggers and light bar on" + (!hid.bt && !ua.node ? ". For HD haptics over the cable, use Settings > HD haptics over USB" : ""));
         tap({ f: 70, f1: 40, a: 0.5, dur: 0.12, pan: -0.7 }); tap({ f: 70, f1: 40, a: 0.5, dur: 0.12, pan: 0.7, delay: 0.14 });
       });
     }).catch(function (e) { console.warn("Offshore: couldn't open the DualSense", e); toast("Couldn't open the DualSense: " + ((e && e.message) || e)); });
@@ -382,7 +455,7 @@
     navigator.hid.addEventListener("connect", function (e) { if (isDS(e.device) && !hid.dev) openHID(e.device); });
     navigator.hid.addEventListener("disconnect", function (e) { if (e.device === hid.dev) { hid.dev = null; clearInterval(hid.timer); emit(); toast("DualSense disconnected"); } });
     // leave the pad as we found it: triggers loose, nothing buzzing
-    addEventListener("pagehide", function () { if (!hid.dev) return; trig.l = trig.r = OFF; pulse.l = pulse.r = null; hid.motors = [0, 0]; voices = []; quiet(); sendState(true); });
+    addEventListener("pagehide", function () { if (!hid.dev) return; trig.l = trig.r = OFF; pulse.l = pulse.r = null; hid.motors = [0, 0]; S.clear(); quiet(); sendState(true); usbAudioStop(); });
   }
   function pair() {   // must run inside a click or a real key press (WebHID's rule)
     if (!navigator.hid) { toast(window.isSecureContext ? "This browser has no WebHID. Use Chrome or Edge for the DualSense extras" : "WebHID needs https or localhost"); return Promise.resolve(false); }
@@ -401,7 +474,7 @@
     // nobody driving the feel (menus, paused, loading): let it all go and show the brand colour
     if (t - lastFeel > 250) { quiet(); trig.l = trig.r = OFF; light.r = 25; light.g = 195; light.b = 177; light.n = 0; light.bright = 0; ctx = "menu"; }
     if (hdActive()) { hid.motors = [0, 0]; sendState(false); return; }
-    var m = rumbleMix(dt);
+    var m = S.rumble(dt);
     if (hid.dev) { hid.motors = [Math.round(m[0] * 255), Math.round(m[1] * 255)]; sendState(false); return; }
     // the Gamepad API (Xbox, DualShock 4, generic, and a DualSense nobody has paired)
     var g = pad.gp, act = g && g.vibrationActuator; if (!act || !act.playEffect) return;
@@ -565,8 +638,10 @@
     live: function () { return !!pad.gp && pad.used > now() - 15000; },
     get kind() { return pad.kind; },
     get hd() { return hdActive(); },
+    usbHaptics: function () { return usbAudio(true); },
+    _worklet: WORKLET,   // for tests
     get paired() { return !!hid.dev; },
-    state: function () { return { kind: pad.kind, name: pad.gp ? label() : "None", paired: !!hid.dev, bt: hid.bt, hd: hdActive(), webhid: !!navigator.hid }; },
+    state: function () { return { kind: pad.kind, name: pad.gp ? label() : "None", paired: !!hid.dev, bt: hid.bt, hd: hdActive(), usb: !!ua.node, webhid: !!navigator.hid }; },
     on: function (f) { subs.push(f); }
   };
 })();

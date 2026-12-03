@@ -629,7 +629,9 @@
     { k: "padLight", label: "Controller light bar", bool: true, note: "Health, the heartbeat and your wanted level, on the DualSense" },
     { k: "padHD", label: "HD haptics", bool: true, note: "Experimental, DualSense over Bluetooth: streams real haptic waveforms (footsteps, road texture). Off uses rumble emulation" },
     { k: "padHDFmt", label: "HD haptics signal", choice: [["u8", "Type A"], ["s8", "Type B"]], note: "The two signal types the reverse-engineered format might use. If HD haptics feel weak, patchy or dead, switch this, then test" },
-    { act: "padtest", label: "Test HD haptics", note: function () { var s = window.LT_PAD && LT_PAD.paired ? LT_PAD.stats() : null; return s ? (s.starved ? "The link couldn't keep up, so it's on rumble emulation. Click to retry. " : "Plays left, right, left. ") + "Stream: " + s.rate + " packets a second (about 94 is right), " + s.lat + " ms a write, queue " + s.cap + ", " + s.dropped + " dropped, " + s.late + " late, " + s.stuck + " stuck, " + s.err + " errors" : "Pair a DualSense over Bluetooth first"; } },
+    { act: "padusb", label: function () { return window.LT_PAD && LT_PAD.state().usb ? "HD haptics over USB: on" : "HD haptics over USB"; },
+      note: "Best quality, and the way to get HD haptics on a Mac: connect the DualSense with a USB cable, then click. Chrome asks for the microphone once so it can see the DualSense's sound channels; nothing is recorded" },
+    { act: "padtest", label: "Test HD haptics", note: function () { var s = window.LT_PAD && LT_PAD.paired ? LT_PAD.stats() : null; return s && LT_PAD.state().usb ? "Plays left, right, left, through the USB haptic channels" : s ? (s.starved ? "The link couldn't keep up, so it's on rumble emulation. Click to retry. " : "Plays left, right, left. ") + "Stream: " + s.rate + " packets a second (about 94 is right), " + s.lat + " ms a write, queue " + s.cap + ", " + s.dropped + " dropped, " + s.late + " late, " + s.stuck + " stuck, " + s.err + " errors" : "Pair a DualSense over Bluetooth first"; } },
     { act: "tips", label: "Show tips again" },
     { act: "reset", label: "Restore defaults" }
   ], ssel = 0;
@@ -654,6 +656,7 @@
     if (r.act === "tips") { try { localStorage.removeItem("lowtide_tips"); } catch (e) { /* */ } LT.ui.select(); r.label = "Tips will show again"; renderSettings(); return; }
     if (r.act === "reset") { LT_SET.reset(); LT.ui.select(); renderSettings(); return; }
     if (r.act === "pad") { LT.ui.select(); if (window.LT_PAD) LT_PAD.pair().then(renderSettings); return; }
+    if (r.act === "padusb") { LT.ui.select(); if (window.LT_PAD) LT_PAD.usbHaptics().then(renderSettings); return; }
     if (r.act === "padtest") { if (window.LT_PAD) { LT_PAD.test(); setTimeout(renderSettings, 900); } return; }
     var v = LT_SET.get(r.k);
     if (r.bool) v = !v;
