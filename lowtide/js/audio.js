@@ -1622,6 +1622,7 @@
      first theme (an 8-bar loop from this engine) is in archive/theme-v1. */
   var BAKE = {};
   function loadBaked(map) {
+    if (!ctx) return Promise.reject(new Error("no audio"));
     return Promise.all(Object.keys(map).map(function (k) {
       return fetch(map[k]).then(function (r) { if (!r.ok) throw new Error(map[k] + " " + r.status); return r.arrayBuffer(); })
         .then(function (ab) { return new Promise(function (res, rej) { ctx.decodeAudioData(ab, res, rej); }); })

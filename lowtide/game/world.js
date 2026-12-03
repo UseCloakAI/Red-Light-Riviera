@@ -1181,7 +1181,10 @@ export async function buildWorld(scene, opts = {}) {
       data.set([rr.v, rr.depth, rr.units.length, F.o[1]], o + 4);
       rr.units.forEach((un, k) => data.set([un[0], un[1], un[2], 0], o + 8 + k * 4));
     });
-    const tx = new THREE.DataTexture(data, 8, n, THREE.RGBAFormat, THREE.FloatType); tx.needsUpdate = true; ROOMS.value = tx;
+    const tx = new THREE.DataTexture(data, 8, n, THREE.RGBAFormat, THREE.FloatType);
+    // nearest: linear filtering of a float texture needs OES_texture_float_linear, which
+    // ChromeOS often lacks. Without it the texture is incomplete and the draw can kill the GPU.
+    tx.magFilter = THREE.NearestFilter; tx.minFilter = THREE.NearestFilter; tx.generateMipmaps = false; tx.needsUpdate = true; ROOMS.value = tx;
   }
 
   // Single unified chunked flush (FIXED duplicate flush draw-call bug!)

@@ -117,7 +117,8 @@ vec3 skyCol(vec3 d,bool clouds){
   return c;
 }`;
 
-export function buildSky(scene, renderer) {
+export function buildSky(scene, renderer, opt) {
+  const low = !!(opt && opt.low);
   scene.fog = new THREE.FogExp2(PALETTE.haze.clone(), 0.0036);
   scene.background = PALETTE.hor.clone();
 
@@ -339,7 +340,11 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   const envScene = new THREE.Scene();
   envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), sky.material));
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(envScene, 0.04, 0.1, 50).texture;
+  // the blur pyramid is dozens of draws of the sky shader. A Chromebook's GPU watchdog
+  // kills the process (the whole tab goes black) if that runs at the desktop size.
+  if (low) uniforms.uFastSky.value = 1;
+  const envTex = pmrem.fromScene(envScene, 0.04, 0.1, 50, { size: low ? 64 : 256 }).texture;
+  if (low) uniforms.uFastSky.value = 0;
   scene.environment = envTex;
   scene.environmentIntensity = 0.85;
   pmrem.dispose();
@@ -349,7 +354,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   const hemi = new THREE.HemisphereLight(0xA282C6, 0x74544C, 1.28);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xFFB470, 1.85);
-  sun.castShadow = true;
+  sun.castShadow = !low;
   sun.shadow.mapSize.set(1024, 1024);
   const sc = sun.shadow.camera; sc.left = -48; sc.right = 48; sc.top = 48; sc.bottom = -48; sc.near = 1; sc.far = 260;
   sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.06;
