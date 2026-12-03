@@ -643,19 +643,24 @@ export class Vehicles {
   drive(dt, input) {
     const c = this.car, u = fwdSpeed(c);
     if (input.hit("KeyE")) { if (Math.abs(u) > 3.2) { this.bail(); return true; } this.leaving = true; }
-    const W = input.down("KeyW", "ArrowUp"), S = input.down("KeyS", "ArrowDown"), ctl = this.ctl;
+    // keys are all-or-nothing; a controller's triggers squeeze (R2 throttle, L2 brake / reverse), its stick steers
+    const pad = input.pad && input.pad.on ? input.pad : null, ctl = this.ctl;
+    const aW = Math.max(input.down("KeyW", "ArrowUp") ? 1 : 0, pad ? pad.r2 : 0), aS = Math.max(input.down("KeyS", "ArrowDown") ? 1 : 0, pad ? pad.l2 : 0);
+    const W = aW > 0.04, S = aS > 0.04;
     // throttle and brakes; S at a stop is reverse, W while reversing brakes
     // the throttle is a key, but the foot isn't: it squeezes in over a fifth of a second and comes off quicker
     // (the brake pedal's pressure builds in the physics)
     let thr = 0;
     if (this.leaving) { thr = 0; ctl.brk = 1; ctl.rev = false; if (Math.abs(u) < 0.6) { this.leaving = false; this.exit(); return true; } }
-    else if (c.gear < 0) { ctl.rev = S || u < -0.5; thr = S ? 1 : 0; ctl.brk = W ? 1 : 0; if (W && u > -0.6) { ctl.rev = false; thr = 1; ctl.brk = 0; } }
-    else { thr = W ? 1 : 0; ctl.brk = S && u > 0.8 ? 1 : 0; ctl.rev = S && u <= 0.8; if (ctl.rev) { thr = 1; ctl.brk = 0; } }
+    else if (c.gear < 0) { ctl.rev = S || u < -0.5; thr = S ? aS : 0; ctl.brk = W ? aW : 0; if (W && u > -0.6) { ctl.rev = false; thr = aW; ctl.brk = 0; } }
+    else { thr = W ? aW : 0; ctl.brk = S && u > 0.8 ? aS : 0; ctl.rev = S && u <= 0.8; if (ctl.rev) { thr = aS; ctl.brk = 0; } }
     ctl.thr = thr > ctl.thr ? Math.min(thr, ctl.thr + dt * 5) : Math.max(thr, ctl.thr - dt * 9);
     if (ctl.thr < 0.02 && !thr) ctl.thr = 0;
     ctl.hand = input.down("Space"); c.brake = ctl.brk > 0.05 || (ctl.hand && Math.abs(u) > 1);
     // steering: tight lock at low speed, smoothly tapering as speed builds so turn radius varies with speed
-    const want = (input.down("KeyA", "ArrowLeft") ? 1 : 0) - (input.down("KeyD", "ArrowRight") ? 1 : 0); ctl.want = want;
+    let want = (input.down("KeyA", "ArrowLeft") ? 1 : 0) - (input.down("KeyD", "ArrowRight") ? 1 : 0);
+    if (pad && Math.abs(pad.lx) > 0.01) want = -Math.sign(pad.lx) * Math.pow(Math.abs(pad.lx), 1.35);   // a little finer round the centre
+    ctl.want = want;
     const v = Math.abs(u), maxLock = 0.82;
     const lock = maxLock / (1 + v * 0.05 + v * v * 0.0022);
     const beta = Math.abs(u) > 4 ? Math.atan2(c.vx * Math.cos(c.a) - c.vz * Math.sin(c.a), Math.abs(u)) : 0;

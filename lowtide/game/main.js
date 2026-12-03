@@ -27,6 +27,7 @@ import { HomeLife } from "./homelife.js?v=dev";
 import { StreetLife } from "./streetlife.js?v=dev";
 import { Drones, describe } from "./drones.js?v=dev";
 import { DebugMenu } from "./debug.js?v=dev";
+import { Feel } from "./feel.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
 import { PS1, configure, setPs1Grit, applyPS1, makeBlit, crunch } from "./ps1.js?v=dev";
 import { ROOMS_ON } from "./city/build.js?v=dev";
@@ -299,6 +300,8 @@ export async function start(o) {
   try { await street.load(); await street.makePeople(); } catch (e) { console.warn("Offshore: street life failed to load", e); }
   wrap(vehicles, "blast", (x, y, z) => street.blast(x, z));
   // the debug menu: hold 1 2 3 8 9 0 for three seconds
+  // the controller: haptics, adaptive triggers and the light bar (js/pad.js does the talking to the pad)
+  const feel = new Feel({ world, player, vehicles, life, arsenal, interiors, homeLife, get police() { return police; }, sfx: o.sfx });
   const debug = new DebugMenu({ root: o.hud, input, police, arsenal, life, player, hud, sky, advanceTime, getClock: clockStr });
   // five stars: the drones (loudspeakers with your description, a citywide siren, strike drones that dive at you)
   const PA = { female: true, pitch: 0.82, age: 45 };
@@ -581,6 +584,7 @@ export async function start(o) {
     raf = requestAnimationFrame(loop);
     if (fpsCap && last && now - last < 1000 / fpsCap - 3) return;   // low quality: a steady 30
     const dt = Math.min(fpsCap ? 0.07 : 0.05, (now - (last || now)) / 1000); last = now; t += dt;
+    if (window.LT_PAD) window.LT_PAD.poll();   // fresh sticks and buttons for this frame
     cull(dt); fpsTick(now); const w0 = performance.now();
     clockMin = (clockMin + dt / 2) % 1440; stats.played += dt;
     if (bulletcam.active) {
@@ -651,6 +655,7 @@ export async function start(o) {
     if (!input.locked || life.down || vehicles.driving) interiors.update(dt, { hit: () => false }, camera);
     rig.update(dt, input, player); interiors.watchCam(camera, dt); homeLife.cam(camera, dt);
     syncAtmosphere(dt, indoors);
+    feel.update(dt);
     hud.update(player, rig.yaw);
     { const m = Math.hypot(player.pos.x - px0, player.pos.z - pz0); if (m < 20) stats[inCar ? "drive" : "foot"] += m; }
     draw(); work.ms += performance.now() - w0; work.n++;
@@ -687,7 +692,7 @@ export async function start(o) {
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
     info() { return { calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage }; },
-    rig, world, arsenal, vehicles, traffic, life, gore, carry, get peds() { return peds; },
+    rig, world, arsenal, vehicles, traffic, life, gore, carry, homeLife, feel, get peds() { return peds; },
     __gfx: { renderer, scene, camera, THREE },   // for tests and map shots
   };
   window.__offshore = window.__lowtide = api;   // __lowtide kept for older scripts   // handy in the console; tests drive the player through it

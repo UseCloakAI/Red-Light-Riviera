@@ -34,6 +34,29 @@ Story Mode shows a loading screen, then drops you on Tideline Beach. Click to ca
 | Space | Jump |
 | Esc | Pause (the map tab shows where you are) |
 
+### Controllers
+
+Any pad the browser sees works (Xbox, PlayStation, generic), in the menus and in game, through `js/pad.js`. Sticks and triggers are analog: how far you push the left stick sets your pace, R2 and L2 squeeze the throttle and brake. `game/feel.js` turns what's happening into haptics, trigger resistance and the light bar.
+
+| Pad (PlayStation / Xbox) | On foot | Driving |
+|---|---|---|
+| Left stick | Move | Steer |
+| Right stick | Look | Look |
+| R2 / RT | Fire | Throttle |
+| L2 / LT | Aim | Brake, reverse |
+| Cross / A | Sprint | |
+| Square / X | Jump | Handbrake |
+| Triangle / Y | Use, enter car | Get out |
+| Circle / B | Melee | |
+| R1 / RB | Reload | Handbrake |
+| L1 / LB | Weapon wheel (hold) | |
+| D-pad left / right | Change weapon (switch target while aiming) | |
+| D-pad up / down | Flashlight / talk (hold) | Flashlight |
+| L3 / R3 | Hands up / lock on | |
+| Options, Create, touchpad | Pause, map, map | |
+
+Xbox and other pads get rumble for the big events (shots, crashes, gear changes, wheelspin, hits, the heartbeat), plus trigger rumble where the browser supports it. A DualSense gets the full set once it's paired in Settings > Controller (WebHID, so Chrome or Edge, one click, and it reconnects by itself after that): adaptive triggers (pedal resistance, wheelspin and ABS through the pedals, a gun trigger that breaks like a sear and goes slack when it's empty), the light bar (health, the heartbeat, police lights while you're wanted, stars on the player LEDs) and, over Bluetooth, HD haptics: footsteps that change with the ground, the engine's firing pulse, asphalt grain, tar seams, sand and pier planks under the tyres. HD haptics stream a 3 kHz waveform in report `0x32`, a reverse-engineered format (from [SAxense](https://github.com/egormanga/SAxense)), so they're marked experimental; if the pad refuses them, or it's on USB, it falls back to rumble emulation.
+
 Vela Keys is generated from a seed, so it's the same city every time. It has a 9 x 8 street grid of 64 m blocks across five districts (Downtown, Midtown, Port Salt, Tideline, Palm Square), plus Tideline Beach and the pier. Buildings are merged per material, and palms, lamps, containers and road markings are instanced, so the whole city draws in about 40 calls and 60k triangles. Street lights are faked with additive light pools, not real lights.
 
 If frames run long, quality steps down by itself: first resolution, then shadows. `window.__lowtide` exposes the player, camera rig and draw stats in the console.
