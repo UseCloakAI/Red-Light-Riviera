@@ -352,7 +352,8 @@ export function apartment(kit, F, W, D, R, o = {}) {
     sills(F, B.plain, 0, nb, bw, yb, trim, (k) => hasBalc(k));
     for (let k = 0; k < nb; k++) if (hasBalc(k)) {
       const c = (k + 0.5) * bw, a = c - 1.35, b = c + 1.35;
-      ledge(F, B.plain, a, b, -1.15, 0, yb + 0.02, yb + 0.18, C("#b5afa4"));
+      // balcony slab: front, top and underside only (its 16 cm ends sit behind the rails)
+      { const sc = C("#b5afa4"); F.box(B.plain, B.plain, a, b, -1.15, 0, yb + 0.02, yb + 0.18, sc, sc, 4, 4, "f"); F.under(B.plain, a, b, -1.15, 0, yb + 0.02, sc); }
       band(F, B.plain, a, -1.15, b, -1.15, yb + 0.18, yb + 1.05, rail);
       band(F, B.plain, a, 0, a, -1.15, yb + 0.18, yb + 1.05, rail); band(F, B.plain, b, -1.15, b, 0, yb + 0.18, yb + 1.05, rail);
     }
