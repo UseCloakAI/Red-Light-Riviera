@@ -419,6 +419,7 @@ export async function buildWorld(scene, opts = {}) {
 
     let r;
     const row = roomRows.length; roomRows.push(null); setBuilding(row + 1);
+    const triCount = () => { let n = 0; for (const k in B) n += B[k].p.length; return n / 9; }, tri0 = triCount();
     switch (c.t) {
       case "deco": r = TY.decoHotel(kit, F, W, D, R, { skirt }); break;
       case "motel": r = TY.motel(kit, F, W, D, R, { skirt }); specials.add("motel"); break;
@@ -442,6 +443,7 @@ export async function buildWorld(scene, opts = {}) {
       case "chopshop": r = TY.chopshop(kit, F, W, D, R, { skirt }); specials.add("chopshop"); break;
     }
     setBuilding(0);
+    map.tris = map.tris || {}; { const t = map.tris[c.t] || (map.tris[c.t] = [0, 0]); t[0] += triCount() - tri0; t[1]++; }   // dev stat: triangles per building type
 
     if (c.t === "phouse") c.t = "house";   // from here on it's laid out like any house (map footprint, yard, envelope)
     const big = c.t === "motel" || c.t === "gas" || c.t === "house";
@@ -467,15 +469,16 @@ export async function buildWorld(scene, opts = {}) {
       if (!dr.roller) {
         const fc = new THREE.Color("#2e2925"), sc = new THREE.Color("#9e988c");
         F.wall(B.entry, u - 0.6, v - 0.06, u + 0.6, v - 0.06, 0.06, 2.3, null, 1.2, 2.3);
-        F.box(B.plain, B.plain, u - 0.78, u - 0.6, v - 0.2, v, 0, 2.48, fc, fc, 8, 8);
-        F.box(B.plain, B.plain, u + 0.6, u + 0.78, v - 0.2, v, 0, 2.48, fc, fc, 8, 8);
-        F.box(B.plain, B.plain, u - 0.78, u + 0.78, v - 0.22, v, 2.3, 2.48, fc, fc, 8, 8);
+        // the frame: only the faces you can see (the backs sit in the wall; the jambs' tops sit under the header)
+        F.box(B.plain, null, u - 0.78, u - 0.6, v - 0.2, v, 0, 2.3, fc, null, 8, 8, "flr");
+        F.box(B.plain, null, u + 0.6, u + 0.78, v - 0.2, v, 0, 2.3, fc, null, 8, 8, "flr");
+        F.box(B.plain, B.plain, u - 0.78, u + 0.78, v - 0.22, v, 2.3, 2.48, fc, fc, 8, 8, "flr"); F.under(B.plain, u - 0.6, u + 0.6, v - 0.22, v, 2.3, fc);
         // the stoop's own foundation: only as deep as the ground right under it (the building's whole-lot skirt
         // depth made a tall dark pillar under every door on a slope)
         { const ys = [[u - 0.95, v - 0.7], [u + 0.95, v - 0.7], [u - 0.95, v], [u + 0.95, v]].map(([a, b]) => { const q = F.p(a, b, 0); return terrainY(q[0], q[2]); });
           const dep = F.o[1] - Math.min(...ys); if (dep > 0.05) F.skirt(B.concrete, u - 0.95, u + 0.95, v - 0.7, v, dep + 0.15); }
-        F.slab(B.concrete, B.concrete, u - 0.95, u + 0.95, v - 0.7, v, 0, 0.06, sc);
-        F.box(B.lamp, B.lamp, u - 0.12, u + 0.12, v - 0.3, v - 0.04, 2.62, 2.8, null, null, 8, 8);
+        F.box(B.concrete, B.concrete, u - 0.95, u + 0.95, v - 0.7, v, 0, 0.06, sc, sc, 4, 4, "flr");   // the step: no underside, no back
+        F.box(B.lamp, null, u - 0.12, u + 0.12, v - 0.3, v - 0.04, 2.62, 2.8, null, null, 8, 8, "flr"); F.under(B.lamp, u - 0.12, u + 0.12, v - 0.3, v - 0.04, 2.62, null);
       }
       const p = F.p(u, v - 1.4, 0);
       if (dr.face !== "none" && !dr.roller) {
@@ -768,6 +771,7 @@ export async function buildWorld(scene, opts = {}) {
         const p = at(e.pl, t), o = e.w / 2 + SIDEWALK - 0.45, x = p.x + p.nx * s * o, z = p.z + p.nz * s * o, a = Math.atan2(-p.nx * s, -p.nz * s);
         const r = R();
         if (inMarina(x, z) || nearPt(trees, x, z, 1.9) || nearPt(palms, x, z, 1.9) || lampGap(x, z) < 1.9) continue;
+        if (bocc.get(x, z) || bocc.get(x + p.nx * s * 1.2, z + p.nz * s * 1.2)) continue;   // not in front of an entrance or canopy
         const ty = terrainY(x, z);
         if (r < 0.28) { benches.push({ x, z, a }); grid.obb(x, z, 0.9, 0.3, -a, ty + 0.6, ty - 1); }
         else if (r < 0.56) { bins.push({ x, z, a, obj: grid.circle(x, z, 0.3, ty + 1.0, ty - 1) }); }
@@ -980,9 +984,14 @@ export async function buildWorld(scene, opts = {}) {
     for (const [u, v] of [[0, 0], [16, 0], [0, 12], [16, 12]]) grid.circle(CX0 + v + 0.45, z + u + 0.45, 0.75, 26);
   }
   for (const [x, z, r] of [[-370, -295, 8], [-348, -295, 6], [-370, 185, 7], [-345, 185, 5]]) {
-    if (occ.get(x, z) || mask.get(x, z)) continue;
-    TY.tank(kit, round(x, z, r), r, 9 + r, new THREE.Color("#CEC9C0"));
-    grid.circle(x, z, r, 14 + r);
+    // the nearest spot where the whole tank fits clear of buildings and roads (they used to vanish if a warehouse was in the way)
+    const free = (cx, cz) => { for (let k = 0; k < 16; k++) { const a = k / 16 * 6.283; for (const rr of [0, r * 0.6, r + 1.5]) { const qx = cx + Math.cos(a) * rr, qz = cz + Math.sin(a) * rr; if (occ.get(qx, qz) || mask.get(qx, qz) || land.get(qx, qz) !== 1) return false; } } return true; };
+    let spot = null;
+    for (let d = 0; d <= 36 && !spot; d += 3) for (let k = 0; k < Math.max(1, d * 2) && !spot; k++) { const a = k / Math.max(1, d * 2) * 6.283, cx = x + Math.cos(a) * d, cz = z + Math.sin(a) * d; if (free(cx, cz)) spot = [cx, cz]; }
+    if (!spot) continue;
+    const [tx, tz] = spot;
+    TY.tank(kit, round(tx, tz, r), r, 9 + r, new THREE.Color("#CEC9C0"));
+    grid.circle(tx, tz, r, 14 + r); occ.poly(Array.from({ length: 12 }, (_, k) => ({ x: tx + Math.cos(k / 12 * 6.283) * (r + 1), z: tz + Math.sin(k / 12 * 6.283) * (r + 1) })), 1);
   }
 
   // Connected Drivable Mainland Viaduct Bridge (approach ramp + steel truss span + MKPD barricade checkpoint)

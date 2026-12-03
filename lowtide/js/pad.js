@@ -1,0 +1,396 @@
+/* Controllers: every pad the browser can see, plus the DualSense's extras.
+
+   Input   The Gamepad API, for Xbox, PlayStation and generic pads alike. In the
+           menus the pad types arrow keys, Enter and Escape; in game it drives
+           window.__offshore.input directly (analog sticks and triggers, buttons as
+           key codes), so the game code reads one input whatever is in your hands.
+
+   Feel    One haptics model, three outputs. The game asks for taps (a footstep, a
+           gear change) and layers (the engine, the road) by frequency and strength:
+           - DualSense over Bluetooth, through WebHID: real HD haptics, a 3 kHz
+             stereo waveform streamed to the two voice-coil actuators (report 0x32,
+             layout from egormanga/SAxense, reverse engineered, so experimental).
+           - DualSense over USB, or if the HD stream is refused: the actuators in
+             rumble-emulation mode (report 0x31 / 0x02).
+           - Everything else (Xbox, DualShock 4, generic): dual-rumble through the
+             Gamepad API, plus trigger rumble on Xbox pads where the browser has it.
+           The subtle stuff (footsteps, tyre texture, the engine) is DualSense-only,
+           so an Xbox pad isn't buzzing all the time.
+
+   DualSense extras (WebHID, Chrome and Edge): adaptive trigger effects, the
+   light bar and the player LEDs. WebHID needs one click to pair (Settings >
+   Controller); after that the pad is opened again by itself on every visit.
+
+   window.LT_PAD is the whole API. game/feel.js is what drives it in game. */
+(function () {
+  "use strict";
+  var SET = window.LT_SET || { get: function () {}, on: function () {} };
+  function opt(k, d) { var v = SET.get(k); return v === undefined ? d : v; }
+  function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+  var now = function () { return performance.now(); };
+
+  /* ================= input ================= */
+  // standard mapping: 0 A/Cross 1 B/Circle 2 X/Square 3 Y/Triangle 4 LB/L1 5 RB/R1 6 LT/L2 7 RT/R2
+  // 8 View/Create 9 Menu/Options 10 L3 11 R3 12-15 D-pad up/down/left/right 16 Home/PS 17 touchpad
+  var pad = { gp: null, idx: -1, kind: "none", id: "", b: [], pb: [], lx: 0, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0, used: 0 };
+  var ctx = "menu", held = {}, rep = {}, live = false, lastFeel = 0, lookT = 0;
+  function kindOf(id) {
+    id = id.toLowerCase();
+    if ((/054c/.test(id) && /(0ce6|0df2)/.test(id)) || /dualsense/.test(id)) return "dualsense";
+    if (/054c/.test(id) || /dualshock|wireless controller/.test(id)) return "dualshock";
+    if (/xbox|xinput|045e/.test(id)) return "xbox";
+    return "generic";
+  }
+  function stick(x, y, dz) {   // radial dead zone, rescaled so it starts from zero at the edge
+    var m = Math.hypot(x, y); if (m < dz) return [0, 0];
+    var k = Math.min(1, (m - dz) / (1 - dz)) / m; return [x * k, y * k];
+  }
+  function pick() {
+    var list = navigator.getGamepads ? navigator.getGamepads() : [], best = null;
+    for (var i = 0; i < list.length; i++) { var g = list[i]; if (!g || !g.connected) continue; if (!best || g.timestamp > best.timestamp) best = g; }
+    return best;
+  }
+  var lastPoll = 0;
+  function poll() {
+    var t = now(); if (t - lastPoll < 3) return pad; lastPoll = t;
+    var g = pick();
+    if (!g) { if (pad.gp) { pad.gp = null; pad.kind = "none"; pad.id = ""; release(); emit(); } return pad; }
+    if (!pad.gp || pad.idx !== g.index || pad.id !== g.id) {
+      pad.idx = g.index; pad.id = g.id; pad.kind = kindOf(g.id); pad.gp = g; emit();
+      toast(label() + " connected" + (pad.kind === "dualsense" && !hid.dev && navigator.hid ? ". Pair it in Settings > Controller for HD haptics, adaptive triggers and the light bar" : ""));
+    }
+    pad.gp = g;
+    pad.pb = pad.b; pad.b = [];
+    for (var j = 0; j < 18; j++) { var bt = g.buttons[j]; pad.b[j] = bt ? (typeof bt === "object" ? bt.value : bt) : 0; }
+    var ax = g.axes, std = g.mapping === "standard";
+    var L = stick(ax[0] || 0, ax[1] || 0, 0.15), R = stick(ax[2] || 0, ax[3] || 0, 0.12);
+    pad.l2 = pad.b[6] || 0; pad.r2 = pad.b[7] || 0;
+    if (!std && ax.length >= 6) {   // a common non-standard layout (Firefox on Linux): triggers on axes 2 and 5
+      R = stick(ax[3] || 0, ax[4] || 0, 0.12);
+      pad.l2 = clamp((ax[2] + 1) / 2, 0, 1); pad.r2 = clamp((ax[5] + 1) / 2, 0, 1);
+    }
+    pad.lx = L[0]; pad.ly = L[1]; pad.rx = R[0]; pad.ry = R[1];
+    var any = Math.abs(pad.lx) + Math.abs(pad.ly) + Math.abs(pad.rx) + Math.abs(pad.ry) + pad.l2 + pad.r2 > 0.05;
+    for (var k = 0; k < 18; k++) if (pad.b[k] > 0.5) any = true;
+    if (any) pad.used = t;
+    route(t);
+    return pad;
+  }
+  function on(i) { return pad.b[i] > 0.5; }
+  function edge(i) { return pad.b[i] > 0.5 && !(pad.pb[i] > 0.5); }
+  function label() { return { dualsense: "DualSense", dualshock: "DualShock 4", xbox: "Xbox controller", generic: "Controller" }[pad.kind] || "Controller"; }
+
+  // in the menus the pad types keys (the menus, the creator and the pause screen all listen for them)
+  var MENU = { 0: "Enter", 1: "Escape", 3: "r", 4: "q", 5: "e", 8: "m", 9: "Escape", 12: "ArrowUp", 13: "ArrowDown", 14: "ArrowLeft", 15: "ArrowRight" };
+  var CODE = { Enter: "Enter", Escape: "Escape", r: "KeyR", q: "KeyQ", e: "KeyE", m: "KeyM", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight" };
+  function key(k, up) {
+    var ev = new KeyboardEvent(up ? "keyup" : "keydown", { key: k, code: CODE[k] || k, bubbles: true, cancelable: true });
+    var el = document.activeElement && document.activeElement !== document.body ? document.activeElement : document;
+    el.dispatchEvent(ev);
+  }
+  function menuNav(t) {
+    // the left stick works like the d-pad, with key repeat on both
+    var dir = { 12: on(12) || pad.ly < -0.6, 13: on(13) || pad.ly > 0.6, 14: on(14) || pad.lx < -0.6, 15: on(15) || pad.lx > 0.6 };
+    for (var s in MENU) {
+      var i = +s, down = i >= 12 ? dir[i] : on(i);
+      if (down && !rep[i]) { rep[i] = { t: t + 380 }; key(MENU[i]); }
+      else if (down && i >= 12 && t > rep[i].t) { rep[i].t = t + 95; key(MENU[i]); }
+      else if (!down && rep[i]) { rep[i] = null; key(MENU[i], true); }
+    }
+  }
+  function unrepeat() { for (var r in rep) if (rep[r]) { key(MENU[r], true); rep[r] = null; } }
+
+  // in game, buttons become key codes in input.keys (so the game's own consume-a-press tricks still work)
+  function binds() {
+    var aiming = pad.l2 > 0.3;
+    if (ctx === "ui") return { 0: ["Enter"], 1: ["Backspace"], 2: ["Space"], 3: ["KeyE"], 12: ["ArrowUp"], 13: ["ArrowDown"], 14: ["ArrowLeft"], 15: ["ArrowRight"] };
+    if (ctx === "dead") return { 0: ["Enter"], 2: ["Space"] };
+    if (ctx === "car") return { 2: ["Space"], 5: ["Space"], 3: ["KeyE"], 12: ["KeyL"] };
+    return {
+      0: ["ShiftLeft"], 1: ["KeyF"], 2: ["Space"], 3: ["KeyE"], 4: ["Tab"], 5: ["KeyR"], 6: ["Mouse2"], 7: ["Mouse0"],
+      10: ["KeyX"], 11: ["KeyQ"], 12: ["KeyL"], 13: ["KeyG"], 14: aiming ? ["KeyZ"] : [], 15: aiming ? ["KeyC"] : []
+    };
+  }
+  function release() {
+    var G = window.__offshore, inp = G && G.input;
+    for (var i in held) if (inp) held[i].forEach(function (c) { inp.keys.delete(c); inp.pressed.delete(c); });
+    held = {};
+    unrepeat();
+  }
+  function route(t) {
+    var G = window.__offshore, inp = G && G.input;
+    if (!(inp && inp.active)) {   // menus, pause, creator, loading
+      if (Object.keys(held).length) release();
+      if (inp) { inp.pad = null; inp._padLockSent = false; }
+      menuNav(t); return;
+    }
+    unrepeat();
+    if (pad.used > t - 50) live = true;
+    inp.padLive = live;
+    // the click-to-play card: a pad in hand doesn't need the mouse captured
+    if (live && !inp.mouseLock && inp.onLock && !inp._padLockSent) { inp._padLockSent = true; inp.onLock(true); }
+    inp.pad = { on: live, lx: pad.lx, ly: pad.ly, rx: pad.rx, ry: pad.ry, l2: pad.l2, r2: pad.r2, kind: pad.kind };
+    // look: the right stick turns the camera through the mouse path (so sensitivity, invert and aim slow-down apply)
+    var dt = lookT ? Math.min(0.05, (t - lookT) / 1000) : 0; lookT = t;
+    var m = Math.hypot(pad.rx, pad.ry);
+    if (m > 0) {
+      var curve = Math.pow(m, 1.7) / m, rate = 1500 * opt("padSens", 100) / 100;
+      inp.dx += pad.rx * curve * rate * dt; inp.dy += pad.ry * curve * rate * dt;
+    }
+    var B = binds();
+    for (var i = 0; i < 18; i++) {
+      var down = pad.b[i] > (i === 6 || i === 7 ? 0.3 : 0.5);
+      if (down && !held[i]) { held[i] = (B[i] || []).slice(); held[i].forEach(function (c) { inp.keys.add(c); }); }
+      else if (!down && held[i]) { held[i].forEach(function (c) { inp.keys.delete(c); inp.pressed.delete(c); }); delete held[i]; }
+    }
+    // d-pad left/right cycles weapons when you're not aiming
+    if (ctx === "foot" && pad.l2 <= 0.3) { if (edge(14)) inp.wheel -= 1; if (edge(15)) inp.wheel += 1; }
+    // Options pauses; Create/View and the touchpad open the map (the pause screen listens for keys)
+    if (edge(9)) key("Escape");
+    if (edge(8) || edge(17)) key("m");
+  }
+
+  /* ================= feel: one haptics model ================= */
+  var SR = 3000, FRAMES = 32;   // the HD stream: 3 kHz, 32 stereo frames (64 bytes) a packet
+  var voices = [], layers = {};
+  function gain() { return clamp(opt("padHaptics", 100) / 100, 0, 1.5); }
+  function hdActive() { return !!(hid.dev && hid.hd && opt("padHD", true)); }
+  // a tap: { f, f1 (sweep to), a 0..1, dur s, atk s, pan -1..1, type sine|noise|click, delay s, hd (DualSense only) }
+  function tap(o) {
+    var g = gain(); if (!g || (!pad.gp && !hid.dev) || (o.hd && !hid.dev)) return;
+    voices.push({ f: o.f || 80, f1: o.f1 || o.f || 80, a: clamp((o.a || 0.5) * g, 0, 1), dur: o.dur || 0.06, atk: o.atk || 0.003, pan: o.pan || 0, type: o.type || "sine", delay: o.delay || 0, t: 0, ph: 0, y: 0 });
+    if (voices.length > 32) voices.shift();
+  }
+  // a layer: held until changed; strength and pitch glide so it never clicks
+  function layer(name, f, a, pan, type, hd) {
+    var L = layers[name] || (layers[name] = { f: f, tf: f, a: 0, ta: 0, ph: 0, y: 0, pan: 0, type: type || "sine" });
+    L.tf = f; L.ta = (hd && !hid.dev) ? 0 : clamp(a * gain(), 0, 1); L.pan = pan || 0; if (type) L.type = type;
+  }
+  function quiet() { for (var k in layers) layers[k].ta = 0; }
+  function env(v) {
+    if (v.t < v.delay) return 0;
+    var t = v.t - v.delay; if (t >= v.dur) return 0;
+    return t < v.atk ? t / v.atk : Math.pow(1 - (t - v.atk) / Math.max(1e-3, v.dur - v.atk), 2);
+  }
+  function osc(o, f, h) {   // one sample of a voice or layer at frequency f
+    o.ph += f * h; if (o.ph > 1) o.ph -= Math.floor(o.ph);
+    if (o.type === "noise") { var k = 1 - Math.exp(-6.283 * f * h); o.y += k * ((Math.random() * 2 - 1) - o.y); return clamp(o.y * 2.2, -1, 1); }
+    if (o.type === "click") return o.ph < 0.5 ? 1 : -1;
+    return Math.sin(o.ph * 6.283);
+  }
+  function alive(v) { return v.t - v.delay < v.dur; }
+  // render n stereo frames into out (interleaved L,R, -1..1)
+  function render(n, out) {
+    var h = 1 / SR, k, L;
+    for (k in layers) { L = layers[k]; L.a0 = L.a; L.f0 = L.f; L.a1 = L.a + (L.ta - L.a) * 0.35; L.f1 = L.f + (L.tf - L.f) * 0.5; }
+    for (var i = 0; i < n; i++) {
+      var l = 0, r = 0, u = (i + 1) / n, s;
+      for (k in layers) {
+        L = layers[k]; L.a = L.a0 + (L.a1 - L.a0) * u; L.f = L.f0 + (L.f1 - L.f0) * u;
+        if (L.a < 0.002) continue;
+        s = osc(L, L.f, h) * L.a; l += s * Math.min(1, 1 - L.pan); r += s * Math.min(1, 1 + L.pan);
+      }
+      for (var j = 0; j < voices.length; j++) {
+        var v = voices[j]; v.t += h; var e = env(v); if (e <= 0) continue;
+        s = osc(v, v.f + (v.f1 - v.f) * ((v.t - v.delay) / v.dur), h) * v.a * e;
+        l += s * Math.min(1, 1 - v.pan); r += s * Math.min(1, 1 + v.pan);
+      }
+      out[i * 2] = Math.tanh(l * 1.2); out[i * 2 + 1] = Math.tanh(r * 1.2);
+    }
+    voices = voices.filter(alive);
+  }
+  // the same model as two rumble motors: low frequencies on the big one, high on the small one
+  function rumbleMix(dt) {
+    var strong = 0, weak = 0;
+    function add(f, a, type) {
+      var lo = clamp((150 - f) / 100, 0, 1); if (type === "noise") lo = Math.max(lo, 0.5);
+      strong += a * lo; weak += a * (1 - lo * 0.6);
+    }
+    for (var k in layers) { var L = layers[k]; L.a += (L.ta - L.a) * Math.min(1, dt * 20); L.f = L.tf; if (L.a > 0.01) add(L.f, L.a, L.type); }
+    for (var j = 0; j < voices.length; j++) { var v = voices[j]; v.t += dt; var e = env(v); if (e > 0) add(v.f, v.a * e, v.type); }
+    voices = voices.filter(alive);
+    return [clamp(strong, 0, 1), clamp(weak, 0, 1)];
+  }
+
+  /* ---- triggers and light: what the game wants; a pulse overrides for a moment ---- */
+  // a trigger: { mode: off|feedback|weapon|vibration, pos, str, start, end, amp, freq, buzz (Xbox trigger rumble 0..1) }
+  var OFF = { mode: "off" };
+  var trig = { l: OFF, r: OFF }, pulse = { l: null, r: null };
+  var light = { r: 25, g: 195, b: 177, n: 0, bright: 0 };
+  function trigNow(s) { var p = pulse[s]; if (p && now() < p.until) return p.d; pulse[s] = null; return trig[s]; }
+  // DualSense trigger effect encodings (after Nielk1's trigger effect generator): zones 0..9 along the pull, strengths 1..8
+  // feedback can also take zones: [10 strengths, 0 = free], a different resistance at each point of the pull
+  function effect(d) {
+    var e = new Uint8Array(11);
+    if (!d || d.mode === "off" || !opt("padTriggers", true)) { e[0] = 0x05; return e; }
+    if (d.mode === "feedback" && d.zones) {
+      var zs = 0, fs = 0;
+      for (var z = 0; z < 10; z++) { var v = d.zones[z] | 0; if (v > 0) { zs |= 1 << z; fs += clamp(v - 1, 0, 7) * Math.pow(8, z); } }
+      e[0] = 0x21; e[1] = zs & 255; e[2] = zs >> 8;
+      for (var q = 0; q < 4; q++) { e[3 + q] = Math.floor(fs / Math.pow(256, q)) % 256; }
+      return e;
+    }
+    if (d.mode === "feedback" || d.mode === "vibration") {
+      var pos = clamp(d.pos | 0, 0, 9), st = clamp(((d.mode === "vibration" ? d.amp : d.str) | 0) - 1, 0, 7), zones = 0, force = 0;
+      for (var i = pos; i < 10; i++) { zones |= 1 << i; force |= st << (3 * i); }
+      e[0] = d.mode === "feedback" ? 0x21 : 0x26; e[1] = zones & 255; e[2] = zones >> 8;
+      e[3] = force & 255; e[4] = (force >>> 8) & 255; e[5] = (force >>> 16) & 255; e[6] = (force >>> 24) & 255;
+      if (d.mode === "vibration") e[9] = clamp(d.freq | 0, 1, 255);
+      return e;
+    }
+    if (d.mode === "weapon") {   // resistance from start to end, then it breaks like a trigger sear
+      var a = clamp(d.start | 0, 2, 7), b = clamp(d.end | 0, a + 1, 8), ss = (1 << a) | (1 << b);
+      e[0] = 0x25; e[1] = ss & 255; e[2] = ss >> 8; e[3] = clamp((d.str | 0) - 1, 0, 7); return e;
+    }
+    e[0] = 0x05; return e;
+  }
+
+  /* ================= DualSense over WebHID ================= */
+  var hid = { dev: null, bt: false, hd: false, seq: 0, ctr: 0, first: true, last: "", lastT: 0, inflight: 0, t0: 0, sent: 0, timer: 0, motors: [0, 0] };
+  var CRC = (function () { var t = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(id, d, len) {   // Bluetooth output reports: CRC-32 over the 0xA2 header, the report id, then the data
+    var c = 0xFFFFFFFF; c = CRC[(c ^ 0xA2) & 255] ^ (c >>> 8); c = CRC[(c ^ id) & 255] ^ (c >>> 8);
+    for (var i = 0; i < len; i++) c = CRC[(c ^ d[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function putCrc(id, d) { var n = d.length - 4, k = crc32(id, d, n); d[n] = k & 255; d[n + 1] = (k >>> 8) & 255; d[n + 2] = (k >>> 16) & 255; d[n + 3] = (k >>> 24) & 255; }
+  function send(id, data) {
+    if (!hid.dev || hid.inflight > 10) return;
+    hid.inflight++;
+    hid.dev.sendReport(id, data).then(function () { hid.inflight--; }, function (e) {
+      hid.inflight--;
+      if (id === 0x32 && hid.hd) { hid.hd = false; console.warn("Offshore: HD haptics refused, using rumble emulation", e); toast("HD haptics aren't available here, so the DualSense is using rumble emulation"); emit(); }
+    });
+  }
+  // the 47-byte common block of the DualSense output report
+  function common() {
+    var c = new Uint8Array(47), lit = opt("padLight", true), rumble = !hdActive();
+    c[0] = (rumble ? 0x03 : 0) | 0x0C;               // compatible vibration + haptics select; both trigger effects
+    c[1] = 0x04 | 0x10;                              // light bar, player LEDs
+    c[2] = rumble ? hid.motors[1] : 0; c[3] = rumble ? hid.motors[0] : 0;   // right = the small motor, left = the big one
+    c.set(effect(trigNow("r")), 10); c.set(effect(trigNow("l")), 21);
+    c[38] = 0x04 | (hid.first ? 0x02 : 0);           // improved rumble emulation; light bar setup (once)
+    c[41] = hid.first ? 0x02 : 0;                    // fade out the pairing light so ours shows
+    c[42] = light.bright | 0;
+    c[43] = (lit ? [0, 0x04, 0x0A, 0x15, 0x1B, 0x1F][clamp(light.n | 0, 0, 5)] : 0) | 0x20;
+    c[44] = lit ? light.r : 0; c[45] = lit ? light.g : 0; c[46] = lit ? light.b : 0;
+    return c;
+  }
+  function sendState(force) {
+    if (!hid.dev) return;
+    var c = common(), sig = Array.prototype.join.call(c, ","), t = now();
+    if (!force && (sig === hid.last ? t - hid.lastT < 1000 : t - hid.lastT < (hdActive() ? 30 : 16))) return;
+    hid.last = sig; hid.lastT = t;
+    if (hid.bt) {
+      var d = new Uint8Array(77); d[0] = (hid.seq & 15) << 4; d[1] = 0x10; d.set(c, 2);
+      hid.seq = (hid.seq + 1) & 15; putCrc(0x31, d); send(0x31, d);
+    } else { var u = new Uint8Array(63); u.set(c, 0); send(0x02, u); }
+    hid.first = false;
+  }
+  // the HD stream: ~94 packets a second, each 32 frames of 3 kHz stereo, signed 8-bit
+  var buf = new Float32Array(FRAMES * 2);
+  function hdPacket() {
+    render(FRAMES, buf);
+    var d = new Uint8Array(141);
+    d[0] = (hid.ctr & 15) << 4;
+    d[1] = 0x91; d[2] = 7; d[3] = 0xFE; d[8] = 0xFF; d[9] = hid.ctr & 255;   // sub-packet 0x11: control, with the counter
+    d[10] = 0x92; d[11] = 64;                                                 // sub-packet 0x12: the samples
+    for (var i = 0; i < 64; i++) d[12 + i] = Math.round(clamp(buf[i], -1, 1) * 127) & 255;
+    hid.ctr = (hid.ctr + 1) & 255;
+    putCrc(0x32, d); send(0x32, d);
+  }
+  function pump() {
+    if (!hdActive()) return;
+    var due = Math.floor((now() - hid.t0) * SR / 1000 / FRAMES) - hid.sent;
+    if (due > 3) { hid.sent += due - 1; due = 1; }   // fell behind (a background tab): drop, don't pile up latency
+    while (due-- > 0) { hdPacket(); hid.sent++; }
+  }
+  function hasReport(dev, id) { return dev.collections.some(function (c) { return (c.outputReports || []).some(function (r) { return r.reportId === id; }); }); }
+  function openHID(dev) {
+    if (!dev || hid.dev === dev) return Promise.resolve();
+    return (dev.opened ? Promise.resolve() : dev.open()).then(function () {
+      hid.dev = dev; hid.bt = hasReport(dev, 0x31); hid.hd = hid.bt && hasReport(dev, 0x32); hid.first = true; hid.last = "";
+      // reading the calibration report wakes a Bluetooth pad into its full report mode
+      return (hid.bt ? dev.receiveFeatureReport(0x05).catch(function () {}) : Promise.resolve()).then(function () {
+        hid.t0 = now(); hid.sent = 0; clearInterval(hid.timer); hid.timer = setInterval(pump, 4);
+        sendState(true); emit();
+        toast("DualSense paired: " + (hid.hd ? "HD haptics" : "haptics") + ", adaptive triggers and light bar on");
+        tap({ f: 70, f1: 40, a: 0.5, dur: 0.12, pan: -0.7 }); tap({ f: 70, f1: 40, a: 0.5, dur: 0.12, pan: 0.7, delay: 0.14 });
+      });
+    }).catch(function (e) { console.warn("Offshore: couldn't open the DualSense", e); toast("Couldn't open the DualSense: " + ((e && e.message) || e)); });
+  }
+  function isDS(d) { return d.vendorId === 0x054c && (d.productId === 0x0ce6 || d.productId === 0x0df2); }
+  if (navigator.hid) {
+    navigator.hid.getDevices().then(function (l) { var d = l.filter(isDS)[0]; if (d) openHID(d); }).catch(function () {});
+    navigator.hid.addEventListener("connect", function (e) { if (isDS(e.device) && !hid.dev) openHID(e.device); });
+    navigator.hid.addEventListener("disconnect", function (e) { if (e.device === hid.dev) { hid.dev = null; clearInterval(hid.timer); emit(); toast("DualSense disconnected"); } });
+    // leave the pad as we found it: triggers loose, nothing buzzing
+    addEventListener("pagehide", function () { if (!hid.dev) return; trig.l = trig.r = OFF; pulse.l = pulse.r = null; hid.motors = [0, 0]; voices = []; quiet(); sendState(true); });
+  }
+  function pair() {   // must run inside a click or a real key press (WebHID's rule)
+    if (!navigator.hid) { toast(window.isSecureContext ? "This browser has no WebHID. Use Chrome or Edge for the DualSense extras" : "WebHID needs https or localhost"); return Promise.resolve(false); }
+    return navigator.hid.requestDevice({ filters: [{ vendorId: 0x054c, productId: 0x0ce6 }, { vendorId: 0x054c, productId: 0x0df2 }] })
+      .then(function (l) { return l.length ? openHID(l[0]).then(function () { return true; }) : false; })
+      .catch(function (e) { if (e && e.name === "SecurityError") toast("Browsers only allow pairing from a click or a keyboard press: click Pair a DualSense with the mouse"); return false; });
+  }
+
+  /* ================= the frame ================= */
+  var rumbleT = 0, lastR = [0, 0], lastTick = now();
+  function tick() {
+    requestAnimationFrame(tick);
+    var t = now(), dt = Math.min(0.1, (t - lastTick) / 1000); lastTick = t;
+    poll();
+    // nobody driving the feel (menus, paused, loading): let it all go and show the brand colour
+    if (t - lastFeel > 250) { quiet(); trig.l = trig.r = OFF; light.r = 25; light.g = 195; light.b = 177; light.n = 0; light.bright = 0; ctx = "menu"; }
+    if (hdActive()) { hid.motors = [0, 0]; sendState(false); return; }
+    var m = rumbleMix(dt);
+    if (hid.dev) { hid.motors = [Math.round(m[0] * 255), Math.round(m[1] * 255)]; sendState(false); return; }
+    // the Gamepad API (Xbox, DualShock 4, generic, and a DualSense nobody has paired)
+    var g = pad.gp, act = g && g.vibrationActuator; if (!act || !act.playEffect) return;
+    var k = gain(), tl = (trigNow("l").buzz || 0) * k, tr = (trigNow("r").buzz || 0) * k;
+    var active = m[0] > 0.02 || m[1] > 0.02 || tl > 0 || tr > 0;
+    var changed = Math.abs(m[0] - lastR[0]) + Math.abs(m[1] - lastR[1]) > 0.04;
+    if (active ? !(changed || tl || tr || t - rumbleT > 80) : !(lastR[0] || lastR[1])) return;
+    rumbleT = t; lastR = active ? m : [0, 0];
+    var p, fx = act.effects || [];
+    if (active && fx.indexOf && fx.indexOf("trigger-rumble") >= 0 && opt("padTriggers", true))
+      p = act.playEffect("trigger-rumble", { duration: 140, strongMagnitude: lastR[0], weakMagnitude: lastR[1], leftTrigger: clamp(tl, 0, 1), rightTrigger: clamp(tr, 0, 1) });
+    else if (active) p = act.playEffect("dual-rumble", { duration: 140, strongMagnitude: lastR[0], weakMagnitude: lastR[1] });
+    else p = act.reset ? act.reset() : act.playEffect("dual-rumble", { duration: 1, strongMagnitude: 0, weakMagnitude: 0 });
+    if (p && p.catch) p.catch(function () {});
+  }
+  requestAnimationFrame(tick);
+  addEventListener("gamepadconnected", function () { lastPoll = 0; poll(); });
+  addEventListener("gamepaddisconnected", function () { lastPoll = 0; poll(); });
+
+  /* ---- a small toast, in the game's type ---- */
+  var toastEl = null, toastT = 0;
+  function toast(msg) {
+    if (!document.body) return;
+    if (!toastEl) {
+      toastEl = document.createElement("div");
+      toastEl.style.cssText = "position:fixed;left:50%;bottom:6vh;transform:translateX(-50%);z-index:9999;padding:.7em 1.2em;background:rgba(7,9,12,.86);color:#F7F2EA;font:500 14px/1.3 Chivo,system-ui,sans-serif;letter-spacing:.02em;border-left:3px solid #19C3B1;pointer-events:none;opacity:0;transition:opacity .3s;max-width:80vw";
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent = msg; toastEl.style.opacity = "1";
+    clearTimeout(toastT); toastT = setTimeout(function () { toastEl.style.opacity = "0"; }, 4200);
+  }
+  var subs = [];
+  function emit() { subs.forEach(function (f) { try { f(api.state()); } catch (e) { console.warn(e); } }); }
+
+  var api = window.LT_PAD = {
+    poll: poll, pair: pair, tap: tap, layer: layer, quiet: quiet,
+    // the game says it's driving the feel this frame, and what you're doing: foot, car, ui or dead
+    frame: function (c) { lastFeel = now(); ctx = c || "foot"; },
+    triggers: function (l, r) { if (l) trig.l = l; if (r) trig.r = r; },
+    triggerPulse: function (side, d, ms) { pulse[side] = { d: d, until: now() + (ms || 80) }; },
+    light: function (r, g, b, bright) { light.r = clamp(r | 0, 0, 255); light.g = clamp(g | 0, 0, 255); light.b = clamp(b | 0, 0, 255); if (bright !== undefined) light.bright = bright; },
+    leds: function (n) { light.n = n; },
+    live: function () { return !!pad.gp && pad.used > now() - 15000; },
+    get kind() { return pad.kind; },
+    get hd() { return hdActive(); },
+    get paired() { return !!hid.dev; },
+    state: function () { return { kind: pad.kind, name: pad.gp ? label() : "None", paired: !!hid.dev, bt: hid.bt, hd: hdActive(), webhid: !!navigator.hid }; },
+    on: function (f) { subs.push(f); }
+  };
+})();

@@ -117,6 +117,59 @@ export function shotgunModel() {
   return g;
 }
 
+/* ---------------- confetti mode: the toys (Settings > Gore > Confetti) ----------------
+   Same origins, axes and hand points as the real ones, so every pose and aim works unchanged. */
+const plastic = (c) => new THREE.MeshLambertMaterial({ color: c });
+function toyBox(g, w, h, d, m, x, y, z, rx = 0) { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.x = rx; o.castShadow = true; g.add(o); return o; }
+function toyCyl(g, r0, r1, l, m, x, y, z, seg = 10) { const o = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, l, seg).rotateX(Math.PI / 2), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; }
+// water pistol: orange body, a teal tank on top, a yellow trigger, a little nozzle
+export function waterPistolModel() {
+  const g = new THREE.Group(), body = plastic(0xff7a1a), tank = plastic(0x22c4d8), yel = plastic(0xffd23f);
+  const slide = toyBox(g, 0.034, 0.036, 0.17, body, 0, 0.046, 0.05);
+  toyBox(g, 0.028, 0.03, 0.1, tank, 0, 0.078, 0.03);
+  toyCyl(g, 0.008, 0.01, 0.04, yel, 0, 0.046, 0.15);
+  toyBox(g, 0.03, 0.1, 0.04, body, 0, -0.03, -0.02, 0.3);
+  toyBox(g, 0.008, 0.026, 0.008, yel, 0, 0.004, 0.03, -0.3);
+  g.userData.muzzle = new THREE.Vector3(0, 0.046, 0.175); g.userData.port = new THREE.Vector3(0, 0.08, 0.03); g.userData.slide = slide;
+  return g;
+}
+// super soaker: a long neon body, a big orange tank on top, a pump fore-end
+export function soakerModel() {
+  const g = new THREE.Group(), body = plastic(0x6cff3a), tank = plastic(0xff8a1a), pur = plastic(0x8a3cff), yel = plastic(0xffd23f);
+  toyBox(g, 0.05, 0.07, 0.5, body, 0, 0.035, 0.15);
+  toyCyl(g, 0.055, 0.055, 0.3, tank, 0, 0.11, 0.08, 12);
+  toyCyl(g, 0.012, 0.016, 0.16, yel, 0, 0.04, 0.47);
+  toyBox(g, 0.045, 0.12, 0.05, pur, 0, -0.04, -0.03, 0.25);
+  toyBox(g, 0.05, 0.08, 0.2, body, 0, -0.005, -0.25);
+  const pump = new THREE.Group(); g.add(pump); toyBox(pump, 0.058, 0.05, 0.13, pur, 0, 0.0, 0.31);
+  g.userData = { muzzle: new THREE.Vector3(0, 0.04, 0.56), port: new THREE.Vector3(0, 0.16, 0.08), butt: new THREE.Vector3(0, -0.01, -0.35),
+    grip: new THREE.Vector3(0, -0.035, -0.045), pump: new THREE.Vector3(0, 0.0, 0.31), pumpMesh: pump };
+  return g;
+}
+// Tung Tung Sahur: a wooden log with a face, swung like a bat (knob at the origin, along +z)
+export function tungModel() {
+  const g = new THREE.Group(), wood = plastic(0xb07a44), dark = plastic(0x5a3a20), white = new THREE.MeshBasicMaterial({ color: 0xffffff }), black = new THREE.MeshBasicMaterial({ color: 0x111111 });
+  toyCyl(g, 0.05, 0.06, 0.62, wood, 0, 0, 0.42);
+  toyCyl(g, 0.02, 0.022, 0.16, dark, 0, 0, 0.06);
+  for (let i = 0; i < 4; i++) toyCyl(g, 0.061, 0.061, 0.008, dark, 0, 0, 0.18 + i * 0.13);   // the grain rings
+  // the face, looking up the swing
+  for (const x of [-0.022, 0.022]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), white); e.position.set(x, 0.055, 0.62); g.add(e); const p = new THREE.Mesh(new THREE.SphereGeometry(0.007, 6, 4), black); p.position.set(x, 0.067, 0.625); g.add(p); }
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.006, 0.01), black); mouth.position.set(0, 0.058, 0.56); g.add(mouth);
+  for (const x of [-0.065, 0.065]) { const arm = toyCyl(g, 0.008, 0.008, 0.09, dark, x, 0, 0.5); arm.rotation.y = x > 0 ? 0.8 : -0.8; }
+  return g;
+}
+// a sheet of paper (it replaces the machete): A4, gently curled, blade along +z, edge toward +x
+export function paperModel() {
+  const g = new THREE.Group(), c = document.createElement("canvas"); c.width = 32; c.height = 48; const x = c.getContext("2d");
+  x.fillStyle = "#fbfaf4"; x.fillRect(0, 0, 32, 48); x.fillStyle = "#9cc0e8"; for (let y = 6; y < 48; y += 4) x.fillRect(0, y, 32, 1); x.fillStyle = "#e88"; x.fillRect(5, 0, 1, 48);
+  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide });
+  for (const [x0, ry] of [[-0.05, 0.12], [0.05, -0.12]]) { const o = new THREE.Mesh(new THREE.PlaneGeometry(0.105, 0.42).rotateX(-Math.PI / 2).translate(x0, 0, 0.3), m); o.rotation.z = ry; g.add(o); }
+  const grip = toyBox(g, 0.03, 0.03, 0.1, plastic(0xffd23f), 0, 0, 0.06);
+  g.userData.steel = null; return g;
+}
+export const FUN_NAMES = { pistol: "Water Pistol", shotgun: "Super Soaker", melee: "Tung Tung Sahur", machete: "Paper" };
+
 /* ---------------- effects ---------------- */
 const flashTex = () => canvasTex(128, (c, s) => {
   const r = s / 2, grd = c.createRadialGradient(r, r, 0, r, r, r);
@@ -368,6 +421,23 @@ export class Arsenal {
       this.models[id] = m;
     }
     this.flashT = 0;
+    // confetti mode's toys, built up front and swapped in by setFun()
+    this.realModels = this.models; this.funModels = {};
+    for (const [id, make] of [["pistol", waterPistolModel], ["shotgun", soakerModel]]) { const m = make(); m.visible = false; scene.add(m); m.userData.flash = new THREE.Group(); m.add(m.userData.flash); this.funModels[id] = m; }
+    this.realBat = this.bat; this.realBlade = this.blade;
+    this.funBat = tungModel(); this.funBat.visible = false; scene.add(this.funBat);
+    this.funBlade = paperModel(); this.funBlade.visible = false; scene.add(this.funBlade);
+    this.fun = false;
+    // the sounds go through here: in confetti mode the guns squirt, the log goes "tung", the paper rustles
+    const S = this.sfx || {}, call = (k, ...a) => S[k] && S[k](...a);
+    this._sfx = S;
+    this._funSfx = new Proxy(S, { get: (t, k) => ({
+      shot: (d, p) => call("squirt", d, p), boom: (d, p) => call("soak", d, p), pump: () => call("plasticPump"), reload: () => call("refill"), shellIn: () => call("plasticPump"), shell: () => {},
+      swing: (kind, d) => (kind === "bat" && this.weapon && this.weapon.blade ? call("paper", false, d) : call("swing", kind, d)),
+      punch: (kind, d) => (kind === "bat" ? (this.weapon && this.weapon.blade ? call("paper", true, d) : call("tung", d)) : call("punch", kind, d)),
+      impact: (kind, d, p) => (kind === "flesh" ? call("party", d, p) : call("splash", d, p))
+    })[k] || t[k] });
+    delete this.sfx; Object.defineProperty(this, "sfx", { get: () => (this.fun ? this._funSfx : this._sfx), configurable: true });
     this.fx = new Fx(scene);
     this.target = new THREE.Vector3(); this.aimDir = new THREE.Vector3(0, 0, 1); this.over = null;
     player.afterPose = (dt) => this.pose(dt);
@@ -375,6 +445,18 @@ export class Arsenal {
     this.hudSync();
   }
   emit(e) { if (this.on) this.on(e); }
+  // Settings > Gore > Confetti: the PG arsenal (models, names, sounds, water instead of muzzle flash and bullet holes)
+  setFun(on) {
+    on = !!on; if (on === this.fun) return;
+    for (const m of Object.values(this.models)) m.visible = false;
+    this.bat.visible = false; this.blade.visible = false;
+    this.fun = on;
+    this.models = on ? this.funModels : this.realModels;
+    this.bat = on ? this.funBat : this.realBat; this.blade = on ? this.funBlade : this.realBlade;
+    for (const w of this.slots) if (w) w.name = on ? FUN_NAMES[w.id] || WEAPONS[w.id].name : WEAPONS[w.id].name;
+    if (this.hud.root) this.hud.root.classList.toggle("fun", on);
+    this.hudSync();
+  }
   get weapon() { return this.slots[this.cur]; }
   get gun() { const w = this.weapon; return w ? this.models[w.id] : null; }
   equip(i) {
@@ -855,9 +937,16 @@ export class Arsenal {
     }
 
     // the gun goes off
-    const fl = g.userData.flash; fl.visible = true; this.flashT = 0.045; fl.rotation.z = Math.random() * 6.28; fl.scale.setScalar(0.8 + Math.random() * 0.5);
-    this.fx.puff(muzzle, shots[0][1].clone().multiplyScalar(0.7), w.pellets > 1 ? 0.6 : 0.35, 0.9, 0xb8b2a8, 0.3);
-    if (w.id === "shotgun") { this.spent = true; this.pumpT = 0.0001; } else this.eject("brass");
+    if (this.fun) {   // a jet of water, no flash, no brass
+      const dirW = shots[0][1];
+      this.fx.sparks(muzzle, w.pellets > 1 ? 30 : 14, dirW, w.pellets > 1 ? 9 : 7, 0x8fd8ff, 0.55);
+      this.fx.puff(muzzle, dirW.clone().multiplyScalar(2.5), w.pellets > 1 ? 0.5 : 0.25, 0.5, 0xd8f4ff, 0.35);
+      if (w.id === "shotgun") this.pumpT = 0.0001;
+    } else {
+      const fl = g.userData.flash; fl.visible = true; this.flashT = 0.045; fl.rotation.z = Math.random() * 6.28; fl.scale.setScalar(0.8 + Math.random() * 0.5);
+      this.fx.puff(muzzle, shots[0][1].clone().multiplyScalar(0.7), w.pellets > 1 ? 0.6 : 0.35, 0.9, 0xb8b2a8, 0.3);
+      if (w.id === "shotgun") { this.spent = true; this.pumpT = 0.0001; } else this.eject("brass");
+    }
     this.kick = 1; this.bloom = Math.min(0.03, this.bloom + 0.012);
     this.rig.recoil += w.recoil + Math.random() * w.recoil * 0.5; this.rig.yaw += (Math.random() - 0.5) * w.recoil * 0.4;
     if (w.pellets > 1 ? this.sfx.boom : this.sfx.shot) (w.pellets > 1 ? this.sfx.boom : this.sfx.shot)(0, 0);
@@ -886,7 +975,8 @@ export class Arsenal {
           const r = this.peds.damage(pd, { point: pt, dir: dd, normal: nrm, damage: w.damage, head: true, zone: "head", bone, from, byPlayer: true, force: 6.5 });
           if (this.hud.hitmark) this.hud.hitmark(r === "dead", true, false);
           if (this.sfx.impact) this.sfx.impact("flesh", 0, 0);
-          this.fx.puff(pt, dd.clone().multiplyScalar(1.4), 0.55, 0.9, 0x5a0808, 0.75); this.fx.sparks(pt, 10, dd, 3, 0x4a0606, 0.5);
+          if (this.fun) this.fx.sparks(pt, 12, dd, 3, 0x8fd8ff, 0.5);
+          else { this.fx.puff(pt, dd.clone().multiplyScalar(1.4), 0.55, 0.9, 0x5a0808, 0.75); this.fx.sparks(pt, 10, dd, 3, 0x4a0606, 0.5); }
         };
         if (this.onHeadshot(hit, dd, muzzle.clone(), apply)) { cine = true; continue; }
         headMark = true;
@@ -912,12 +1002,16 @@ export class Arsenal {
           head: isHead, zone: decap ? "head" : z, bone: hit.bone, decap,
           from: this.player.pos, force, byPlayer: true
         });
-        this.fx.puff(hit.point, to.clone().multiplyScalar(0.6), decap ? 0.55 : 0.24, decap ? 0.8 : 0.45, 0x4a0c0c, 0.6);
-        this.fx.sparks(hit.point, decap ? 10 : 4, to, decap ? 3.2 : 1.6, 0x3a0606, 0.4);
+        if (this.fun) this.fx.sparks(hit.point, 8, to, 2.4, 0x8fd8ff, 0.4);
+        else {
+          this.fx.puff(hit.point, to.clone().multiplyScalar(0.6), decap ? 0.55 : 0.24, decap ? 0.8 : 0.45, 0x4a0c0c, 0.6);
+          this.fx.sparks(hit.point, decap ? 10 : 4, to, decap ? 3.2 : 1.6, 0x3a0606, 0.4);
+        }
         if (sounds++ < 2 && this.sfx.impact) this.sfx.impact("flesh", hit.t, 0);
         if (r !== "body" && (markPri[r] || 0) > (markPri[marked] || 0)) marked = r;
       } else if (hit.t < w.range) {
         const n = hit.normal, sand = hit.kind === "sand";
+        if (this.fun) { this.fx.sparks(hit.point, 10, n, 2.2, 0x8fd8ff, 0.45); this.fx.puff(hit.point.clone().addScaledVector(n, 0.05), n.clone().multiplyScalar(0.6), 0.3, 0.5, 0xd8f4ff, 0.4); if (sounds++ < 2 && this.sfx.impact) this.sfx.impact("hard", hit.t, 0); continue; }
         if (!sand) this.fx.hole(hit.point, n);
         this.fx.puff(hit.point.clone().addScaledVector(n, 0.05), n.clone().multiplyScalar(0.8), sand ? 0.5 : 0.35, sand ? 1.1 : 0.8, sand ? 0xcdb48a : 0x9a948a, w.pellets > 1 ? 0.3 : 0.5);
         this.fx.sparks(hit.point, sand ? 8 : 5, n, sand ? 1.4 : 2.4, sand ? 0x5a4a30 : 0xffb050, sand ? 0.5 : 0.18);
@@ -972,7 +1066,7 @@ export class Arsenal {
     for (const [id, m] of Object.entries(this.models)) m.visible = show && !!B && !!w && w.id === id;
     this.bat.visible = show && !!B && !!w && !!w.melee && !w.blade;
     this.blade.visible = show && !!B && !!w && !!w.blade;
-    if (this.bloody > 0) { this.bloody = Math.max(0, this.bloody - dt * 0.01); this.blade.userData.steel.color.setHex(0x9a9da2).lerp(_bloodC, 0.75 * Math.min(1, this.bloody * 1.4)); }
+    if (this.bloody > 0 && this.blade.userData.steel && !this.fun) { this.bloody = Math.max(0, this.bloody - dt * 0.01); this.blade.userData.steel.color.setHex(0x9a9da2).lerp(_bloodC, 0.75 * Math.min(1, this.bloody * 1.4)); }
     if (!B || !show) return;
     if (!w || w.melee) return this.poseMelee(B, w, dt);
     const a = this.aim, up = _up.set(0, 1, 0), yaw = this.player.yaw, fwd = _f.set(Math.sin(yaw), 0, Math.cos(yaw));

@@ -738,6 +738,8 @@ export async function spawnPeds(scene, world, o = {}) {
     },
     // a round/blow/blast hit someone. Returns "dead", "incap", "hurt", or "body"
     damage(pd, hit) {
+      // below Full gore nothing comes off: a decapitating hit is just a lethal headshot
+      if (hit.decap && !(gore && gore.dismember)) hit = { ...hit, decap: false };
       const zone = hit.zone || (hit.head ? "head" : "chest");
       const isHead = zone === "head" || !!hit.head;
       const nrm = hit.normal || (hit.dir ? hit.dir.clone().negate() : new THREE.Vector3(0, 0, 1));
@@ -760,13 +762,14 @@ export async function spawnPeds(scene, world, o = {}) {
       // the machete: aimed at the neck it takes the head clean off; a limb comes off if they're down, it kills, or it bites deep
       if (hit.blade && pd.B) {
         const wasDead = pd.dead, isLimb = zone === "armL" || zone === "armR" || zone === "legL" || zone === "legR";
-        if ((zone === "head" || zone === "neck") && !pd.headless) {
+        const cut = !!(gore && gore.dismember);
+        if ((zone === "head" || zone === "neck") && !pd.headless && cut) {
           if (!wasDead) { pd.hp = 0; die(pd, { ...hit, zone: "neck", decap: true, force: 2.5 }); if (sfx.rattle) setTimeout(() => sfx.rattle(pd.voice, distTo(pd)), 250); }
           else if (pd.rag) { pd.rag.impulse(hit.point, hit.dir, 2.5, "neck"); pd.rag.sleep = 0; }
           if (gore) gore.sever(pd, "head", "root", { dir: hit.dir, fx: this.fx, speed: 2.4 });
           return wasDead ? "body" : "dead";
         }
-        if (isLimb && gore && (wasDead || pd.incap || pd.down > 0 || pd.hp - hit.damage <= 0 || R() < 0.3)) {
+        if (isLimb && cut && (wasDead || pd.incap || pd.down > 0 || pd.hp - hit.damage <= 0 || R() < 0.3)) {
           let res = "body";
           if (!wasDead) {
             if (pd.hp - hit.damage <= 0) { pd.hp = 0; die(pd, { ...hit, zone, force: 2.5 }); res = "dead"; if (Math.random() < 0.8) scream(pd, true); }

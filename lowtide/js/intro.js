@@ -432,7 +432,9 @@
       }
     });
   }
-  function clickToPlay(on) { $(".clickplay").classList.toggle("on", on); }
+  // a controller in hand doesn't need the mouse captured, so no "click to play" card
+  function clickToPlay(on) { if (on && window.LT_PAD && LT_PAD.live()) on = false; $(".clickplay").classList.toggle("on", on); }
+  if (window.LT_PAD) LT_PAD.on(function () { if (state === "pause" && tab === 3) renderSettings(); });
   function onLock(locked) {
     if (locked) { clickToPlay(false); return; }
     if (state === "game") openPause(0);   // Esc releases the mouse: that's the pause button
@@ -613,9 +615,18 @@
     { k: "shake", label: "Camera shake", bool: true },
     { k: "motionBlur", label: "Motion blur", bool: true, note: "Slight directional & speed blur when turning fast or sprinting" },
     { k: "subtitles", label: "Subtitles", bool: true },
+    { k: "gore", label: "Gore", choice: [["full", "Full"], ["medium", "Medium"], ["low", "Low"], ["confetti", "Confetti"], ["none", "None"]], note: "Full: as real as it gets. Medium: blood only. Low: wounds, little blood. Confetti: a party (and toy weapons). None: nothing" },
     { k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High"], ["low", "Low"], ["verylow", "Very Low"]], note: "Auto detects Chromebooks & slow GPUs and targets 60 FPS (drops to 30 if needed)" },
     { k: "ps1", label: "PS1 look", bool: true, note: "Crisp nearest-neighbour PS1 textures & retro shading (zero screen gridlines or wobble)" },
     { k: "fps", label: "Show FPS", bool: true },
+    { act: "pad", label: function () { var s = window.LT_PAD ? LT_PAD.state() : null; return !s ? "Controller" : s.paired ? "DualSense paired" : "Pair a DualSense"; },
+      note: function () { var s = window.LT_PAD ? LT_PAD.state() : null; if (!s) return ""; if (s.paired) return (s.bt ? "Bluetooth" : "USB") + ": " + (s.hd ? "HD haptics" : "rumble emulation") + ", adaptive triggers, light bar. Click to pair another";
+        return (s.kind !== "none" ? s.name + " connected. " : "Xbox and other pads work as they are. ") + (s.webhid ? "Click (or press Enter on the keyboard) to unlock HD haptics, adaptive triggers and the light bar" : "DualSense extras need Chrome or Edge"); } },
+    { k: "padSens", label: "Controller look speed", min: 30, max: 300, step: 10, fmt: function (v) { return (v / 100).toFixed(1) + "x"; } },
+    { k: "padHaptics", label: "Controller vibration", min: 0, max: 150, step: 10, fmt: function (v) { return v ? v + "%" : "Off"; } },
+    { k: "padTriggers", label: "Adaptive triggers", bool: true, note: "DualSense trigger resistance; trigger rumble on Xbox pads" },
+    { k: "padLight", label: "Controller light bar", bool: true, note: "Health, the heartbeat and your wanted level, on the DualSense" },
+    { k: "padHD", label: "HD haptics", bool: true, note: "Experimental, DualSense over Bluetooth: streams real haptic waveforms (footsteps, road texture). Off uses rumble emulation" },
     { act: "tips", label: "Show tips again" },
     { act: "reset", label: "Restore defaults" }
   ], ssel = 0;
@@ -630,7 +641,8 @@
     var ul = $(".settings");
     ul.innerHTML = SROWS.map(function (r, i) {
       var right = r.act ? "" : '<span class="sv"><button data-d="-1" aria-label="Less">‹</button><em>' + sval(r) + '</em><button data-d="1" aria-label="More">›</button></span>';
-      return '<li data-i="' + i + '" class="' + (i === ssel ? "sel" : "") + (r.act ? " act" : "") + '"><div>' + r.label + (r.note ? "<small>" + r.note + "</small>" : "") + "</div>" + right + "</li>";
+      var lab = typeof r.label === "function" ? r.label() : r.label, note = typeof r.note === "function" ? r.note() : r.note;
+      return '<li data-i="' + i + '" class="' + (i === ssel ? "sel" : "") + (r.act ? " act" : "") + '"><div>' + lab + (note ? "<small>" + esc(note) + "</small>" : "") + "</div>" + right + "</li>";
     }).join("");
     var cur = ul.querySelector("li.sel"); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
   }
@@ -638,6 +650,7 @@
     var r = SROWS[i]; if (!r) return;
     if (r.act === "tips") { try { localStorage.removeItem("lowtide_tips"); } catch (e) { /* */ } LT.ui.select(); r.label = "Tips will show again"; renderSettings(); return; }
     if (r.act === "reset") { LT_SET.reset(); LT.ui.select(); renderSettings(); return; }
+    if (r.act === "pad") { LT.ui.select(); if (window.LT_PAD) LT_PAD.pair().then(renderSettings); return; }
     var v = LT_SET.get(r.k);
     if (r.bool) v = !v;
     else if (r.choice) { var k = 0; r.choice.forEach(function (c, j) { if (c[0] === v) k = j; }); v = r.choice[(k + (d || 1) + r.choice.length) % r.choice.length][0]; }
