@@ -509,22 +509,88 @@ export function makeKit(R) {
   M.glass = new THREE.MeshLambertMaterial({ color: 0x7fa2ba, emissive: 0x1c2c3c, vertexColors: true });
   M.lamp = new THREE.MeshBasicMaterial({ color: 0xffd9a0, vertexColors: true });
   M.water = new THREE.MeshLambertMaterial({ color: 0x3b8ea2, emissive: 0x0b2d38 });
-  const B = Object.fromEntries(Object.keys(M).map((k) => [k, { p: [], n: [], u: [], c: [], r: [] }]));
+  // wall-mounted decals: pulled toward the camera in depth so they win against the wall at any distance
+  for (const k of ["signs", "blades", "lamp", "door", "entry", "glass", "water"]) Object.assign(M[k], { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  for (const k in M) M[k].name = k;   // kit key on every material: makes tools/zfight reports readable
+  const B = Object.fromEntries(Object.keys(M).map((k) => [k, { p: [], n: [], u: [], c: [], r: [], ds: M[k].side === THREE.DoubleSide }]));
+  resetZf();
   return { M, B, T, signs, blades };
 }
 
 /* ---------- the builder ---------- */
 const WHITE = new THREE.Color(1, 1, 1);
+/* Z-fight rule (see CLAUDE.md): two faces never share a plane. Exterior detail that sits ON another
+   surface stands off it by at least ZF_OUT (depth precision at 300 m with near 0.2 is ~2.7 cm),
+   or uses a polygonOffset material (DECAL below). */
+export const ZF_OUT = 0.04;
 let BLD = 0;
 export function setBuilding(i) { BLD = i; }
+/* Exterior z-fight guard. Every quad emit() lays down is registered by plane (normal + offset) with its
+   in-plane rectangle. When a new quad overlaps an earlier one in the same plane (same facing, or either
+   on a DoubleSide material, whose back shows), the SMALLER of the two (the trim, fin, panel or band, never
+   the facade) is pushed out along its own normal by ZF_OUT, repeated until it is clear. Buffers are still
+   plain arrays at this point, so an earlier quad can be moved too. See CLAUDE.md "Z-fighting". */
+let ZF_REG = new Map();
+export function resetZf() { ZF_REG = new Map(); }
+const zfKey = (n, c) => Math.round(n[0] * 40) + "," + Math.round(n[1] * 40) + "," + Math.round(n[2] * 40) + "," + Math.floor(c / 0.05);
+function zfFrame(n) {
+  const t1 = Math.abs(n[1]) > 0.9 ? [1, 0, 0] : norm([-n[2], 0, n[0]]);
+  return [t1, cross(n, t1)];
+}
+function zfRect(P, t1, t2) {
+  const a = P.map((v) => v[0] * t1[0] + v[1] * t1[1] + v[2] * t1[2]), b = P.map((v) => v[0] * t2[0] + v[1] * t2[1] + v[2] * t2[2]);
+  return [Math.min(...a), Math.max(...a), Math.min(...b), Math.max(...b)];
+}
+function zfFind(q) {
+  const [nx, ny, nz] = q.n;
+  for (const flip of [1, -1]) {
+    const n = [nx * flip, ny * flip, nz * flip], c = q.c * flip;
+    for (let k = -1; k <= 1; k++) {
+      const L = ZF_REG.get(zfKey(n, c + k * 0.05)); if (!L) continue;
+      for (const o of L) {
+        if (o === q) continue;
+        const dot = o.n[0] * q.n[0] + o.n[1] * q.n[1] + o.n[2] * q.n[2];
+        if (Math.abs(dot) < 0.999 || (dot < 0 && !o.B.ds && !q.B.ds)) continue;
+        if (Math.abs(o.c - q.c * Math.sign(dot)) > ZF_OUT * 0.95) continue;
+        // compare rectangles in o's frame
+        const r = dot > 0 ? q.r : zfRect(q.P, o.t1, o.t2);
+        const ox = Math.min(r[1], o.r[1]) - Math.max(r[0], o.r[0]), oy = Math.min(r[3], o.r[3]) - Math.max(r[2], o.r[2]);
+        if (ox > 0.01 && oy > 0.01) return o;
+      }
+    }
+  }
+  return null;
+}
+function zfAdd(q) { const k = zfKey(q.n, q.c); let L = ZF_REG.get(k); if (!L) ZF_REG.set(k, L = []); L.push(q); }
+function zfDel(q) { const L = ZF_REG.get(zfKey(q.n, q.c)); if (L) { const i = L.indexOf(q); if (i >= 0) L.splice(i, 1); } }
+function zfMove(q) {   // push quad q out along its normal by ZF_OUT (vertices already in its buffer)
+  zfDel(q);
+  const [nx, ny, nz] = q.n, o = ZF_OUT, p = q.B.p;
+  for (let i = q.i0; i < q.i0 + 18; i += 3) { p[i] += nx * o; p[i + 1] += ny * o; p[i + 2] += nz * o; }
+  q.P = q.P.map((v) => [v[0] + nx * o, v[1] + ny * o, v[2] + nz * o]); q.c += o;
+  zfAdd(q);
+}
+function zfPlace(q) {
+  for (let it = 0; it < 6; it++) {
+    const o = zfFind(q); if (!o) break;
+    zfMove(o.area < q.area ? o : q);
+  }
+}
+
 export function emit(B, a, b, c, d, n, uv, col, aoBot = 1, aoTop = 1) {
   col = col || WHITE;
+  const i0 = B.p.length;
   const verts = [[a, uv[0], aoBot], [b, uv[1], aoBot], [c, uv[2], aoTop], [a, uv[0], aoBot], [c, uv[2], aoTop], [d, uv[3], aoTop]];
   for (const [v, t, k] of verts) {
     B.p.push(v[0], v[1], v[2]); B.n.push(n[0], n[1], n[2]); B.u.push(t[0], t[1]);
     B.c.push(col.r * k, col.g * k, col.b * k);
     if (B.r) B.r.push(BLD);
   }
+  const nl = Math.hypot(n[0], n[1], n[2]); if (nl < 0.5) return;
+  const nn = [n[0] / nl, n[1] / nl, n[2] / nl], [t1, t2] = zfFrame(nn), P = [a, b, c, d], r = zfRect(P, t1, t2);
+  const area = (r[1] - r[0]) * (r[3] - r[2]); if (area < 1e-4) return;
+  const q = { B, i0, n: nn, c: nn[0] * a[0] + nn[1] * a[1] + nn[2] * a[2], P, r, t1, t2, area };
+  zfAdd(q); zfPlace(q);
 }
 export function tri(B, a, b, c, n, uv, col) {
   col = col || WHITE;
@@ -564,8 +630,8 @@ export class Frame {
   // concrete foundation skirt extending down into sloped terrain (prevents floating buildings on hills)
   skirt(B, u0, u1, v0, v1, depth = 4.5, col) {
     if (depth <= 0.05) return;
-    const c = col || new THREE.Color(0x7d7970);
-    this.box(B, null, u0, u1, v0, v1, -depth, 0.05, c, null, 4, 4);
+    const c = col || new THREE.Color(0x7d7970), o = ZF_OUT;   // a plinth just proud of the facade: never coplanar with the walls above
+    this.box(B, null, u0 - o, u1 + o, v0 - o, v1 + o, -depth, 0.05, c, null, 4, 4);
   }
   top(B, u0, u1, v0, v1, y, col, s = 8) {
     const a = this.p(u0, v1, y), b = this.p(u1, v1, y), c = this.p(u1, v0, y), d = this.p(u0, v0, y);
@@ -607,7 +673,9 @@ export class Frame {
   slab(Bw, Bt, u0, u1, v0, v1, y0, y1, col) { this.box(Bw, Bt, u0, u1, v0, v1, y0, y1, col, col, 4, 4); this.under(Bt || Bw, u0, u1, v0, v1, y0, col); }
   awning(B, u0, u1, v, y, out, drop, col) {
     const a = this.p(u0, v, y), b = this.p(u1, v, y), c = this.p(u1, v - out, y - drop), d = this.p(u0, v - out, y - drop);
-    const n = norm(cross(sub(b, a), sub(d, a))); emit(B, d, c, b, a, n.map((x) => -x), [[0, 0], [(u1 - u0) / 2, 0], [(u1 - u0) / 2, 1], [0, 1]], col);
+    const n = norm(cross(sub(b, a), sub(d, a))), k = -ZF_OUT, lo = (p) => [p[0] + n[0] * k, p[1] + n[1] * k, p[2] + n[2] * k];
+    // the underside is its own sheet a few cm below the top one: two sheets in one plane on a DoubleSide material z-fight
+    emit(B, lo(d), lo(c), lo(b), lo(a), n.map((x) => -x), [[0, 0], [(u1 - u0) / 2, 0], [(u1 - u0) / 2, 1], [0, 1]], col);
     emit(B, a, b, c, d, n, [[0, 0], [(u1 - u0) / 2, 0], [(u1 - u0) / 2, 1], [0, 1]], col);
     const fr = [this.p(u0, v - out, y - drop), this.p(u1, v - out, y - drop), this.p(u1, v - out, y - drop - 0.35), this.p(u0, v - out, y - drop - 0.35)];
     emit(B, fr[3], fr[2], fr[1], fr[0], this.d(0, -1), [[0, 0.85], [(u1 - u0) / 2, 0.85], [(u1 - u0) / 2, 1], [0, 1]], col);
