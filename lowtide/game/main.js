@@ -224,6 +224,7 @@ export async function start(o) {
     arsenal.aimMode = S.aimMode || "partial";
     arsenal.aimStrength = (S.aimStrength ?? 80) / 100;
     arsenal.aimZone = S.aimZone || "chest";
+    gore.mode = S.gore || "full"; arsenal.setFun(gore.mode === "confetti");   // Settings > Gore
     if (!subsOn && hud.subEl) hud.subEl.classList.remove("on");
   });
   // fast travel: haze thins with altitude so the island reads from the sky
