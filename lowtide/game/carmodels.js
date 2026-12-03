@@ -351,8 +351,8 @@ export function buildModel(m, fine = 0.22) {
   P.box(bumpW, 0.15, 0.1, 0, m.clear + 0.11, zEnd + 0.01, bumpC, bumpP).userData.tag = "bumperF";
   P.box(bumpW, 0.15, 0.1, 0, m.clear + 0.11, zTail - 0.01, m.kind === "coupe" ? BODY : TRIM, m.kind === "coupe" ? PAINT : 0).userData.tag = "bumperR";
   const gY = m.lamps.head[1] - 0.02, fz = (y) => faceZ(m, y, true) + 0.008, rz = (y) => faceZ(m, y, false) - 0.008;
-  P.box(m.W * 0.44, 0.13, 0.03, 0, gY, fz(gY), [0.05, 0.05, 0.055]);
-  for (const k of [0.04, 0.0, -0.04]) P.box(m.W * 0.42, 0.012, 0.02, 0, gY + k, fz(gY) + 0.01, CHROME);
+  P.box(m.W * 0.44, 0.13, 0.03, 0, gY, fz(gY), [0.05, 0.05, 0.055]).userData.tag = "grille";
+  for (const k of [0.04, 0.0, -0.04]) P.box(m.W * 0.42, 0.012, 0.02, 0, gY + k, fz(gY) + 0.01, CHROME).userData.tag = "grille";
   const py = m.clear + 0.24, ty0 = m.lamps.tail[1] - 0.2;
   P.box(0.32, 0.1, 0.02, 0, py, Math.max(fz(py), zEnd + 0.055), [0.92, 0.9, 0.84]).userData.tag = "bumperF";
   P.box(0.32, 0.1, 0.02, 0, ty0, Math.min(rz(ty0), zTail - 0.055), [0.92, 0.9, 0.84]).userData.tag = "plateR";
@@ -366,7 +366,7 @@ export function buildModel(m, fine = 0.22) {
   P.add(new THREE.CylinderGeometry(0.032, 0.032, 0.18, 6).rotateX(Math.PI / 2).translate(-hw * 0.55, m.clear + 0.05, zTail - 0.04), [0.3, 0.3, 0.32]);
   // lamps: flush headlamps, tail lamps (the brake lights are fleet's), indicators
   const [, hy, hx] = m.lamps.head, [, ty, tx] = m.lamps.tail, hz = faceZ(m, hy, true) + 0.012, tz = faceZ(m, ty, false) - 0.012;
-  for (const s of [-1, 1]) { P.box(0.36, 0.13, 0.04, s * hx, hy, hz, [1, 0.96, 0.86], 0, 1).userData.tag = "head" + (s > 0 ? 0 : 1); P.box(0.38, 0.15, 0.03, s * hx, hy, hz - 0.015, CHROME); P.box(0.11, 0.08, 0.04, s * (hx + 0.23), hy - 0.02, hz - 0.01, [1, 0.55, 0.1], 0, 0); }
+  for (const s of [-1, 1]) { P.box(0.36, 0.13, 0.04, s * hx, hy, hz, [1, 0.96, 0.86], 0, 1).userData.tag = "head" + (s > 0 ? 0 : 1); P.box(0.38, 0.15, 0.03, s * hx, hy, hz - 0.015, CHROME).userData.tag = "headB" + (s > 0 ? 0 : 1); P.box(0.11, 0.08, 0.04, s * (hx + 0.23), hy - 0.02, hz - 0.01, [1, 0.55, 0.1], 0, 0).userData.tag = "sigF" + (s > 0 ? 0 : 1); }
   for (const s of [-1, 1]) P.box(0.4, 0.14, 0.04, s * tx, ty, tz, [0.45, 0.04, 0.03], 0, 0).userData.tag = "tail" + (s > 0 ? 0 : 1);
   // liveries: the cruiser's bar mount, push bar, and door shields (on D so they swing with both doors!), the cab's roof sign & door stripe
   if (police) {
@@ -444,9 +444,9 @@ function details(m, P, D, V, o) {
   // side repeaters behind the front arches
   for (const s of [-1, 1]) P.box(0.02, 0.04, 0.09, s * (hw + 0.006), m.clear + 0.5, m.axle[0] - R - 0.22, AMBER, 0, 1);
   // tail lamps: a reversing lamp in each, a dark housing round it
-  for (const s of [-1, 1]) { P.box(0.11, 0.08, 0.025, s * (tx - 0.13), ty, tz - 0.012, [0.86, 0.86, 0.82]); P.box(0.44, 0.17, 0.025, s * tx, ty, tz + 0.014, DARK); }
+  for (const s of [-1, 1]) { P.box(0.11, 0.08, 0.025, s * (tx - 0.13), ty, tz - 0.012, [0.86, 0.86, 0.82]).userData.tag = "tailB" + (s > 0 ? 0 : 1); P.box(0.44, 0.17, 0.025, s * tx, ty, tz + 0.014, DARK).userData.tag = "tailB" + (s > 0 ? 0 : 1); }
   // round headlamps on the working ones: a chrome ring round a round lens
-  if (ST.round) for (const s of [-1, 1]) { P.add(new THREE.CylinderGeometry(0.105, 0.105, 0.025, 10).rotateX(Math.PI / 2).translate(s * hx, hy, hz + 0.012), [1, 0.97, 0.88], 0, 1).userData.tag = "head" + (s > 0 ? 0 : 1); P.add(new THREE.TorusGeometry(0.11, 0.016, 4, 10).translate(s * hx, hy, hz + 0.022), CHROME); }
+  if (ST.round) for (const s of [-1, 1]) { P.add(new THREE.CylinderGeometry(0.105, 0.105, 0.025, 10).rotateX(Math.PI / 2).translate(s * hx, hy, hz + 0.012), [1, 0.97, 0.88], 0, 1).userData.tag = "head" + (s > 0 ? 0 : 1); P.add(new THREE.TorusGeometry(0.11, 0.016, 4, 10).translate(s * hx, hy, hz + 0.022), CHROME).userData.tag = "headB" + (s > 0 ? 0 : 1); }
   // chrome strip down the side (cleanly segmented around wheel arches and attached to doors!)
   if (ST.chrome) sideStrip(m.clear + 0.42, 0.024, 0.014, CHROME);
   if (ST.antenna) P.bar(V(-hr * 0.5, c.roof, roofR + 0.12), V(-hr * 0.5, c.roof + 0.42, roofR - 0.05), 0.012, TRIM);

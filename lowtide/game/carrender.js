@@ -37,6 +37,7 @@ function own(g) {
   out.userData = { shell: g.userData.shell, ranges: g.userData.ranges, orig: g.attributes.position.array.slice() };
   out.boundingSphere = g.boundingSphere.clone(); return out;
 }
+const PRESS = /^(head|tail|sigF|grille|bumper|plate)/;
 // a little noise, the same for the same point (so shared corners move together and nothing cracks)
 const hash = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
 
@@ -62,7 +63,7 @@ class Detail {
     this.group.add(bm, gm, this.pivot, this.pivot2);
     for (const o of [bm, gm, dm, dg, dm2, dg2]) o.frustumCulled = false;
     fleet.scene.add(this.group);
-    this.lamps = { head0: true, head1: true, tail0: true, tail1: true };
+    this.lamps = { head0: true, head1: true, tail0: true, tail1: true, sigF0: true, sigF1: true };
     this.panes = G.glass.userData.ranges.map((r) => ({ ...r, ok: true }));
     this.doorPanes = G.doorGlass.userData.ranges.map((r) => ({ ...r, ok: true }));
     this.doorPanes2 = G.doorGlass2.userData.ranges.map((r) => ({ ...r, ok: true }));
@@ -78,7 +79,7 @@ class Detail {
   /* a blow at p (car space), pushing along dir (car space, into the car), closing speed v (m/s), how hard
      relative to this car (k ~ the other mass over both). Returns what broke: { glass, lamps } */
   hit(p, dir, v, k = 0.5) {
-    const out = { glass: 0, lamps: [] };
+    const out = { glass: 0, lamps: [], pops: [], parts: [] };
     if (v < 1.5) return out;
     const R = Math.min(1.45, 0.38 + v * 0.045), D = Math.min(0.5, (v - 1.2) * 0.034 * (0.6 + k * 0.8));
     const scrape = v > 3.5;
@@ -102,6 +103,18 @@ class Detail {
       }
       if (any) { P.needsUpdate = true; g.attributes.color.needsUpdate = true; g.attributes.aPaint.needsUpdate = true; }
     }
+    // lamps, grille, signals and trim press in with the panel they sit on (rigid: they shift as one piece)
+    for (const r of this.body.userData.ranges) {
+      if (!r.tag || !PRESS.test(r.tag) || this.gone.has("b" + r.start)) continue;
+      const off = r.off || (r.off = [0, 0, 0]), cx = r.c[0] + off[0], cy = r.c[1] + off[1], cz = r.c[2] + off[2];
+      const d = Math.sqrt((cx - p.x) ** 2 + ((cy - p.y) * 1.25) ** 2 + (cz - p.z) ** 2); if (d >= R) continue;
+      const f = 1 - d / R, w = f * f * (3 - 2 * f), push = D * w * 0.85;
+      let ex = off[0] + dir.x * push, ey = off[1] + dir.y * push, ez = off[2] + dir.z * push; const el = Math.hypot(ex, ey, ez);
+      if (el > 0.45) { const q = 0.45 / el; ex *= q; ey *= q; ez *= q; }
+      const dx = ex - off[0], dy = ey - off[1], dz = ez - off[2], A = this.body.attributes.position.array;
+      for (let i = r.start; i < r.start + r.count; i++) { A[i * 3] += dx; A[i * 3 + 1] += dy; A[i * 3 + 2] += dz; }
+      off[0] = ex; off[1] = ey; off[2] = ez; this.body.attributes.position.needsUpdate = true;
+    }
     // glass near a hard hit goes
     if (v > 6.5) {
       for (const [list, g] of [[this.panes, this.glass], [this.doorPanes, this.doorGlass], [this.doorPanes2, this.doorGlass2]]) for (const pn of list) {
@@ -112,10 +125,26 @@ class Detail {
     // lamps
     if (v > 4) for (const r of this.body.userData.ranges) {
       if (!r.tag || !this.lamps[r.tag]) continue;
-      if (Math.hypot(r.c[0] - p.x, r.c[1] - p.y, r.c[2] - p.z) < 0.55 + v * 0.02) { this.lamps[r.tag] = false; for (const r2 of this.body.userData.ranges) if (r2.tag === r.tag) this.dark(r2); out.lamps.push(r.tag); }
+      const o = r.off || [0, 0, 0];
+      if (Math.hypot(r.c[0] + o[0] - p.x, r.c[1] + o[1] - p.y, r.c[2] + o[2] - p.z) < 0.55 + v * 0.02) {
+        this.lamps[r.tag] = false; for (const r2 of this.body.userData.ranges) if (r2.tag === r.tag) this.dark(r2); out.lamps.push(r.tag);
+        // a hard enough hit knocks the lens out and it bursts (small shards, a puff of sparks)
+        if (v > 8.5 || (this.knock[r.tag] = (this.knock[r.tag] || 0) + v) > 16) {
+          const part = this.detach(r.tag); if (part) { part.burst = true; out.parts.push(part); out.pops.push(part.c.clone()); }
+          if (v > 14) { const b = this.detach(r.tag.replace(/^head|^tail/, (m) => m + "B")); if (b) out.parts.push(b); }
+        }
+      }
+    }
+    // grille and bezels: crushed in by a frontal hit, torn off by a hard one
+    if (v > 6) for (const tag of ["grille", "headB0", "headB1", "tailB0", "tailB1"]) {
+      if (this.gone.has(tag)) continue;
+      let rr = null; for (const r of this.body.userData.ranges) if (r.tag === tag) { rr = r; break; } if (!rr) continue;
+      const o = rr.off || [0, 0, 0];
+      if (Math.hypot(rr.c[0] + o[0] - p.x, (rr.c[1] + o[1] - p.y) * 1.2, rr.c[2] + o[2] - p.z) > 0.7 + v * 0.02) continue;
+      this.knock[tag] = (this.knock[tag] || 0) + v;
+      if (v > 13 || this.knock[tag] > 26) { const part = this.detach(tag); if (part) { part.burst = tag === "grille"; out.parts.push(part); if (tag === "grille") out.pops.push(part.c.clone()); } }
     }
     // parts that come off: a bumper (and the plate on it) under one hard hit or enough knocks, a mirror on a swipe
-    out.parts = [];
     if (v > 5) {
       const zh = this.G.half[1];
       for (const tag of ["bumperF", "bumperR"]) {
@@ -143,7 +172,7 @@ class Detail {
     for (const [k, g, r] of ok) {
       this.gone.add(k + r.start);
       const A = g.attributes.position.array, O = g.userData.orig;
-      for (let i = r.start; i < r.start + r.count; i++) for (let j = 0; j < 3; j++) { const x = O[i * 3 + j]; if (x < lo[j]) lo[j] = x; if (x > hi[j]) hi[j] = x; }
+      for (let i = r.start; i < r.start + r.count; i++) for (let j = 0; j < 3; j++) { const x = A[i * 3 + j]; if (x < lo[j]) lo[j] = x; if (x > hi[j]) hi[j] = x; }
       if (!col) { const C = g.attributes.color.array, pa = g.attributes.aPaint.array[r.start]; col = new THREE.Color(C[r.start * 3], C[r.start * 3 + 1], C[r.start * 3 + 2]); if (pa > 0.5) col.multiply(this.mat.userData.u.uPaint.value); }
       for (let i = r.start; i < r.start + r.count; i++) { A[i * 3] = r.c[0]; A[i * 3 + 1] = r.c[1]; A[i * 3 + 2] = r.c[2]; }
       g.attributes.position.needsUpdate = true;
@@ -333,7 +362,7 @@ export class Fleet {
       // indicators: front and back on the side it's turning (+1 right is -x), both for hazards
       if (c.ind && (!vlow || d2 < 45 * 45) && blink(c.i || 0) && !c.charred && ni + 4 <= this.inds.instanceMatrix.count) {
         const [fx, fy, fz] = G.ind[0], [rx, ry, rz] = G.ind[1], sides = c.ind === 2 ? [1, -1] : [c.ind < 0 ? 1 : -1];
-        for (const s of sides) for (const [x, y, z] of [[fx * s, fy, fz + 0.01], [rx * s, ry, rz - 0.01]]) { _l.compose(_v.set(x, y, z), _q.identity(), _p.set(0.13, 0.09, 0.05)); _m.multiplyMatrices(M, _l); this.inds.setMatrixAt(ni++, _m); }
+        for (const s of sides) for (const [x, y, z] of [[fx * s, fy, fz + 0.01], [rx * s, ry, rz - 0.01]]) { const idx = s > 0 ? 0 : 1; if (lamps && (z === rz - 0.01 ? !lamps["tail" + idx] : !lamps["sigF" + idx])) continue; _l.compose(_v.set(x, y, z), _q.identity(), _p.set(0.13, 0.09, 0.05)); _m.multiplyMatrices(M, _l); this.inds.setMatrixAt(ni++, _m); }
       }
       // the police: red and blue taking turns (off while on calm ambient patrol; steady while parked with siren off)
       if (c.cop && (!c.patrol || c.siren) && nbar < 24) {

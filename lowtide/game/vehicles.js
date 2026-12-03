@@ -139,6 +139,11 @@ export class Vehicles {
     const broke = d.hit(lp, ln, v, k);
     // anything knocked off falls to the road as its own piece
     if (broke.parts && this.damage) for (const part of broke.parts) { const wp = part.c.clone().applyMatrix4(_m); this.damage.shed(wp, part.size, part.col, c.vx * 0.6 - n[0] * 2, c.vz * 0.6 - n[1] * 2, c.a); if (this.sfx.impact) this.sfx.impact("hard", Math.hypot(wp.x - this.player.pos.x, wp.z - this.player.pos.z), 0); }
+    if (broke.parts && broke.parts.some((q) => q.burst) && this.sfx.glass) this.sfx.glass(0.35);
+    if (broke.pops && this.fx) for (const pt of broke.pops) {   // a lamp or grille bursting: a small shower of sparks and shards
+      const wp = pt.clone().applyMatrix4(_m); this.fx.sparks(wp, 8, new THREE.Vector3(n[0] * -1, 0.8, n[1] * -1), 3.2, 0xfff2c0, 0.4);
+      for (let i = 0; i < 3; i++) this.damage && this.damage.shed(wp, [0.05, 0.03, 0.05], new THREE.Color(0xdfeaf2), c.vx * 0.6 + (Math.random() - 0.5) * 4, c.vz * 0.6 + (Math.random() - 0.5) * 4, Math.random() * 6);
+    }
     if (broke.glass && this.sfx.glass) this.sfx.glass(Math.min(1, 0.4 + broke.glass * 0.25));
     if (broke.glass && this.fx) this.fx.sparks(new THREE.Vector3(p[0], py + 0.4, p[1]), 10 + broke.glass * 6, new THREE.Vector3(n[0] * -1, 0.6, n[1] * -1), 2.5, 0xbfe2ff, 0.5);
     // wheels that take a hard knock bend
