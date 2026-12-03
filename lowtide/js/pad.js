@@ -37,8 +37,8 @@
   function kindOf(id) {
     id = id.toLowerCase();
     if ((/054c/.test(id) && /(0ce6|0df2)/.test(id)) || /dualsense/.test(id)) return "dualsense";
+    if (/xbox|xinput|045e/.test(id)) return "xbox";   // before the next line: Xbox pads are "Wireless Controller" too
     if (/054c/.test(id) || /dualshock|wireless controller/.test(id)) return "dualshock";
-    if (/xbox|xinput|045e/.test(id)) return "xbox";
     return "generic";
   }
   function stick(x, y, dz) {   // radial dead zone, rescaled so it starts from zero at the edge
@@ -54,9 +54,9 @@
   function poll() {
     var t = now(); if (t - lastPoll < 3) return pad; lastPoll = t;
     var g = pick();
-    if (!g) { if (pad.gp) { pad.gp = null; pad.kind = "none"; pad.id = ""; release(); emit(); } return pad; }
+    if (!g) { if (pad.gp) { pad.gp = null; pad.kind = "none"; pad.id = ""; release(); setGlyphMode("kb"); emit(); } return pad; }
     if (!pad.gp || pad.idx !== g.index || pad.id !== g.id) {
-      pad.idx = g.index; pad.id = g.id; pad.kind = kindOf(g.id); pad.gp = g; emit();
+      pad.idx = g.index; pad.id = g.id; pad.kind = kindOf(g.id); pad.gp = g; glyphSig = ""; emit();
       toast(label() + " connected" + (pad.kind === "dualsense" && !hid.dev && navigator.hid ? ". Pair it in Settings > Controller for HD haptics, adaptive triggers and the light bar" : ""));
     }
     pad.gp = g;
@@ -72,7 +72,7 @@
     pad.lx = L[0]; pad.ly = L[1]; pad.rx = R[0]; pad.ry = R[1];
     var any = Math.abs(pad.lx) + Math.abs(pad.ly) + Math.abs(pad.rx) + Math.abs(pad.ry) + pad.l2 + pad.r2 > 0.05;
     for (var k = 0; k < 18; k++) if (pad.b[k] > 0.5) any = true;
-    if (any) pad.used = t;
+    if (any) { pad.used = t; setGlyphMode("pad"); }
     route(t);
     return pad;
   }
@@ -340,6 +340,7 @@
     requestAnimationFrame(tick);
     var t = now(), dt = Math.min(0.1, (t - lastTick) / 1000); lastTick = t;
     poll();
+    glyphAll(false);   // context changed (on foot / in a car / a menu): the same key can be a different button
     // nobody driving the feel (menus, paused, loading): let it all go and show the brand colour
     if (t - lastFeel > 250) { quiet(); trig.l = trig.r = OFF; light.r = 25; light.g = 195; light.b = 177; light.n = 0; light.bright = 0; ctx = "menu"; }
     if (hdActive()) { hid.motors = [0, 0]; sendState(false); return; }
@@ -362,6 +363,116 @@
   requestAnimationFrame(tick);
   addEventListener("gamepadconnected", function () { lastPoll = 0; poll(); });
   addEventListener("gamepaddisconnected", function () { lastPoll = 0; poll(); });
+
+  /* ================= prompts: controller glyphs ================= */
+  // Every key prompt in the game is a <kbd>. While a pad is the last thing you touched, each one shows that
+  // pad's button instead (PlayStation shapes, Xbox letters, or position diamonds on a generic pad); touch the
+  // keyboard or the mouse and the keys come back. The same key can mean a different button by context
+  // (W is the left stick on foot, R2 at the wheel), so the glyphs follow what you're doing.
+  var glyphMode = "kb", glyphSig = "";
+  function family() { return pad.kind === "dualsense" || pad.kind === "dualshock" ? "ps" : pad.kind === "xbox" ? "xbox" : "generic"; }
+  // key text -> button, per context. Buttons: 0-3 face (bottom, right, left, top), l1 r1 l2 r2 l3 r3,
+  // ls (left stick), du dd dl dr (d-pad), dud dlr (pairs), start, select. No entry = keep the key.
+  var GLYPH = {
+    menu: { Enter: 0, Esc: 1, Escape: 1, Backspace: 1, "↑": "du", "↓": "dd", "←": "dl", "→": "dr", Q: "l1", E: "r1", R: 3, M: "select" },
+    ui: { Enter: 0, E: 3, Space: 2, Esc: 1, Backspace: 1, W: "du", S: "dd", A: "dl", D: "dr", "↑": "du", "↓": "dd" },
+    dead: { Enter: 0, Space: 2 },
+    car: { W: "r2", S: "l2", A: "ls", D: "ls", Space: 2, E: 3, L: "du", Esc: "start", M: "select" },
+    foot: { W: "ls", A: "ls", S: "ls", D: "ls", Shift: 0, Space: 2, E: 3, F: 1, Tab: "l1", R: "r1", Q: "r3", X: "l3", L: "du", G: "dd",
+      Z: "dl", C: "dr", 1: "dlr", 2: "dlr", 3: "dlr", 4: "dlr", 5: "dlr", Esc: "start", M: "select", Enter: 0 }
+  };
+  var LABEL = {
+    ps: { l1: "L1", r1: "R1", l2: "L2", r2: "R2", l3: "L3", r3: "R3", start: "OPTIONS", select: "CREATE" },
+    xbox: { l1: "LB", r1: "RB", l2: "LT", r2: "RT", l3: "LS", r3: "RS", start: "☰", select: "⧉" },
+    generic: { l1: "L1", r1: "R1", l2: "L2", r2: "R2", l3: "L3", r3: "R3", start: "START", select: "SELECT" }
+  };
+  var SV = '<svg viewBox="0 0 24 24" width="1.5em" height="1.5em" style="vertical-align:-.42em;display:inline-block" aria-hidden="true">';
+  function svgFace(fam, i) {
+    var bg = '<circle cx="12" cy="12" r="11" fill="#14161b" stroke="rgba(247,242,234,.55)" stroke-width="1"/>';
+    if (fam === "ps") {
+      var sym = [
+        '<path d="M7.5 7.5l9 9M16.5 7.5l-9 9" stroke="#7CB2E8" stroke-width="2.2" stroke-linecap="round"/>',
+        '<circle cx="12" cy="12" r="5" fill="none" stroke="#FF6B6B" stroke-width="2.2"/>',
+        '<rect x="7.2" y="7.2" width="9.6" height="9.6" fill="none" stroke="#E28CC3" stroke-width="2.2"/>',
+        '<path d="M12 6.5l5.6 9.6H6.4z" fill="none" stroke="#3EE0B1" stroke-width="2.2" stroke-linejoin="round"/>'][i];
+      return SV + bg + sym + "</svg>";
+    }
+    if (fam === "xbox") {
+      var c = ["#5DC21E", "#E3312E", "#2A7FFF", "#F5C400"][i], t = "ABXY"[i];
+      return SV + bg + '<text x="12" y="16.6" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="13" fill="' + c + '">' + t + "</text></svg>";
+    }
+    // generic: the four face buttons as a diamond, the one to press filled
+    var pos = [[12, 18.5], [18.5, 12], [5.5, 12], [12, 5.5]], s = SV;
+    for (var k = 0; k < 4; k++) s += '<circle cx="' + pos[k][0] + '" cy="' + pos[k][1] + '" r="3.6" fill="' + (k === i ? "#F7F2EA" : "none") + '" stroke="#F7F2EA" stroke-width="1.4"/>';
+    return s + "</svg>";
+  }
+  function svgPad(arms) {
+    var A = { u: "M9 2h6v7H9z", d: "M9 15h6v7H9z", l: "M2 9h7v6H2z", r: "M15 9h7v6h-7z" }, s = SV;
+    for (var a in A) s += '<path d="' + A[a] + '" fill="' + (arms.indexOf(a) >= 0 ? "#F7F2EA" : "rgba(247,242,234,.22)") + '"/>';
+    return s + '<rect x="9" y="9" width="6" height="6" fill="rgba(247,242,234,.22)"/></svg>';
+  }
+  function svgStick() {
+    return SV + '<circle cx="12" cy="12" r="10.5" fill="#14161b" stroke="rgba(247,242,234,.55)" stroke-width="1"/><circle cx="12" cy="12" r="6" fill="none" stroke="#F7F2EA" stroke-width="1.6"/>' +
+      '<path d="M12 2.8l1.8 2.2h-3.6zM12 21.2l1.8-2.2h-3.6zM2.8 12l2.2-1.8v3.6zM21.2 12l-2.2-1.8v3.6z" fill="#F7F2EA"/>' +
+      '<text x="12" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="8" fill="#F7F2EA">L</text></svg>';
+  }
+  function glyphHTML(b) {
+    var fam = family();
+    if (typeof b === "number") return svgFace(fam, b);
+    if (b === "ls") return svgStick();
+    if (b[0] === "d") return svgPad({ du: "u", dd: "d", dl: "l", dr: "r", dud: "ud", dlr: "lr" }[b]);
+    var t = LABEL[fam][b]; if (fam === "ps" && b === "select" && pad.kind === "dualshock") t = "SHARE";
+    return '<span class="pg-pill">' + t + "</span>";
+  }
+  var rendered = new WeakMap(), normC = {}, normT = null;
+  function norm(h) { if (normC[h] === undefined) { normT = normT || document.createElement("div"); normT.innerHTML = h; normC[h] = normT.innerHTML; } return normC[h]; }
+  function glyphOne(el, map) {
+    // the game rewrote this kbd since we last touched it: take its new key
+    if (el.dataset.k !== undefined && rendered.get(el) !== el.innerHTML) delete el.dataset.k;
+    if (el.dataset.k === undefined) el.dataset.k = el.textContent.trim();
+    var b = map ? map[el.dataset.k] : undefined, html = b === undefined ? null : norm(glyphHTML(b));
+    // a run of keys that are all one button ("{W} {A} {S} {D}", "{1} {2} {3}") shows the button once
+    var prev = el.previousSibling; while (prev && prev.nodeType === 3 && !prev.textContent.trim()) prev = prev.previousSibling;
+    var dup = html && prev && prev.nodeName === "KBD" && rendered.get(prev) === html && prev.classList.contains("pg");
+    if (!html) { if (el.classList.contains("pg")) { el.textContent = el.dataset.k; el.classList.remove("pg"); el.style.display = ""; } rendered.set(el, el.innerHTML); return; }
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.classList.add("pg"); el.style.display = dup ? "none" : ""; rendered.set(el, el.innerHTML);
+  }
+  function glyphAll(force) {
+    var sig = glyphMode + family() + ctx;
+    if (!force && sig === glyphSig) return; glyphSig = sig;
+    var list = document.getElementsByTagName("kbd"), map = glyphMode === "pad" ? GLYPH[ctx === "menu" ? "menu" : ctx] || GLYPH.foot : null;
+    observer && observer.disconnect();
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (map) glyphOne(el, map);
+      else if (el.classList.contains("pg")) { el.textContent = el.dataset.k; el.classList.remove("pg"); el.style.display = ""; delete el.dataset.k; }
+    }
+    watch();
+  }
+  var observer = null, glyphQueued = false;
+  function watch() { if (observer && document.body) observer.observe(document.body, { childList: true, subtree: true, characterData: true }); }
+  if (window.MutationObserver) observer = new MutationObserver(function () {
+    if (glyphMode !== "pad" || glyphQueued) return;
+    glyphQueued = true; requestAnimationFrame(function () { glyphQueued = false; glyphAll(true); });
+  });
+  function setGlyphMode(m) { if (m !== glyphMode) { glyphMode = m; glyphAll(true); } }
+  function glyphStyle() {
+    var st = document.createElement("style");
+    st.textContent = "kbd.pg{border-color:transparent!important;background:none;padding:0 1px!important;box-shadow:none}" +
+      ".prompt kbd.pg{background:rgba(7,9,12,.85);border-color:var(--gold,#FFD36E)!important;padding:3px 5px!important}" +
+      ".pg-pill{display:inline-block;font:800 .82em/1 Chivo,Arial,sans-serif;letter-spacing:.04em;padding:.28em .5em;border-radius:.7em;background:#14161b;color:#F7F2EA;border:1px solid rgba(247,242,234,.55)}";
+    document.head.appendChild(st);
+  }
+  function glyphInit() {
+    glyphStyle(); watch();
+    // the keyboard or the mouse takes the prompts back (real events only: the pad's own key presses are synthetic)
+    addEventListener("keydown", function (e) { if (e.isTrusted) setGlyphMode("kb"); }, true);
+    addEventListener("mousedown", function (e) { if (e.isTrusted) setGlyphMode("kb"); }, true);
+    addEventListener("wheel", function (e) { if (e.isTrusted) setGlyphMode("kb"); }, { capture: true, passive: true });
+    addEventListener("mousemove", function (e) { if (e.isTrusted && Math.abs(e.movementX) + Math.abs(e.movementY) > 6) setGlyphMode("kb"); }, true);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", glyphInit); else glyphInit();
 
   /* ---- a small toast, in the game's type ---- */
   var toastEl = null, toastT = 0;
