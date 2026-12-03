@@ -636,8 +636,9 @@
     // how far the fire trigger must travel before a shot (the break point of its resistance)
     fireAt: function (v) { fireAt = clamp(v, 0.3, 0.95); },
     // a left-right-left test buzz, for checking HD haptics (Settings)
-    test: function () { if (hid.starved) { hid.starved = false; hid.slow = 0; hid.cap = 8; hid.grow = 0; hid.lastRate = 0; hid.t0 = now(); hid.sent = 0; hid.st.t = 0; emit(); }
+    test: function () { if (ua.ctx && ua.ctx.state !== "running") ua.ctx.resume(); if (hid.starved) { hid.starved = false; hid.slow = 0; hid.cap = 8; hid.grow = 0; hid.lastRate = 0; hid.t0 = now(); hid.sent = 0; hid.st.t = 0; emit(); }
       for (var k = 0; k < 3; k++) tap({ f: 160, a: 0.7, dur: 0.12, pan: k % 2 ? 0.8 : -0.8, delay: k * 0.22 }); },
+    usbInfo: function () { var c = ua.ctx; return c ? c.state + ", " + c.destination.maxChannelCount + " channels" : "off"; },
     stats: function () { return { rate: hid.st.rate, lat: Math.round(hid.st.lat), cap: hid.cap, starved: hid.starved, hd: hdActive(), dropped: hid.st.dropped, late: hid.st.late, stuck: hid.st.stuck, err: hid.st.err }; },
     triggers: function (l, r) { if (l) trig.l = l; if (r) trig.r = r; },
     triggerPulse: function (side, d, ms) { pulse[side] = { d: d, until: now() + (ms || 80) }; },
