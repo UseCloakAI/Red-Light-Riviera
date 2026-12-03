@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ludo Brand Mark</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@600&display=swap" rel="stylesheet">
 <style>
 /* VOICE: quiet, premium hardware launch
-   IDEA: a console box spec sheet
+   IDEA: a design studio identity sheet
    PICTURE: the mark huge on black, then lockups and icon tiles
-   COLOUR and TYPE: black / white / one electric violet accent; Inter
+   COLOUR and TYPE: black / white / one ember accent; Inter
    LAYOUT: hero band, then grid of lockup tiles */
-:root{color-scheme:light dark;--bg:light-dark(#f4f4f5,#0a0a0b);--ink:light-dark(#0a0a0b,#f4f4f5);--mute:light-dark(#6b6b72,#8b8b93);--line:light-dark(#e2e2e5,#1e1e22);--acc:#6e5bff}
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f5,#0a0a0b);--ink:light-dark(#0a0a0b,#f4f4f5);--mute:light-dark(#6b6b72,#8b8b93);--line:light-dark(#e2e2e5,#1e1e22);--acc:#ff5b2e}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
@@ -30,35 +30,30 @@ p{margin:0;color:var(--mute);max-width:62ch}
 .sw i{display:block;height:64px}.sw div p{padding:8px 10px;color:var(--ink)}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute"><defs>
- <!-- Mark: a solid disc with a play-triangle cut out, plus a lone "button" dot -->
+ <!-- Mark: a stem and a half-disc, set apart. Reads as "l" + "d", as a doorway, as a page turning -->
  <symbol id="mark" viewBox="0 0 100 100">
-  <mask id="cut"><rect width="100" height="100" fill="#fff"/>
-   <path d="M40 31 L69 50 L40 69 Z" fill="#000" stroke="#000" stroke-width="6" stroke-linejoin="round"/></mask>
-  <circle cx="50" cy="50" r="44" fill="currentColor" mask="url(#cut)"/>
+  <rect x="14" y="10" width="22" height="80" rx="11" fill="currentColor"/>
+  <path d="M46 26 A32 32 0 0 1 46 90 Z" fill="currentColor"/>
  </symbol>
- <!-- Wordmark: geometric monoline LUDO, the O carries the play cut -->
- <symbol id="word" viewBox="0 0 268 64">
-  <g fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="butt" stroke-linejoin="miter">
-   <path d="M6 4 V55.5 H44"/>
-   <path d="M66 4 V36 A20 20 0 0 0 106 36 V4"/>
-   <path d="M132 8.5 H150 A23.5 23.5 0 0 1 150 55.5 H132 Z"/>
-  </g>
-  <use href="#mark" x="204" y="0" width="64" height="64"/>
+ <!-- Wordmark: lowercase, tight, quiet -->
+ <symbol id="word" viewBox="0 0 300 80">
+  <use href="#mark" x="0" y="8" width="64" height="64"/>
+  <text x="84" y="62" font-family="Sora, Inter, sans-serif" font-weight="600" font-size="64" letter-spacing="-3" fill="currentColor">ludo</text>
  </symbol>
 </defs></svg>
 
 <section class="band hero">
  <svg class="big" viewBox="0 0 100 100"><use href="#mark"/></svg>
- <svg class="wm" viewBox="0 0 268 64"><use href="#word"/></svg>
+ <svg class="wm" viewBox="0 0 300 80"><use href="#word"/></svg>
 </section>
 
 <section class="band">
  <h1>Ludo</h1>
- <p>Latin for "I play." The mark is a disc cut by a play button: one shape that reads as a console power light, a game disc and "press start." The O in the wordmark is the mark itself, so the logo and wordmark share one form.</p>
+ <p>Latin for "I play." The mark is a stem and a half-disc held apart: an abstract l and d, quiet enough to sit next to a product rather than a toy. Lowercase wordmark, tight spacing, no gaming tropes.</p>
  <div class="grid">
-  <div class="tile"><div class="art dk"><svg width="260" viewBox="0 0 268 64"><use href="#word"/></svg></div><b>Wordmark, dark</b><span>Primary. Boot screen and site header.</span></div>
-  <div class="tile"><div class="art lt"><svg width="260" viewBox="0 0 268 64"><use href="#word"/></svg></div><b>Wordmark, light</b><span>Docs, press, light UI.</span></div>
-  <div class="tile"><div class="art ac"><svg width="110" viewBox="0 0 100 100"><use href="#mark"/></svg></div><b>Mark on violet</b><span>Accent moments: store, drops, loading.</span></div>
+  <div class="tile"><div class="art dk"><svg width="260" viewBox="0 0 300 80"><use href="#word"/></svg></div><b>Wordmark, dark</b><span>Primary. Boot screen and site header.</span></div>
+  <div class="tile"><div class="art lt"><svg width="260" viewBox="0 0 300 80"><use href="#word"/></svg></div><b>Wordmark, light</b><span>Docs, press, light UI.</span></div>
+  <div class="tile"><div class="art ac"><svg width="110" viewBox="0 0 100 100"><use href="#mark"/></svg></div><b>Mark on ember</b><span>Accent moments: store, drops, loading.</span></div>
   <div class="tile"><div class="art dk" style="gap:14px;grid-auto-flow:column"><svg width="44" viewBox="0 0 100 100"><use href="#mark"/></svg><span style="color:#8b8b93;font-size:15px">by Cloak</span></div><b>Endorsed lockup</b><span>Ludo, by Cloak, at ludo.usecloak.org</span></div>
   <div class="tile"><div class="art lt"><div class="icons">
    <div class="ic" style="width:96px;height:96px"><svg width="58" viewBox="0 0 100 100" style="color:#fff"><use href="#mark"/></svg></div>
@@ -68,8 +63,8 @@ p{margin:0;color:var(--mute);max-width:62ch}
   <div class="tile"><div class="sw">
    <div><i style="background:#050506"></i><p>Void #050506</p></div>
    <div><i style="background:#f4f4f5"></i><p>Bone #F4F4F5</p></div>
-   <div><i style="background:#6e5bff"></i><p>Signal #6E5BFF</p></div>
-  </div><b>Palette</b><span>Black first, like the hardware. Violet only for one moment per screen.</span></div>
+   <div><i style="background:#ff5b2e"></i><p>Ember #FF5B2E</p></div>
+  </div><b>Palette</b><span>Black first, like the hardware. Ember only for one moment per screen.</span></div>
  </div>
 </section>
 </body></html>
