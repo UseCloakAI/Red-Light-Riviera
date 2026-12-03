@@ -45,7 +45,21 @@
     var m = Math.hypot(x, y); if (m < dz) return [0, 0];
     var k = Math.min(1, (m - dz) / (1 - dz)) / m; return [x * k, y * k];
   }
+  // The pad's own input reports, read over WebHID. Some systems (ChromeOS) stop feeding the Gamepad API once the
+  // device is open for output, so while reports are arriving they are the pad.
+  var hidIn = { gp: null, t: 0 };
+  function onInput(e) {
+    var d = e.data, o = e.reportId === 0x31 ? 1 : e.reportId === 0x01 ? 0 : -1; if (o < 0 || d.byteLength < o + 9) return;
+    var b0 = d.getUint8(o + 7), b1 = d.getUint8(o + 8), b2 = d.getUint8(o + 9), hat = b0 & 15, ax = function (i) { return (d.getUint8(o + i) - 127.5) / 127.5; };
+    var bt = function (on) { return { pressed: !!on, value: on ? 1 : 0 }; };
+    var B = [b0 & 0x20, b0 & 0x40, b0 & 0x10, b0 & 0x80, b1 & 1, b1 & 2, 0, 0, b1 & 0x10, b1 & 0x20, b1 & 0x40, b1 & 0x80,
+      hat === 7 || hat === 0 || hat === 1, hat >= 3 && hat <= 5, hat >= 5 && hat <= 7, hat >= 1 && hat <= 3, b2 & 1, b2 & 2].map(bt);
+    B[6] = { pressed: d.getUint8(o + 4) > 128, value: d.getUint8(o + 4) / 255 }; B[7] = { pressed: d.getUint8(o + 5) > 128, value: d.getUint8(o + 5) / 255 };
+    var t = now(); hidIn.t = t;
+    hidIn.gp = { index: 99, id: "DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)", connected: true, mapping: "standard", timestamp: t, buttons: B, axes: [ax(0), ax(1), ax(2), ax(3)] };
+  }
   function pick() {
+    if (hidIn.gp && now() - hidIn.t < 400) return hidIn.gp;
     var list = navigator.getGamepads ? navigator.getGamepads() : [], best = null;
     for (var i = 0; i < list.length; i++) { var g = list[i]; if (!g || !g.connected) continue; if (!best || g.timestamp > best.timestamp) best = g; }
     return best;
@@ -444,6 +458,7 @@
   function openHID(dev) {
     if (!dev || hid.dev === dev) return Promise.resolve();
     return (dev.opened ? Promise.resolve() : dev.open()).then(function () {
+      if (!dev.__ltIn) { dev.__ltIn = true; dev.addEventListener("inputreport", onInput); }
       hid.dev = dev; hid.bt = hasReport(dev, 0x31); hid.hd = hid.bt && hasReport(dev, 0x32); hid.first = true; hid.last = ""; hid.wasHD = null; hid.q31 = []; hid.q32 = [];
       hid.usbLen = reportLen(dev, 0x02, 62);   // 63 bytes with the report id
       hid.cap = 8; hid.starved = false; hid.slow = 0; hid.grow = 0; hid.lastRate = 0; hid.st.t = 0;
