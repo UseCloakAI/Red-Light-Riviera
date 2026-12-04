@@ -3,7 +3,7 @@ name: Deploy Offshore to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ["lowtide/**", ".github/workflows/pages.yml"]
+    paths: ["lowtide/**", ".github/workflows/pages.yml", ".github/scripts/**"]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +31,10 @@ jobs:
           V="${GITHUB_SHA::8}"
           grep -rlZ --include='*.html' --include='*.js' --include='*.css' '?v=dev' lowtide | xargs -0 -r sed -i "s/?v=dev/?v=$V/g"
           echo "stamped $V"
+      # Ludo (the console) installs the game from this list: every file with its size and sha256, so
+      # players get the whole version or none of it and play it offline. tools/ is dev-only, not shipped.
+      - name: Ludo install manifest
+        run: python3 .github/scripts/ludo_manifest.py lowtide vela-keys "$(date -u +%y.%m)-${GITHUB_RUN_NUMBER}" tools README.md
       - uses: actions/upload-pages-artifact@v3
         with:
           path: lowtide
