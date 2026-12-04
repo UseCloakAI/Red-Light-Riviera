@@ -407,7 +407,7 @@ export async function buildWorld(scene, opts = {}) {
     store: 1, liquor: 1, pharmacy: 1, hardware: 1, surf: 14, pawn: 13, checks: 17,
     cafe: 15, diner: 2, bar: 3, laundry: 4, barber: 5, hotel: 6, office: 7,
     apartment: 8, house: 8, warehouse: 9, garage: 16, hall: 10, theatre: 11, motel: 12,
-    gunshop: 18, club: 19, precinct: 20, hospital: 21, baitshop: 22
+    gunshop: 18, club: 19, precinct: 20, hospital: 21, baitshop: 22, bank: 7
   };
 
   function place(F, W, D, c, d) {
@@ -440,6 +440,7 @@ export async function buildWorld(scene, opts = {}) {
       case "precinct": r = TY.precinct(kit, F, W, D, R, { skirt }); specials.add("precinct"); break;
       case "club": r = TY.club(kit, F, W, D, R, { skirt }); specials.add("club"); break;
       case "gunshop": r = TY.gunshop(kit, F, W, D, R, { skirt }); specials.add("gunshop"); break;
+      case "bank": r = TY.bank(kit, F, W, D, R, { skirt }); specials.add("bank"); break;
       case "chopshop": r = TY.chopshop(kit, F, W, D, R, { skirt }); specials.add("chopshop"); break;
     }
     setBuilding(0);
@@ -459,7 +460,7 @@ export async function buildWorld(scene, opts = {}) {
     if (r.yard) lotsToPaint.push({ F, u0: 0, u1: W, v0: 0, v1: D, yard: true });
     occ.poly(corners4(F, W, D, 1.2), 1);
     // envelope incl. awnings, canopies, balconies, blades & porticos that hang over the street side
-    const FRONT = { deco: 2.5, hospital: 5.0, precinct: 3.5, theatre: 3.4, club: 2.6, ware: 4.7, hall: 2.6, gunshop: 1.8, house: 0.5, motel: 0.5, gas: 0.5, garage: 0.5, tower: 1.0, ashby: 1.0, office: 1.0, diner: 1.0 }[c.t] ?? 1.8;
+    const FRONT = { deco: 2.5, hospital: 5.0, precinct: 3.5, theatre: 3.4, club: 2.6, ware: 4.7, hall: 2.6, gunshop: 1.8, bank: 2.8, house: 0.5, motel: 0.5, gas: 0.5, garage: 0.5, tower: 1.0, ashby: 1.0, office: 1.0, diner: 1.0 }[c.t] ?? 1.8;
     bocc.poly([F.p(-0.4, -FRONT, 0), F.p(W + 0.4, -FRONT, 0), F.p(W + 0.4, D + 0.4, 0), F.p(-0.4, D + 0.4, 0)].map((p) => ({ x: p[0], z: p[2] })), 1);
 
     const FALL = { tower: "office", ashby: "office" }[c.t];
@@ -491,7 +492,7 @@ export async function buildWorld(scene, opts = {}) {
         frame: { ox: F.o[0], oy: F.o[1], oz: F.o[2], tx: F.t[0], tz: F.t[2], nx: F.n[0], nz: F.n[2] }, homeLot: !!dr.home
       };
       entrances.push(ent);
-      if (["hospital", "precinct", "gunshop", "club", "garage"].includes(dr.kind)) {
+      if (["hospital", "precinct", "gunshop", "club", "garage", "bank"].includes(dr.kind)) {
         map.landmarks.push({ kind: dr.kind, label: dr.name, x: p[0], z: p[2] });
       }
     }
@@ -545,6 +546,7 @@ export async function buildWorld(scene, opts = {}) {
   const pdSpot = placeOnStreet("Exchange Street", STATION_POS.x, STATION_POS.z, { t: "precinct", W: 26, D: 20, set: 2.0 }, "downtown");
   if (pdSpot) { STATION_POS.x = pdSpot.x; STATION_POS.z = pdSpot.z; STATION_POS.yaw = pdSpot.yaw; }
   placeOnStreet("Salt Street", -52, 16, { t: "gunshop", W: 16, D: 14, set: 0.6 }, "midtown");
+  if (!placeOnStreet("Ashby Boulevard", 12, -120, { t: "bank", W: 22, D: 20, set: 1.5 }, "downtown")) placeOnStreet("Exchange Street", STATION_POS.x - 60, STATION_POS.z, { t: "bank", W: 22, D: 20, set: 1.5 }, "downtown");
   placeOnStreet("Tideline Avenue", -20, 275, { t: "club", W: 20, D: 18, set: 1.0 }, "tideline");
   placeOnStreet("Harbor Road", -240, 72, { t: "chopshop", W: 18, D: 16, set: 1.5 }, "port");
 

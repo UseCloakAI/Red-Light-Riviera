@@ -302,7 +302,7 @@ const SIGN_TEXT = [
   ["HOTEL", "CORALINE"], ["THE GULF", "ARMS"], ["NITE OWL", "DINER"], ["KEYS", "LIQUOR"],
   ["LAVANDERIA", ""], ["PHARMACY", ""], ["TACOS", "EL FARO"], ["SALT & PEPPER", "DELI"],
   ["PAWN", "& LOAN"], ["CHECKS", "CASHED"], ["SURF", "SHOP"], ["SEABREEZE", "CAFE"],
-  ["LONGSHORE", "HALL"], ["ASHBY", "TIDEWATER"], ["MARLOWE", "SAVINGS"], ["PALM SQUARE", "THEATRE"],
+  ["LONGSHORE", "HALL"], ["ASHBY", "TIDEWATER"], ["KEYS", "FEDERAL"], ["PALM SQUARE", "THEATRE"],
   ["RUELAS BAIT", "& ICE"], ["BODEGA", ""], ["HARDWARE", ""], ["BARBER", ""],
   ["PORT SALT COMMONS", "LIVE WHERE THE CITY BEGAN"], ["SODA", "COLD 75c"], ["GAS", "OPEN 24"], ["MOTEL", "VACANCY"],
   ["BAR", "OPEN"], ["CHURCH", "OF ST. JUDE"], ["PIER 9", ""], ["DONUTS", ""],

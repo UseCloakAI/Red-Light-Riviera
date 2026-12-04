@@ -31,7 +31,7 @@ const CONV = ["store", "liquor"];
 const ALARM_TYPE = {
   hospital: "hospital",
   store: "bell", liquor: "bell", pharmacy: "bell", hardware: "bell", pawn: "bell", surf: "bell", checks: "bell", gunshop: "bell", baitshop: "bell",
-  precinct: "klaxon", hotel: "klaxon", office: "klaxon", club: "klaxon", bar: "klaxon", diner: "klaxon", cafe: "klaxon", theatre: "klaxon", hall: "klaxon", warehouse: "klaxon", garage: "klaxon"
+  precinct: "klaxon", bank: "klaxon", hotel: "klaxon", office: "klaxon", club: "klaxon", bar: "klaxon", diner: "klaxon", cafe: "klaxon", theatre: "klaxon", hall: "klaxon", warehouse: "klaxon", garage: "klaxon"
 };
 const CRIME_LEVEL = { shots: 1, assault: 1, alarm: 2, murder: 2, copassault: 2, copkill: 3 };
 const HOSPITAL_PA_TEXT = "CODE SILVER, LOCKDOWN, LOCKDOWN, LOCKDOWN";
@@ -45,7 +45,7 @@ export const LABEL = {
   hotel: "Hotel", motel: "Seagrape Motor Inn", apartment: "Apartments", office: "Lobby",
   warehouse: "Warehouse", garage: "Salt Line Chop Shop", house: "House", hall: "Longshore Hall",
   theatre: "Palm Square Theatre", gunshop: "Keys Gun & Tackle", club: "Club Velvet",
-  precinct: "Vela Keys PD", hospital: "Marlowe General ER", baitshop: "Ruelas Bait & Ice"
+  precinct: "Vela Keys PD", hospital: "Marlowe General ER", baitshop: "Ruelas Bait & Ice", bank: "Keys Federal"
 };
 
 const GREET = {
@@ -56,6 +56,7 @@ const GREET = {
   pawn: ["Buying or selling?", "Everything's got a story. Most of them sad."],
   surf: ["Waves are flat till Thursday.", "Wax is on the counter."],
   checks: ["Two forms of ID.", "No personal checks over five hundred."],
+  bank: ["Welcome to Keys Federal. Next window, please.", "Good day. Deposit or withdrawal?"],
   cafe: ["Espresso's fresh. Have a seat.", "Pastries came out ten minutes ago."],
   diner: ["Sit anywhere, hon. Pie's on the board.", "Kitchen's still open."],
   bar: ["What'll it be?", "Last call's in an hour. Don't start trouble."],
@@ -78,11 +79,25 @@ const GREET = {
 
 const HEIGHT_BY_KIND = {
   warehouse: 5.0, garage: 4.6, theatre: 4.8, club: 4.3, hall: 4.2,
-  hotel: 3.9, hospital: 3.6, precinct: 3.6, gunshop: 3.4
+  hotel: 3.9, hospital: 3.6, precinct: 3.6, gunshop: 3.4, bank: 4.4
 };
 
 // Shop & service catalog per venue kind (spendable cash loop!)
 const SHOP_MENUS = {
+  hardware: {
+    title: "HARDWARE",
+    items: [
+      { id: "mask", label: "Knit Ski Mask (goes on by itself when you're up to no good)", price: 40 },
+      { id: "heal_18", label: "Cold Water & Jerky (+18 HP)", price: 7 }
+    ]
+  },
+  surf: {
+    title: "SURF SHOP",
+    items: [
+      { id: "mask", label: "Neoprene Face Mask (goes on by itself when you're up to no good)", price: 55 },
+      { id: "heal_18", label: "Coconut Water (+18 HP)", price: 6 }
+    ]
+  },
   gunshop: {
     title: "KEYS GUN & TACKLE",
     items: [
@@ -386,8 +401,12 @@ export class Interiors {
       if (this.sfx.click) this.sfx.click();
       this.renderShop(); return;
     }
+    if (it.id === "mask" && this.heist && this.heist.hasMask) { this.hud.subtitle("You've already got a mask."); return; }
     if (it.price > 0) this.hud.addCash(-it.price);
-    if (it.id.startsWith("heal_")) {
+    if (it.id === "mask") {
+      if (this.heist) this.heist.buyMask();
+      this.hud.subtitle("Mask in your pocket. It goes on when you're up to something.");
+    } else if (it.id.startsWith("heal_")) {
       const amt = +it.id.split("_")[1] || 25;
       if (pl) { pl.health = Math.min(100, pl.health + amt); pl.sync(); }
       this.hud.subtitle(`Restored health (${Math.round(pl ? pl.health : 100)}%).`);
@@ -1040,6 +1059,8 @@ export class Interiors {
       if (input.hit("KeyE")) { this.cut(() => { if (this.inside) this.leave(); }); return true; }
       return false;
     }
+    // the bank job's own prompts (vault, drawers, keycard, cameras, back door, alarm panel)
+    if (this.heist && !busy) { const h = this.heist.prompt(input, camera); if (h === true || h === false) return h; }
     // Hold-up: take the wad / open a dead clerk's till
     const grab = busy || this.grab ? null : this.grabNear();
     if (grab) {
@@ -1060,6 +1081,10 @@ export class Interiors {
       const I = this.inside;
       this.showPrompt({ x: I.ox + seat.x, z: I.oz + seat.z, seat: true, name: seat.does === "watch" && this.tvs.some((t) => t.cinema) ? "Watch the picture" : "Watch TV" }, camera);
       if (input.hit("KeyE")) { this.startWatch(seat); return true; }
+      return false;
+    }
+    if (n && n.kind === "bank" && this.heist && !this.heist.isOpen()) {   // after hours the front is locked
+      this.showPrompt({ x: n.x, z: n.z, name: this.heist.closedText() }, camera);
       return false;
     }
     this.showPrompt(n, camera);
@@ -1104,6 +1129,7 @@ export class Interiors {
     const toneKind = STORES.includes(kind) ? "store" : kind;
     this.tone = this.sfx.roomTone ? this.sfx.roomTone(toneKind) : null;
     if (this.onEnter) this.onEnter(e);
+    if (this.heist) { this.heist.onEnter(this.inside); if (kind === "bank") this.heist.entered(this.inside); }
     if (this.life) this.life.entered(e);
   }
   leave() {
@@ -1121,12 +1147,16 @@ export class Interiors {
     this.rig.bounds = null; if (this.dist0) this.rig.dist = this.dist0;
     if (this.camera && this.near0) { this.camera.near = this.near0; this.camera.updateProjectionMatrix(); }
     this.world.heightAt = this.heightAt0;
-    const P = this.player; P.pos.set(e.x, this.heightAt0(e.x, e.z), e.z); P.vel.set(0, 0, 0); P.yaw = e.yaw + Math.PI;
-    this.rig.yaw = e.yaw; this.rig.pitch = 0.14; this.rig.cur = null;
+    // out the front, or (the bank's staff door) wherever leaveVia says
+    const via = this.leaveVia; this.leaveVia = null;
+    const out = via ? { ...e, x: via.x, z: via.z, yaw: via.yaw ?? e.yaw } : e;
+    const P = this.player; P.pos.set(out.x, this.heightAt0(out.x, out.z), out.z); P.vel.set(0, 0, 0); P.yaw = out.yaw + Math.PI;
+    this.rig.yaw = out.yaw; this.rig.pitch = 0.14; this.rig.cur = null;
     if (this.hud.root) this.hud.root.classList.remove("inside");
     this.inside = null;
-    if (hadWanted && this.police && this.police.onExitBuilding) {
-      this.police.onExitBuilding(e, { breachCount: liveBreach, breachEnRoute, alarmed: wasAlarmed });
+    if (this.heist && e.kind === "bank") this.heist.left(out);
+    if (this.police && this.police.level > 0 && this.police.onExitBuilding) {
+      this.police.onExitBuilding(out, { breachCount: liveBreach, breachEnRoute, alarmed: wasAlarmed });
     }
     if (this.onLeave) this.onLeave(e);
   }
@@ -1173,6 +1203,7 @@ export class Interiors {
       pd.calling911 = false; pd.triggeringAlarm = false; pd.braveRisk = false; pd.threatRolled = false;
       pd.actionT = 0; pd.callCooldown = null; pd.hesitateT = 0; pd.phoneMesh = null;
       pd.breachPath = null; pd.breachPi = 0; pd.breachRepathT = 0;
+      pd.bankRole = null; pd.alarmT = null; pd.coveredT = 0; pd.handT = 0; pd.radioT = null;
     }
     this.people = []; this.breachCops = [];
     if (this.tone) { this.tone.stop(); this.tone = null; }
@@ -1180,6 +1211,7 @@ export class Interiors {
     if (this.inside && this.inside.alarmSfx) { this.inside.alarmSfx.stop(); this.inside.alarmSfx = null; }
     if (this.sfx && this.sfx.stopHospitalPa) this.sfx.stopHospitalPa();
     this.rm = null; this.clerkGun = null; this.grab = null;
+    if (this.heist) this.heist.clearRoom();
   }
 
   tickInside(dt) {
@@ -1203,7 +1235,9 @@ export class Interiors {
     const look = this.camera ? this.camera.getWorldDirection(new THREE.Vector3()) : new THREE.Vector3(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
     const eyeP = new THREE.Vector3(P.x, 1.45, P.z);
 
-    if (I.kind === "hospital" && aimingGun && !this.shopMenu && !this.watch) {
+    if (I.kind === "bank" && this.heist) {
+      if (this.heist.tick(dt, { aimingGun, look, eyeP })) alarm = true;
+    } else if (I.kind === "hospital" && aimingGun && !this.shopMenu && !this.watch) {
       const HOSP_FIRST = {
         triage: [
           "Whoa—put the gun down! This is an ER, there's no cash here—we have patients!",
@@ -1309,7 +1343,7 @@ export class Interiors {
     if (I.alarmSfx && ALARM_TYPE[I.kind] !== "hospital" && (I.bellT -= dt) <= 0) { I.alarmSfx.stop(); I.alarmSfx = null; }
 
     // Indoor witnesses: NPCs must trigger building alarms or finish 911 calls (less likely while threatened)
-    this.tickWitnesses(dt, P, aimingGun, look, eyeP);
+    if (I.kind !== "bank") this.tickWitnesses(dt, P, aimingGun, look, eyeP);   // the bank runs its own (heist.js)
     // Flashing alarm beacons, hospital red lockdown light pulse & repeating distorted Code Silver PA
     this.tickAlarmVisualsAndPa(dt);
 
@@ -1799,14 +1833,14 @@ export class Interiors {
       laundry: "tile", hotel: "carpet", pawn: "tile", surf: "plank", motel: "bluecarpet",
       apartment: "plank", house: "parquet", home: "plank", office: "tile", warehouse: "concrete",
       garage: "concrete", theatre: "carpet", hall: "plank", checks: "tile",
-      gunshop: "concrete", club: "clubfloor", precinct: "tile", hospital: "hospitaltile", baitshop: "plank"
+      gunshop: "concrete", club: "clubfloor", precinct: "tile", hospital: "hospitaltile", baitshop: "plank", bank: "checker"
     }[kind] || "tile";
     let WALL = {
       diner: "walltile", cafe: "brick", bar: "wood", liquor: "brick", laundry: "walltile",
       barber: "walltile", hotel: "stripe", motel: "paint", apartment: "stripe", house: "cream",
       office: "paint", home: "cream", warehouse: "metal", garage: "concrete", theatre: "damask",
       hall: "brick", pawn: "brick", surf: "wood",
-      gunshop: "concrete", club: "clubwall", precinct: "paint", hospital: "hospitaltile", baitshop: "wood"
+      gunshop: "concrete", club: "clubwall", precinct: "paint", hospital: "hospitaltile", baitshop: "wood", bank: "stripe"
     }[kind] || "paint";
     if (conv) FLOOR = kind === "store" && R() < 0.3 ? "cs_checker" : "cs_floor";
     if (conv) WALL = "cs_block";
@@ -1822,7 +1856,7 @@ export class Interiors {
         quad([x0 + ix, 2.5, z0 + iz], [x1 + ix, 2.5, z1 + iz], [x1 + ix, 2.54, z1 + iz], [x0 + ix, 2.54, z0 + iz], C("#f4f0e4"), { zfSide });
       }
       quad([x0 + ix, 0, z0 + iz], [x1 + ix, 0, z1 + iz], [x1 + ix, 0.14, z1 + iz], [x0 + ix, 0.14, z0 + iz], C("#302a26"), { zfSide });
-      if (["diner", "cafe", "hotel", "apartment", "house", "bar", "hall", "home", "precinct"].includes(kind)) {
+      if (["diner", "cafe", "hotel", "apartment", "house", "bar", "hall", "home", "precinct", "bank"].includes(kind)) {
         quad([x0 + ix, 0.95, z0 + iz], [x1 + ix, 0.95, z1 + iz], [x1 + ix, 1.03, z1 + iz], [x0 + ix, 1.03, z0 + iz], C(kind === "diner" ? "#a62e22" : kind === "precinct" ? "#263c5a" : "#5a3e28"), { zfSide });
       }
     };
@@ -1963,8 +1997,9 @@ export class Interiors {
       warehouse: [], garage: [], apartment: [], house: [], motel: [], home: []
     }[kind] || [["shopper", 2]];
 
-    const cast = [];
-    if (spots.worker && !(home && R() < 0.3)) {
+    const cast = [], bankClosed = kind === "bank" && this.heist && !this.heist.isOpen();
+    if (kind === "bank") CROWD.length = 0, bankClosed || CROWD.push(["shopper", this.npcs && this.npcs.length > 4 ? 3 : 1]);
+    if (spots.worker && !(home && R() < 0.3) && !bankClosed) {
       const pd = place(home ? null : spots.worker, true, "w");
       if (pd) {
         if (kind === "hospital") { pd.hospitalStaff = true; pd.staffRole = "triage"; }
@@ -1978,6 +2013,15 @@ export class Interiors {
           pd.hospitalStaff = true; pd.staffRole = sp[3] || "nurse";
           cast.push({ pd, role: "clerk", act: null, face: sp[2] ?? 0 });
         }
+      });
+    }
+    if (spots.bank) {   // Keys Federal: the guard first (day and night), then the manager and the other tellers
+      const SB = spots.bank; I.bank = SB;
+      const first = cast.find((c) => c.pd.worker); if (first) first.pd.bankRole = "teller";
+      const want = [["guard", SB.guard], ...(bankClosed ? [] : [["manager", SB.manager], ...SB.tellers.slice(1).map((t) => ["teller", t])])];
+      want.forEach(([role, sp], idx) => {
+        const pd = place(sp, false, "b" + idx);
+        if (pd) { pd.bankRole = role; cast.push({ pd, role: "clerk", act: null, face: sp[2] ?? 0 }); }
       });
     }
     let n = 0;
@@ -2418,6 +2462,78 @@ function convenience(o) {
 
 /* ---------------- 26 distinct venue furnishers ---------------- */
 const FURNISH = {
+  // Keys Federal: marble lobby, teller line behind a glass screen with a staff gate, the manager's desk,
+  // a vault room (back left: the door itself is a live mesh in heist.js), the security room (back right)
+  // and a staff back door with the alarm panel beside it. heist.js reads the layout from o.spots.bank.
+  bank(o) {
+    const { w, d, H } = o, dx = o.door ?? w / 2, B = (...a) => o.box(...a), nb = { solid: false };
+    const cz0 = Math.min(9.0, d * 0.45), cz1 = cz0 + 0.8, gate0 = Math.min(w - 4.6, 17.0), gate1 = gate0 + 1.4;
+    // the teller counter in two runs either side of the staff gate, with the glass screen's posts and rail over it
+    counter(o, 1.2, gate0, cz0, cz1, "#3a3430", "#5a4632");
+    counter(o, gate1, w - 0.05, cz0, cz1, "#3a3430", "#5a4632");
+    for (let x = 1.4; x < w - 0.2; x += 2.25) { if (x > gate0 - 0.2 && x < gate1 + 0.2) continue; B(x, x + 0.06, 1.05, 2.15, cz0 + 0.37, cz0 + 0.43, "#b8a46a", nb); }
+    B(1.2, gate0, 2.15, 2.22, cz0 + 0.34, cz0 + 0.46, "#b8a46a", nb); B(gate1, w - 0.05, 2.15, 2.22, cz0 + 0.34, cz0 + 0.46, "#b8a46a", nb);
+    // the staff gate: a low swing gate, standing open
+    B(gate0 + 0.05, gate0 + 0.1, 0.05, 1.0, cz1, cz1 + 1.2, "#5a4632", nb);
+    const tellers = [];
+    for (const x of [3.4, 7.6, 11.8, 15.4].filter((x) => x < gate0 - 0.8)) {
+      tellers.push(x);
+      B(x - 0.22, x + 0.22, 1.05, 1.13, cz1 - 0.36, cz1 - 0.06, "#2a2a2e", nb);   // the cash drawer's till plate
+      B(x - 0.18, x + 0.18, 1.13, 1.38, cz1 - 0.3, cz1 - 0.24, "#1a1a1e", nb); B(x - 0.15, x + 0.15, 1.16, 1.35, cz1 - 0.31, cz1 - 0.305, "#4ab0c8", { glow: true, solid: false });
+      o.plaque("f", x, 0.42, 0.12, 2.3, o.board(["TELLER " + tellers.length], { bg: "#14243e", fg: "#e8dec8", big: 9 }), true);
+    }
+    // the vault room, back left, its door gap in the front wall
+    const vz = Math.max(cz1 + 3.2, d - 6.6), vx1 = Math.min(8.0, w * 0.38), vg0 = vx1 / 2 - 0.85, vg1 = vx1 / 2 + 0.85;
+    B(0.02, vg0, 0, H, vz, vz + 0.3, "#8c8c90", { tex: "concrete" }); B(vg1, vx1, 0, H, vz, vz + 0.3, "#8c8c90", { tex: "concrete" });
+    B(vg0, vg1, 2.4, H, vz, vz + 0.3, "#8c8c90", { tex: "concrete", solid: false });
+    B(vx1 - 0.3, vx1, 0, H, vz + 0.3, d - 0.02, "#8c8c90", { tex: "concrete" });
+    B(vg0 - 0.18, vg0, 0, 2.5, vz - 0.12, vz + 0.42, "#5c6068", { tex: "steel", solid: false }); B(vg1, vg1 + 0.18, 0, 2.5, vz - 0.12, vz + 0.42, "#5c6068", { tex: "steel", solid: false });
+    B(vg0 - 0.18, vg1 + 0.18, 2.4, 2.58, vz - 0.12, vz + 0.42, "#5c6068", { tex: "steel", solid: false });
+    B(vg1 + 0.3, vg1 + 0.52, 1.2, 1.5, vz - 0.06, vz, "#1c1e22", nb); B(vg1 + 0.33, vg1 + 0.49, 1.36, 1.46, vz - 0.065, vz - 0.06, "#ff5040", { glow: true, solid: false });   // keypad
+    for (let x = 0.4; x < vx1 - 0.7; x += 0.62) for (let y = 0.3; y < 2.3; y += 0.42) B(x, x + 0.56, y, y + 0.36, d - 0.36, d - 0.04, "#9a9488", { tex: "steel", solid: false });   // deposit boxes
+    B(0.02, vx1 - 0.3, 0, 2.3, d - 0.4, d - 0.36, "#000", { skip: true });
+    const carts = [[1.4, vz + 2.2], [vx1 - 1.6, vz + 2.2], [vx1 / 2, d - 1.6]].filter(([x, z]) => z < d - 0.9 && z > vz + 0.9);
+    for (const [x, z] of carts) {
+      B(x - 0.45, x + 0.45, 0.12, 0.2, z - 0.32, z + 0.32, "#6a6e74", { tex: "steel" });
+      for (const [lx, lz] of [[-0.4, -0.27], [0.36, -0.27], [-0.4, 0.23], [0.36, 0.23]]) B(x + lx, x + lx + 0.04, 0, 0.12, z + lz, z + lz + 0.04, "#2a2a2e", nb);
+      for (let k = 0; k < 3; k++) B(x - 0.38, x + 0.38, 0.2 + k * 0.17, 0.36 + k * 0.17, z - 0.26, z + 0.26, ["#5f8a52", "#6a9a5a", "#7aa86a"][k], nb);   // bundled bills
+    }
+    // the security room, back right: monitor desk on the back wall
+    const sx0 = Math.max(gate1 - 0.5, w - 6.4), sz = Math.max(cz1 + 3.6, d - 6.0), sg0 = sx0 + 1.0, sg1 = sg0 + 1.3;
+    B(sx0, sx0 + 0.25, 0, H, sz, d - 0.02, "#b8b0a2", { tex: "concrete" });
+    B(sx0 + 0.25, sg0, 0, H, sz, sz + 0.25, "#b8b0a2", { tex: "concrete" }); B(sg1, w - 0.02, 0, H, sz, sz + 0.25, "#b8b0a2", { tex: "concrete" });
+    B(sg0, sg1, 2.3, H, sz, sz + 0.25, "#b8b0a2", { tex: "concrete", solid: false });
+    B(sx0 + 0.8, w - 0.4, 0, 0.76, d - 1.0, d - 0.3, "#3a3a40", { tex: "steel" });
+    for (let k = 0; k < 4; k++) { const mx = sx0 + 1.0 + k * ((w - 1.0 - sx0 - 1.0) / 4); B(mx, mx + 0.62, 0.95, 1.4, d - 0.5, d - 0.36, "#18181c", nb); B(mx + 0.04, mx + 0.58, 0.99, 1.36, d - 0.505, d - 0.5, "#5ad0a0", { glow: true, solid: false }); }
+    chair4(o, (sx0 + w) / 2, d - 1.5, Math.PI, "#2a2a30", "wait");
+    // the staff back door between the vault and the security room, the alarm panel beside it
+    const bx = (vx1 + sx0) / 2;
+    o.quad([bx + 0.6, 0, d - 0.03], [bx - 0.6, 0, d - 0.03], [bx - 0.6, 2.2, d - 0.03], [bx + 0.6, 2.2, d - 0.03], o.C("#6a6e74"), { tex: "steel" });
+    B(bx - 0.4, bx + 0.4, 1.0, 1.06, d - 0.12, d - 0.05, "#b8b8bc", { tex: "steel", solid: false });
+    B(bx + 0.9, bx + 1.2, 1.25, 1.6, d - 0.08, d - 0.02, "#e8e4da", nb); B(bx + 0.94, bx + 1.16, 1.42, 1.54, d - 0.085, d - 0.08, "#40e070", { glow: true, solid: false });
+    o.plaque("b", bx, 0.9, 0.24, 2.34, o.board(["STAFF EXIT"], { bg: "#3a1414", fg: "#ff8a70", big: 9 }), true);
+    // the manager's desk (front left) and the lobby: benches, a deposit-slip stand, the brand on the back wall
+    const mx = 2.6, mz = Math.min(4.6, cz0 - 3.4);
+    table4(o, mx - 1.0, mx + 1.0, mz - 0.4, mz + 0.4, 0.78, "#5a4632", "#2a2018", "wooddark");
+    B(mx - 0.3, mx + 0.3, 0.78, 0.82, mz - 0.1, mz + 0.2, "#e8e4da", nb);
+    o.plaque("l", mz, 1.4, 0.3, 1.5, o.board(["BRANCH MANAGER"], { bg: "#e8e4da", fg: "#1a1a1e", big: 8 }));
+    for (const z of [3.2, 5.6].filter((z) => z < cz0 - 1.4)) { B(w - 3.4, w - 1.0, 0, 0.44, z - 0.25, z + 0.25, "#4a3a2a", { tex: "wooddark" }); }
+    B(dx + 2.8, dx + 3.6, 0, 1.0, cz0 - 2.4, cz0 - 1.9, "#5a4632", { tex: "wooddark" });
+    for (const x of [dx - 3.2, dx + 3.2]) if (x > 4.2 && x < w - 4.2) { B(x - 0.32, x + 0.32, 0, H, cz0 - 4.6, cz0 - 3.96, "#d8d0c0", { tex: "concrete" }); }
+    plant(o, 0.7, 1.2); plant(o, w - 0.7, 1.2);
+    o.plaque("f", dx, 1.8, 0.24, 2.55, o.board(["KEYS FEDERAL"], { bg: "#265848", fg: "#e8dec8", big: 11 }), true);
+    o.plaque("b", Math.max(3, Math.min(w - 3, w / 2)), 2.2, 0.5, 2.6, o.board(["KEYS FEDERAL", "SAVINGS · LOANS · SINCE 1931"], { bg: "#265848", fg: "#e8dec8", big: 11 }), true);
+    o.spots.worker = [tellers[0], cz1 + 0.55, Math.PI];
+    o.spots.bank = {
+      counterZ: cz1, gate: [gate0, gate1], tellers: tellers.map((x) => [x, cz1 + 0.55, Math.PI]),
+      drawers: tellers.map((x) => [x, cz1 - 0.2]),
+      manager: [mx, mz + 0.95, Math.PI], guard: [Math.min(w - 1.2, dx + 2.4), 1.8, 0],
+      vault: { x0: 0, x1: vx1, z: vz, g0: vg0, g1: vg1, pad: [vg1 + 0.41, vz - 0.5] }, carts,
+      sec: { x0: sx0, z: sz, desk: [(sx0 + w) / 2, d - 1.35] }, back: [bx, d - 0.9], panel: [bx + 1.05, d - 0.7],
+      cams: [[0.25, 2.9, 0.25, 0.6], [w - 0.25, 2.9, 0.25, -0.6], [0.25, 2.9, cz1 + 0.3, 2.4], [w * 0.5, 2.9, d - 0.25, Math.PI], [vx1 - 0.6, 2.9, vz + 0.45, 2.4]]
+    };
+  },
+
   store(o) {
     if (CONV.includes(o.kind)) return convenience(o);
     const { w, d, R, kind } = o, dx = o.door ?? w / 2;
