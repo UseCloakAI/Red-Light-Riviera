@@ -494,6 +494,10 @@ export async function buildWorld(scene, opts = {}) {
       if (["hospital", "precinct", "gunshop", "club", "garage"].includes(dr.kind)) {
         map.landmarks.push({ kind: dr.kind, label: dr.name, x: p[0], z: p[2] });
       }
+      // convenience stores (bodegas, liquor marts) get a basket on the map; one per corner, not one per shopfront
+      if ((dr.kind === "store" || dr.kind === "liquor") && !map.landmarks.some((l) => l.kind === "store" && Math.hypot(l.x - p[0], l.z - p[2]) < 30)) {
+        map.landmarks.push({ kind: "store", label: dr.name, x: p[0], z: p[2] });
+      }
     }
   }
 
