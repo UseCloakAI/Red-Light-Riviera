@@ -2,7 +2,8 @@
   "name": "The Vela Keys",
   "unreleased": {
     "notes": [
-      "Map: every legend entry now has its own icon, and convenience stores show on the map with a shopping basket."
+      "Map: every legend entry now has its own icon, and convenience stores show on the map with a shopping basket.",
+      "Controller: Options / Menu now pauses the game (Create belongs to Ludo), the pause map works fully on a controller (cursor, pan, zoom, set a point and travel), and L1 / R1 switch pause pages."
     ]
   },
   "releases": [
