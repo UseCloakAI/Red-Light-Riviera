@@ -544,10 +544,17 @@ export class Hud {
     // you: an arrow the way you face
     ctx.save(); ctx.translate(px, py); ctx.rotate(Math.PI - player.yaw);
     ctx.fillStyle = "#19C3B1"; ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(10, 10); ctx.lineTo(0, 5); ctx.lineTo(-10, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
-    if (opt.hover) {   // the cursor's crosshair
-      const hx = X(opt.hover.x), hy = Y(opt.hover.z);
+    const toWorld = (qx, qy) => ({ x: cx + (qx - w / 2) / sc, z: cz + (qy - h / 2) / sc });
+    const hov = opt.cursor ? toWorld(opt.cursor[0], opt.cursor[1]) : opt.hover;
+    if (hov) {   // the cursor's crosshair
+      const hx = X(hov.x), hy = Y(hov.z);
       ctx.strokeStyle = "rgba(247,242,234,.55)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, 0); ctx.lineTo(hx, h); ctx.moveTo(0, hy); ctx.lineTo(w, hy); ctx.stroke();
+      if (opt.cursor) {   // a controller's cursor: a reticle, since there's no mouse pointer
+        ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(hx, hy, 13, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = "#F7F2EA"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(hx, hy, 13, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = "#F7F2EA"; ctx.fillRect(hx - 1.5, hy - 1.5, 3, 3);
+      }
     }
-    return { cx, cz, scale: sc, base, toWorld: (qx, qy) => ({ x: cx + (qx - w / 2) / sc, z: cz + (qy - h / 2) / sc }) };
+    return { cx, cz, scale: sc, base, toWorld };
   }
 }

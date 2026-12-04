@@ -363,6 +363,10 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 .ft-cool{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);min-height:1em}
 .ft-cool.wait{color:#FF8A6B}
 .ft-keys{font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6;line-height:2.1;margin-top:auto}
+.ft-keys.pad,.lt-pad .ft-keys.kb{display:none}.lt-pad .ft-keys.pad{display:block}
+.legend i.sq{border-radius:2px}
+.ft .legend{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;font-size:11px}.ft .legend i{width:10px;height:10px;margin-right:7px}
+.p-bump{align-self:center;flex:none;margin:0 6px 4px;font-size:12px}.p-tabs .p-bump:first-child{margin-left:0}
 /* brief */
 .brief .log{list-style:none;margin:20px 0 0;display:grid;gap:2px;max-width:760px;max-height:52vh;overflow:auto}
 .brief .log li{display:grid;grid-template-columns:86px 1fr;gap:14px;background:rgba(0,0,0,.22);padding:12px 16px;font-size:15px}
