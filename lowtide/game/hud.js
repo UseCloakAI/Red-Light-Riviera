@@ -51,9 +51,81 @@ function house(g, s) {
   g.beginPath(); g.moveTo(-s, -s * 0.1); g.lineTo(0, -s * 1.05); g.lineTo(s, -s * 0.1); g.lineTo(s * 0.75, -s * 0.1); g.lineTo(s * 0.75, s); g.lineTo(-s * 0.75, s); g.lineTo(-s * 0.75, -s * 0.1); g.closePath(); g.fill(); g.stroke();
   g.fillStyle = "#0A0A0A"; g.fillRect(-s * 0.22, s * 0.3, s * 0.44, s * 0.7);
 }
+// map icons: a coloured tile with a pictogram, centred on 0,0, s = half width. Shared by the pause map and its legend.
+export const ICONS = {
+  hospital: ["#E5484D", "#fff"], bank: ["#3fae7a", "#0A0A0A"], precinct: ["#3C6EFF", "#fff"], gunshop: ["#f09a30", "#0A0A0A"], club: ["#ff3ea5", "#0A0A0A"],
+  garage: ["#d8b838", "#0A0A0A"], marina: ["#3fb2c8", "#0A0A0A"], baitshop: ["#58b88a", "#0A0A0A"], store: ["#b48cff", "#0A0A0A"]
+};
+const KIND_ICON = { liquor: "store" };
+export function mapIcon(g, kind, s) {
+  kind = KIND_ICON[kind] || kind;
+  g.save(); g.lineJoin = "round"; g.lineCap = "round";
+  if (kind === "you") {
+    g.fillStyle = "#19C3B1"; g.strokeStyle = "#0A0A0A"; g.lineWidth = Math.max(2, s * 0.22); const k = s / 14;
+    g.beginPath(); g.moveTo(0, -14 * k); g.lineTo(10 * k, 10 * k); g.lineTo(0, 5 * k); g.lineTo(-10 * k, 10 * k); g.closePath(); g.fill(); g.stroke();
+  } else if (kind === "dest") {
+    g.fillStyle = "#FFD36E"; g.strokeStyle = "#0A0A0A"; g.lineWidth = Math.max(2, s * 0.22);
+    g.beginPath(); g.moveTo(0, -s * 0.15); g.lineTo(0, -s); g.stroke();
+    g.beginPath(); g.arc(0, s * 0.3, s * 0.6, 0, Math.PI * 2); g.fill(); g.stroke();
+  } else if (kind === "home") {
+    house(g, s);
+  } else if (ICONS[kind]) {
+    const [bg, ink] = ICONS[kind], u = s * 0.62, rr = s * 0.28;
+    g.fillStyle = bg; g.strokeStyle = "#0A0A0A"; g.lineWidth = Math.max(2, s * 0.25);
+    g.beginPath(); g.moveTo(-s + rr, -s); g.arcTo(s, -s, s, s, rr); g.arcTo(s, s, -s, s, rr); g.arcTo(-s, s, -s, -s, rr); g.arcTo(-s, -s, s, -s, rr); g.closePath(); g.fill(); g.stroke();
+    g.scale(u, u); g.fillStyle = ink; g.strokeStyle = ink; g.lineWidth = 0.2;
+    const P = (pts) => { g.beginPath(); g.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]); g.closePath(); g.fill(); };
+    if (kind === "hospital") {   // a cross
+      g.fillRect(-0.28, -0.85, 0.56, 1.7); g.fillRect(-0.85, -0.28, 1.7, 0.56);
+    } else if (kind === "precinct") {   // a badge
+      P([0, -0.95, 0.8, -0.6, 0.72, 0.25, 0, 0.95, -0.72, 0.25, -0.8, -0.6]);
+      g.fillStyle = bg; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.17 : 0.4; g.lineTo(Math.cos(a) * r, -0.02 + Math.sin(a) * r); } g.closePath(); g.fill();
+    } else if (kind === "bank") {   // a pillared bank front
+      P([0, -0.95, 0.95, -0.45, -0.95, -0.45]);
+      for (const x of [-0.62, -0.2, 0.2, 0.62]) g.fillRect(x - 0.11, -0.3, 0.22, 0.85);
+      g.fillRect(-0.95, 0.62, 1.9, 0.26);
+    } else if (kind === "gunshop") {   // a pistol
+      P([-0.95, -0.55, 0.85, -0.55, 0.85, -0.05, 0.62, -0.05, 0.72, 0.85, 0.2, 0.85, 0.12, -0.05, -0.95, -0.05]);
+      g.lineWidth = 0.14; g.beginPath(); g.moveTo(0.12, 0.05); g.quadraticCurveTo(-0.1, 0.45, -0.2, 0.05); g.stroke();
+    } else if (kind === "club") {   // a cocktail glass
+      P([-0.85, -0.75, 0.85, -0.75, 0.09, 0.05, 0.09, 0.6, 0.5, 0.72, 0.5, 0.86, -0.5, 0.86, -0.5, 0.72, -0.09, 0.6, -0.09, 0.05]);
+      g.fillStyle = bg; g.beginPath(); g.arc(0.35, -0.5, 0.14, 0, Math.PI * 2); g.fill();
+    } else if (kind === "garage") {   // a wrench
+      g.rotate(Math.PI / 4); g.fillRect(-0.16, -0.25, 0.32, 1.25);
+      g.beginPath(); g.arc(0, -0.48, 0.44, 0, Math.PI * 2); g.fill();
+      g.fillStyle = bg; g.fillRect(-0.15, -1.0, 0.3, 0.55);
+    } else if (kind === "marina") {   // an anchor
+      g.lineWidth = 0.18;
+      g.beginPath(); g.arc(0, -0.7, 0.18, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.moveTo(0, -0.52); g.lineTo(0, 0.88); g.moveTo(-0.42, -0.28); g.lineTo(0.42, -0.28); g.stroke();
+      g.beginPath(); g.arc(0, 0.22, 0.66, 0.08 * Math.PI, 0.92 * Math.PI); g.stroke();
+      P([0.66, 0.0, 0.88, 0.32, 0.48, 0.32]); P([-0.66, 0.0, -0.88, 0.32, -0.48, 0.32]);
+    } else if (kind === "baitshop") {   // a fish
+      g.beginPath(); g.ellipse(-0.18, 0, 0.62, 0.38, 0, 0, Math.PI * 2); g.fill();
+      P([0.3, 0, 0.92, -0.45, 0.92, 0.45]);
+      g.fillStyle = bg; g.beginPath(); g.arc(-0.5, -0.08, 0.09, 0, Math.PI * 2); g.fill();
+    } else if (kind === "store") {   // a shopping basket
+      g.lineWidth = 0.16; g.beginPath(); g.arc(0, -0.15, 0.52, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
+      g.fillRect(-0.95, -0.2, 1.9, 0.24);
+      P([-0.8, 0.04, 0.8, 0.04, 0.6, 0.85, -0.6, 0.85]);
+      g.strokeStyle = bg; g.lineWidth = 0.13; g.beginPath();
+      for (const x of [-0.3, 0, 0.3]) { g.moveTo(x, 0.2); g.lineTo(x * 0.85, 0.7); }
+      g.stroke();
+    }
+  }
+  g.restore();
+}
+// paint every <canvas data-icon="kind"> (the map legend) with its icon
+export function paintIcons(root = document) {
+  for (const c of root.querySelectorAll("canvas[data-icon]")) {
+    const g = c.getContext("2d"), d = c.width;
+    g.clearRect(0, 0, d, d); g.save(); g.translate(d / 2, d / 2); mapIcon(g, c.dataset.icon, d / 2 - 3); g.restore();
+  }
+}
 export class Hud {
   constructor(root, world, sfx) {
     this.root = root; this.world = world; this.sfx = sfx || null; this.map = drawMap(world);
+    try { paintIcons(); } catch (e) {}
     this.radar = root.querySelector(".radar"); this.g = this.radar.getContext("2d");
     this.areaEl = root.querySelector(".area"); this.area = null;
     this.cashEl = root.querySelector(".cash"); this.starsEl = root.querySelector(".stars");
@@ -509,27 +581,16 @@ export class Hud {
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillStyle = "rgba(247,242,234,.62)"; ctx.font = `italic 800 ${Math.round(13 + z * 2.5)}px Chivo, sans-serif`;
     for (const [t, x, zz] of this.world.map.labels) ctx.fillText(t.toUpperCase(), X(x), Y(zz));
+    const pin = (kind, x, zz, size) => { ctx.save(); ctx.translate(X(x), Y(zz)); mapIcon(ctx, kind, size); ctx.restore(); };
     if (this.world.map && this.world.map.landmarks) {
-      const LCOL = { bank: ["#3fae7a", "$"], gunshop: ["#f09a30", "G"], club: ["#ff3ea5", "V"], garage: ["#d8b838", "C"], marina: ["#3fb2c8", "M"], baitshop: ["#58b88a", "B"] };
-      for (const lm of this.world.map.landmarks) {
-        const spec = LCOL[lm.kind]; if (!spec) continue;
-        const lx = X(lm.x), ly = Y(lm.z);
-        ctx.fillStyle = spec[0]; ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 2.5;
-        ctx.fillRect(lx - 8, ly - 8, 16, 16); ctx.strokeRect(lx - 8, ly - 8, 16, 16);
-        ctx.fillStyle = "#0A0A0A"; ctx.font = "italic 900 12px Chivo, sans-serif"; ctx.fillText(spec[1], lx, ly + 1);
-      }
+      // corner stores first and smaller, so the big landmarks sit on top
+      const st = Math.min(11, 6 + z * 1.2);
+      for (const lm of this.world.map.landmarks) if (lm.kind === "store") pin("store", lm.x, lm.z, st);
+      for (const lm of this.world.map.landmarks) if (lm.kind !== "store" && ICONS[lm.kind] && lm.kind !== "hospital" && lm.kind !== "precinct") pin(lm.kind, lm.x, lm.z, 10);
     }
-    if (opt.station) {   // the police station
-      const sx = X(opt.station.x), sy = Y(opt.station.z);
-      ctx.fillStyle = "#3C6EFF"; ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 3; ctx.fillRect(sx - 10, sy - 10, 20, 20); ctx.strokeRect(sx - 10, sy - 10, 20, 20);
-      ctx.fillStyle = "#fff"; ctx.font = "italic 900 15px Chivo, sans-serif"; ctx.fillText("P", sx, sy + 1);
-    }
-    if (opt.home) { ctx.save(); ctx.translate(X(opt.home.x), Y(opt.home.z)); house(ctx, 13); ctx.restore(); ctx.fillStyle = "#F7F2EA"; ctx.font = "italic 800 13px Chivo, sans-serif"; ctx.fillText("HOME", X(opt.home.x), Y(opt.home.z) + 24); }
-    if (opt.hospital) {   // Marlowe General
-      const hx = X(opt.hospital.x), hy = Y(opt.hospital.z);
-      ctx.fillStyle = "#E5484D"; ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 3; ctx.fillRect(hx - 10, hy - 10, 20, 20); ctx.strokeRect(hx - 10, hy - 10, 20, 20);
-      ctx.fillStyle = "#fff"; ctx.font = "italic 900 15px Chivo, sans-serif"; ctx.fillText("H", hx, hy + 1);
-    }
+    if (opt.station) pin("precinct", opt.station.x, opt.station.z, 12);
+    if (opt.home) { pin("home", opt.home.x, opt.home.z, 13); ctx.fillStyle = "#F7F2EA"; ctx.font = "italic 800 13px Chivo, sans-serif"; ctx.fillText("HOME", X(opt.home.x), Y(opt.home.z) + 24); }
+    if (opt.hospital) pin("hospital", opt.hospital.x, opt.hospital.z, 12);
     const px = X(player.pos.x), py = Y(player.pos.z), p = opt.pick;
     if (p) {
       const tx = X(p.x), ty = Y(p.z);

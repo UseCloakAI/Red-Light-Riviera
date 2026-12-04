@@ -1,6 +1,10 @@
 {
   "name": "The Vela Keys",
-  "unreleased": { "notes": [] },
+  "unreleased": {
+    "notes": [
+      "Map: every legend entry now has its own icon, and convenience stores show on the map with a shopping basket."
+    ]
+  },
   "releases": [
     {
       "version": "0.1.0-alpha",
