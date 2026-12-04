@@ -34,7 +34,8 @@ jobs:
       # Ludo (the console) installs the game from this list: every file with its size and sha256, so
       # players get the whole version or none of it and play it offline. tools/ is dev-only, not shipped.
       - name: Ludo install manifest
-        run: python3 .github/scripts/ludo_manifest.py lowtide vela-keys "$(date -u +%y.%m)-${GITHUB_RUN_NUMBER}" tools README.md
+        # version + release notes come from lowtide/releases.json (the game also reads it for its title screen)
+        run: python3 .github/scripts/ludo_manifest.py lowtide vela-keys "$(date -u +%y.%m)-${GITHUB_RUN_NUMBER}" --releases lowtide/releases.json tools README.md
       - uses: actions/upload-pages-artifact@v3
         with:
           path: lowtide
