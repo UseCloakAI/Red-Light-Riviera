@@ -484,8 +484,18 @@
     play(li.firstElementChild, [{ transform: "translateX(18px) scale(1)" }, { transform: "translateX(18px) scale(.965)", offset: 0.35 }, { transform: "translateX(18px) scale(1)" }], 240, cueNow(), E.out, "none");
     if (li.dataset.go === "game") startGame();
     else if (li.dataset.go === "creator") openCreatorScene(false);
-    else if (li.dataset.go === "pause") openPause(+(li.dataset.tab || 0)); else LT.ui.tab();
+    else if (li.dataset.go === "pause") openPause(+(li.dataset.tab || 0));
+    else if (li.dataset.go === "quit" && window.LT_LUDO) { LT.ui.select(); LT_LUDO.quit(); }
+    else LT.ui.tab();
   }
+
+  /* ---- Ludo's quick menu pauses the game under it (js/ludo.js) ---- */
+  var ludoPaused = false;
+  addEventListener("message", function (e) {
+    if (e.source !== window.parent || !e.data) return;
+    if (e.data.ludo === "pause") { if (state === "game") { ludoPaused = true; openPause(0); } }
+    else if (e.data.ludo === "resume") { if (ludoPaused && state === "pause") closePause(); ludoPaused = false; }
+  });
 
   /* ---- pause ---- */
   var pauseT = 0, pauseAnim = null;

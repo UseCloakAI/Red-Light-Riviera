@@ -64,7 +64,7 @@
     for (var i = 0; i < list.length; i++) { var g = list[i]; if (!g || !g.connected) continue; if (!best || g.timestamp > best.timestamp) best = g; }
     return best;
   }
-  var lastPoll = 0;
+  var lastPoll = 0, hold8 = 0;
   function poll() {
     var t = now(); if (t - lastPoll < 3) return pad; lastPoll = t;
     var g = pick();
@@ -76,6 +76,13 @@
     pad.gp = g;
     pad.pb = pad.b; pad.b = [];
     for (var j = 0; j < 18; j++) { var bt = g.buttons[j]; pad.b[j] = bt ? (typeof bt === "object" ? bt.value : bt) : 0; }
+    // Create / Share (View on Xbox): inside Ludo, holding it opens Ludo's quick menu (js/ludo.js); a short press
+    // is still the map, sent when it's let go
+    if (window.parent !== window) {
+      if (pad.b[8] > 0.5) { if (!hold8) hold8 = t; else if (hold8 > 0 && t - hold8 > 450) { hold8 = -1; dispatchEvent(new Event("ludo-quick")); } }
+      else if (hold8) { if (hold8 > 0) { key("m"); key("m", true); } hold8 = 0; }
+      pad.b[8] = 0;
+    }
     var ax = g.axes, std = g.mapping === "standard";
     var L = stick(ax[0] || 0, ax[1] || 0, 0.15), R = stick(ax[2] || 0, ax[3] || 0, 0.12);
     pad.l2 = pad.b[6] || 0; pad.r2 = pad.b[7] || 0;
