@@ -76,11 +76,11 @@
     pad.gp = g;
     pad.pb = pad.b; pad.b = [];
     for (var j = 0; j < 18; j++) { var bt = g.buttons[j]; pad.b[j] = bt ? (typeof bt === "object" ? bt.value : bt) : 0; }
-    // Create / Share (View on Xbox): inside Ludo, holding it opens Ludo's quick menu (js/ludo.js); a short press
-    // is still the map, sent when it's let go
+    // Create / Share (View on Xbox) belongs to Ludo inside Ludo: holding it opens Ludo's quick menu (js/ludo.js),
+    // and the game never sees it (Options is the pause button, the touchpad the map)
     if (window.parent !== window) {
       if (pad.b[8] > 0.5) { if (!hold8) hold8 = t; else if (hold8 > 0 && t - hold8 > 450) { hold8 = -1; dispatchEvent(new Event("ludo-quick")); } }
-      else if (hold8) { if (hold8 > 0) { key("m"); key("m", true); } hold8 = 0; }
+      else hold8 = 0;
       pad.b[8] = 0;
     }
     var ax = g.axes, std = g.mapping === "standard";
@@ -106,20 +106,28 @@
   var CODE = { Enter: "Enter", Escape: "Escape", r: "KeyR", q: "KeyQ", e: "KeyE", m: "KeyM", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight" };
   function key(k, up) {
     var ev = new KeyboardEvent(up ? "keyup" : "keydown", { key: k, code: CODE[k] || k, bubbles: true, cancelable: true });
+    ev.fromPad = true;   // the pause screen tells pad presses from the keyboard (only the bumpers change its pages)
     var el = document.activeElement && document.activeElement !== document.body ? document.activeElement : document;
     el.dispatchEvent(ev);
   }
+  var menuT = 0;
   function menuNav(t) {
-    // the left stick works like the d-pad, with key repeat on both
-    var dir = { 12: on(12) || pad.ly < -0.6, 13: on(13) || pad.ly > 0.6, 14: on(14) || pad.lx < -0.6, 15: on(15) || pad.lx > 0.6 };
+    // a screen that wants the sticks and triggers as they are (the pause map) takes them through api.menuStick;
+    // otherwise the left stick works like the d-pad, with key repeat on both
+    var dt = menuT ? Math.min(0.05, (t - menuT) / 1000) : 0; menuT = t;
+    var grab = api.menuStick && api.menuStick({ lx: pad.lx, ly: pad.ly, rx: pad.rx, ry: pad.ry, l2: pad.l2, r2: pad.r2 }, dt);
+    var sx = grab ? 0 : pad.lx, sy = grab ? 0 : pad.ly;
+    var dir = { 12: on(12) || sy < -0.6, 13: on(13) || sy > 0.6, 14: on(14) || sx < -0.6, 15: on(15) || sx > 0.6 };
+    var seed = !dt;   // just came from the game (or a fresh pad): what's already held (Options, that just paused) must be let go first
     for (var s in MENU) {
       var i = +s, down = i >= 12 ? dir[i] : on(i);
+      if (seed) { if (down) rep[i] = { t: Infinity, seed: true }; continue; }
       if (down && !rep[i]) { rep[i] = { t: t + 380 }; key(MENU[i]); }
       else if (down && i >= 12 && t > rep[i].t) { rep[i].t = t + 95; key(MENU[i]); }
-      else if (!down && rep[i]) { rep[i] = null; key(MENU[i], true); }
+      else if (!down && rep[i]) { if (!rep[i].seed) key(MENU[i], true); rep[i] = null; }
     }
   }
-  function unrepeat() { for (var r in rep) if (rep[r]) { key(MENU[r], true); rep[r] = null; } }
+  function unrepeat() { for (var r in rep) if (rep[r]) { if (!rep[r].seed) key(MENU[r], true); rep[r] = null; } }
 
   // in game, buttons become key codes in input.keys (so the game's own consume-a-press tricks still work)
   function binds() {
@@ -146,7 +154,7 @@
       if (inp) { inp.pad = null; inp._padLockSent = false; }
       menuNav(t); return;
     }
-    unrepeat();
+    unrepeat(); menuT = 0;
     if (pad.used > t - 50) live = true;
     inp.padLive = live;
     // the click-to-play card: a pad in hand doesn't need the mouse captured
@@ -172,7 +180,7 @@
     if (sprint !== sprintHeld) { sprintHeld = sprint; if (sprint) inp.keys.add("ShiftLeft"); else { inp.keys.delete("ShiftLeft"); inp.pressed.delete("ShiftLeft"); } }
     // d-pad left/right cycles weapons when you're not aiming
     if (ctx === "foot" && pad.l2 <= 0.3) { if (edge(14)) inp.wheel -= 1; if (edge(15)) inp.wheel += 1; }
-    // Options pauses; Create/View and the touchpad open the map (the pause screen listens for keys)
+    // Options pauses; the touchpad (and Create/View outside Ludo) opens the map (the pause screen listens for keys)
     if (edge(9)) key("Escape");
     if (edge(8) || edge(17)) key("m");
   }
@@ -534,7 +542,8 @@
   // key text -> button, per context. Buttons: 0-3 face (bottom, right, left, top), l1 r1 l2 r2 l3 r3,
   // ls (left stick), du dd dl dr (d-pad), dud dlr (pairs), start, select. No entry = keep the key.
   var GLYPH = {
-    menu: { Enter: 0, Esc: 1, Escape: 1, Backspace: 1, "↑": "du", "↓": "dd", "←": "dl", "→": "dr", Q: "l1", E: "r1", R: 3, M: "select" },
+    menu: { Enter: 0, Esc: 1, Escape: 1, Backspace: 1, "↑": "du", "↓": "dd", "←": "dl", "→": "dr", Q: "l1", E: "r1", R: 3, M: "select",
+      LS: "ls", RS: "rs", L2: "l2", R2: "r2", L1: "l1", R1: "r1" },
     ui: { Enter: 0, E: 3, Space: 2, Esc: 1, Backspace: 1, W: "du", S: "dd", A: "dl", D: "dr", "↑": "du", "↓": "dd" },
     dead: { Enter: 0, Space: 2 },
     car: { W: "r2", S: "l2", A: "ls", D: "ls", Space: 2, E: 3, L: "du", Esc: "start", M: "select" },
@@ -571,16 +580,18 @@
     for (var a in A) s += '<path d="' + A[a] + '" fill="' + (arms.indexOf(a) >= 0 ? "#F7F2EA" : "rgba(247,242,234,.22)") + '"/>';
     return s + '<rect x="9" y="9" width="6" height="6" fill="rgba(247,242,234,.22)"/></svg>';
   }
-  function svgStick() {
+  function svgStick(c) {
     return SV + '<circle cx="12" cy="12" r="10.5" fill="#14161b" stroke="rgba(247,242,234,.55)" stroke-width="1"/><circle cx="12" cy="12" r="6" fill="none" stroke="#F7F2EA" stroke-width="1.6"/>' +
       '<path d="M12 2.8l1.8 2.2h-3.6zM12 21.2l1.8-2.2h-3.6zM2.8 12l2.2-1.8v3.6zM21.2 12l-2.2-1.8v3.6z" fill="#F7F2EA"/>' +
-      '<text x="12" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="8" fill="#F7F2EA">L</text></svg>';
+      '<text x="12" y="15" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="8" fill="#F7F2EA">' + (c || "L") + "</text></svg>";
   }
   function glyphHTML(b) {
     var fam = family();
     if (typeof b === "number") return svgFace(fam, b);
-    if (b === "ls") return svgStick();
+    if (b === "ls" || b === "rs") return svgStick(b === "rs" ? "R" : "L");
     if (b[0] === "d") return svgPad({ du: "u", dd: "d", dl: "l", dr: "r", dud: "ud", dlr: "lr" }[b]);
+    // inside Ludo, Create / View is Ludo's: the map is the touchpad on PlayStation pads, else Options (it opens on the map)
+    if (b === "select" && window.parent !== window) { if (fam === "ps") return '<span class="pg-pill">TOUCHPAD</span>'; b = "start"; }
     var t = LABEL[fam][b]; if (fam === "ps" && b === "select" && pad.kind === "dualshock") t = "SHARE";
     return '<span class="pg-pill">' + t + "</span>";
   }
@@ -605,7 +616,7 @@
     observer && observer.disconnect();
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
-      if (map) glyphOne(el, map);
+      if (map) glyphOne(el, el.closest(".controls") ? GLYPH.foot : map);   // the controls list is always the on-foot buttons
       else if (el.classList.contains("pg")) { el.textContent = el.dataset.k; el.classList.remove("pg"); el.style.display = ""; delete el.dataset.k; }
     }
     watch();
@@ -616,7 +627,7 @@
     if (glyphMode !== "pad" || glyphQueued) return;
     glyphQueued = true; requestAnimationFrame(function () { glyphQueued = false; glyphAll(true); });
   });
-  function setGlyphMode(m) { if (m !== glyphMode) { glyphMode = m; glyphAll(true); } }
+  function setGlyphMode(m) { if (m !== glyphMode) { glyphMode = m; document.documentElement.classList.toggle("lt-pad", m === "pad"); glyphAll(true); } }
   function glyphStyle() {
     var st = document.createElement("style");
     st.textContent = "kbd.pg{border-color:transparent!important;background:none;padding:0 1px!important;box-shadow:none}" +

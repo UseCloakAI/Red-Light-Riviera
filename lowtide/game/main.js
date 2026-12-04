@@ -31,6 +31,7 @@ import { Feel } from "./feel.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
 import { PS1, configure, setPs1Grit, applyPS1, makeBlit, crunch } from "./ps1.js?v=dev";
 import { ROOMS_ON } from "./city/build.js?v=dev";
+import { Heist } from "./heist.js?v=dev";
 
 // the player: custom low-poly PS1 character (game/human.js); Mixamo fallback only if something unexpected fails
 async function loadCharacter(params) {
@@ -158,7 +159,7 @@ export async function start(o) {
     if (o.sfx && o.sfx.punch) o.sfx.punch("fist", 0);
   };
   // the police and the wanted level
-  police = new Police({ scene, world, player, peds, traffic, vehicles, life, hud, input, sfx: o.sfx || {}, fx: arsenal.fx, arsenal, cops, camera, rig, root: o.hud,
+  police = new Police({ scene, world, player, peds, traffic, vehicles, life, hud, input, sfx: o.sfx || {}, fx: arsenal.fx, arsenal, cops, camera, rig, sky, root: o.hud,
     outfit: () => (player.human && player.human.p && player.human.p.outfit) || "",
     say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "angry", { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); } });
   vehicles.onCarDestroyed = (c) => police.carDestroyed(c);
@@ -252,9 +253,12 @@ export async function start(o) {
   interiors = new Interiors({ scene, world, player, rig, hud, sfx: o.sfx || {}, voice, npcs, peds, police, vehicles, arsenal, playerLife: life, advanceTime, root: o.hud, gore, fx: arsenal.fx,
     say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), pd.surrender ? "scared" : "calm", { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); else hud.subtitle(t); } });
   interiors.on = (e) => { if (e === "near-door") hud.tipOnce("door", "{E} goes in. Nearly every door on the island opens."); };
+  // Keys Federal: the bank job (heist.js)
+  const heist = new Heist({ interiors, police, player, hud, sfx: o.sfx || {}, scene, world, arsenal, life, root: o.hud, getClock: () => clockMin, say: interiors.say });
+  interiors.heist = heist; police.masked = () => heist.mask.on;
   // safehouse routines + bed/fridge/stash/caseboard
   const homeLife = new HomeLife({ interiors, player, hud, sfx: o.sfx || {}, camera, playerLife: life, arsenal, police, advanceTime }); interiors.life = homeLife;
-  hud.home = interiors.home || null; hud.blips = () => police.blips().concat(drones.blips()); travel.police = police; interiors.police = police; travel.interiors = interiors; arsenal.targets = () => police.targets().concat(drones.targets());
+  hud.home = interiors.home || null; hud.blips = () => police.blips().concat(drones.blips()); travel.police = police; interiors.police = police; travel.interiors = interiors; arsenal.targets = () => police.targets().concat(drones.targets(), heist.targets());
   life.onRespawn = (jail) => { if (interiors.inside) interiors.forceLeave(); if (bulletcam.cancel) bulletcam.cancel(); police.reset(); if (jail) stats.busted++; };
   police.onLevel = (n) => { stats.maxWanted = Math.max(stats.maxWanted, n); if (n > 0) hud.tipOnce("wanted", TIPS.wanted); };
   { const enter0 = vehicles.enter.bind(vehicles); vehicles.enter = (c) => { if (c.cop) police.crime("copcar", c); else if (c.ai) police.crime("carjack", c); return enter0(c); }; }
@@ -269,7 +273,7 @@ export async function start(o) {
   scene.add(flashLight); scene.add(flashTarget);
   flashLight.target = flashTarget;
   let flashOverride = null;
-  const _flashDir = new THREE.Vector3(), _white = new THREE.Color(1, 1, 1);
+  const _flashDir = new THREE.Vector3(), _white = new THREE.Color(1, 1, 1), _lockdown = new THREE.Color(1, 0.42, 0.38);
 
   // key tips: the basics as you start, the rest the first time they matter
   const TIPS = {
@@ -309,6 +313,7 @@ export async function start(o) {
   const drones = new Drones({ scene, world, player, police, vehicles, life, hud, sfx: o.sfx || {}, rig, root: o.hud, low: lowLoad,
     describe: () => describe(player.human && player.human.p),
     say: (t, dist, radio) => { const line = (radio ? "" : "Police drone: ") + t; voice.speak(t, PA, radio ? 0 : (dist || 0), "calm", radio ? { priority: true, onPlay: () => hud.subtitle(line) } : { pa: true, onPlay: () => hud.subtitle(line, { priority: true }) }); } });
+  police.drones = drones;
   { const shot1 = arsenal.onShot; arsenal.onShot = (pos, hit) => { shot1(pos, hit); if (!interiors.inside) street.scare(pos.x, pos.z, 35); }; }
   carry.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); };
   arsenal.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); if (e === "equip:shotgun") hud.tipOnce("equip:pistol", TIPS["equip:pistol"]); };
@@ -543,6 +548,7 @@ export async function start(o) {
       blit.mat.uniforms.uPlayerRad.value = 0;
     }
     blit.mat.uniforms.uMoodTint.value.copy(indoors ? _white : sky.moodTint);
+    if (police.level >= 6 && !indoors) blit.mat.uniforms.uMoodTint.value.lerp(_lockdown, 0.3 + 0.04 * Math.sin(performance.now() / 700));
     if (indoors && interiors && interiors.inside && interiors.inside.alarmFlash > 0 && interiors.inside.alarmTint) {
       blit.mat.uniforms.uMoodTint.value.lerp(interiors.inside.alarmTint, Math.min(0.65, interiors.inside.alarmFlash * 0.52));
     }
@@ -633,13 +639,13 @@ export async function start(o) {
       const used = usedDoor || fading || interiors.watching || interiors.grabbing || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, hands ? NO_INPUT : input));
       inCar = vehicles.driving;
       if (!inCar && !used && !talking && !hands) arsenal.update(dt, input);
-      else arsenal.suspend(inCar || homeLife.active || interiors.watching || menuNow || fading || hands);
+      else arsenal.suspend(inCar || vehicles.busy || homeLife.active || interiors.watching || menuNow || fading || hands);
       startTips(dt);
     } else if (down) {
       vehicles.update(dw, { hit: () => false, down: () => false, keys: new Set() });
       arsenal.suspend(true); arsenal.tickFx(dw); player.aimYaw = null; rig.aim = 0;
     } else {
-      arsenal.suspend(vehicles.driving || homeLife.active || interiors.watching || menuNow);
+      arsenal.suspend(vehicles.driving || vehicles.busy || homeLife.active || interiors.watching || menuNow);
     }
     if (inCar) { player.aimYaw = null; rig.aim = 0; arsenal.tickFx(dt); }
     rig.car = vehicles.car;
@@ -652,6 +658,7 @@ export async function start(o) {
     if (peds && !indoors) peds.update(dw, player);
     debug.update(dt);
     if (police && !indoors) police.update(dw);
+    heist.update(dw);
     drones.update(dw, indoors);
     if (!input.locked || life.down || vehicles.driving) interiors.update(dt, { hit: () => false }, camera);
     rig.update(dt, input, player); interiors.watchCam(camera, dt); homeLife.cam(camera, dt);

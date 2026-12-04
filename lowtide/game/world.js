@@ -174,7 +174,8 @@ class Grid {
     }
     return [t0, axis, sgn];
   }
-  hit(a, b) {
+  // glass: bullets pass a car's windows (solid only up to the belt line, ~0.95 m)
+  hit(a, b, glass = false) {
     let best = 1, nx = 0, nz = 0, ny = 0;
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     for (const o of this.near(Math.min(a.x, b.x) - 1, Math.min(a.z, b.z) - 1, Math.max(a.x, b.x) + 1, Math.max(a.z, b.z) + 1)) {
@@ -186,7 +187,9 @@ class Grid {
         best = t; const hx = a.x + dx * t - o.x, hz = a.z + dz * t - o.z, l = Math.hypot(hx, hz) || 1; nx = hx / l; nz = hz / l; ny = 0;
         continue;
       }
-      const r = this._slab(o, a, b); if (!r || r[1] < 0 || r[0] >= best) continue;
+      let r;
+      if (glass && o.car) { const h = o.h; o.h = Math.min(h, (o.car.y || 0) + 0.95); r = this._slab(o, a, b); o.h = h; } else r = this._slab(o, a, b);
+      if (!r || r[1] < 0 || r[0] >= best) continue;
       best = r[0]; let lx = r[1] === 0 ? r[2] : 0, lz = r[1] === 2 ? r[2] : 0; ny = r[1] === 1 ? r[2] : 0;
       if (o.ob) { nx = lx * o.cs - lz * o.sn; nz = lx * o.sn + lz * o.cs; } else { nx = lx; nz = lz; }
     }
@@ -407,7 +410,7 @@ export async function buildWorld(scene, opts = {}) {
     store: 1, liquor: 1, pharmacy: 1, hardware: 1, surf: 14, pawn: 13, checks: 17,
     cafe: 15, diner: 2, bar: 3, laundry: 4, barber: 5, hotel: 6, office: 7,
     apartment: 8, house: 8, warehouse: 9, garage: 16, hall: 10, theatre: 11, motel: 12,
-    gunshop: 18, club: 19, precinct: 20, hospital: 21, baitshop: 22
+    gunshop: 18, club: 19, precinct: 20, hospital: 21, baitshop: 22, bank: 7
   };
 
   function place(F, W, D, c, d) {
@@ -440,6 +443,7 @@ export async function buildWorld(scene, opts = {}) {
       case "precinct": r = TY.precinct(kit, F, W, D, R, { skirt }); specials.add("precinct"); break;
       case "club": r = TY.club(kit, F, W, D, R, { skirt }); specials.add("club"); break;
       case "gunshop": r = TY.gunshop(kit, F, W, D, R, { skirt }); specials.add("gunshop"); break;
+      case "bank": r = TY.bank(kit, F, W, D, R, { skirt }); specials.add("bank"); break;
       case "chopshop": r = TY.chopshop(kit, F, W, D, R, { skirt }); specials.add("chopshop"); break;
     }
     setBuilding(0);
@@ -459,7 +463,7 @@ export async function buildWorld(scene, opts = {}) {
     if (r.yard) lotsToPaint.push({ F, u0: 0, u1: W, v0: 0, v1: D, yard: true });
     occ.poly(corners4(F, W, D, 1.2), 1);
     // envelope incl. awnings, canopies, balconies, blades & porticos that hang over the street side
-    const FRONT = { deco: 2.5, hospital: 5.0, precinct: 3.5, theatre: 3.4, club: 2.6, ware: 4.7, hall: 2.6, gunshop: 1.8, house: 0.5, motel: 0.5, gas: 0.5, garage: 0.5, tower: 1.0, ashby: 1.0, office: 1.0, diner: 1.0 }[c.t] ?? 1.8;
+    const FRONT = { deco: 2.5, hospital: 5.0, precinct: 3.5, theatre: 3.4, club: 2.6, ware: 4.7, hall: 2.6, gunshop: 1.8, bank: 2.8, house: 0.5, motel: 0.5, gas: 0.5, garage: 0.5, tower: 1.0, ashby: 1.0, office: 1.0, diner: 1.0 }[c.t] ?? 1.8;
     bocc.poly([F.p(-0.4, -FRONT, 0), F.p(W + 0.4, -FRONT, 0), F.p(W + 0.4, D + 0.4, 0), F.p(-0.4, D + 0.4, 0)].map((p) => ({ x: p[0], z: p[2] })), 1);
 
     const FALL = { tower: "office", ashby: "office" }[c.t];
@@ -491,7 +495,7 @@ export async function buildWorld(scene, opts = {}) {
         frame: { ox: F.o[0], oy: F.o[1], oz: F.o[2], tx: F.t[0], tz: F.t[2], nx: F.n[0], nz: F.n[2] }, homeLot: !!dr.home
       };
       entrances.push(ent);
-      if (["hospital", "precinct", "gunshop", "club", "garage"].includes(dr.kind)) {
+      if (["hospital", "precinct", "gunshop", "club", "garage", "bank"].includes(dr.kind)) {
         map.landmarks.push({ kind: dr.kind, label: dr.name, x: p[0], z: p[2] });
       }
       // convenience stores (bodegas, liquor marts) get a basket on the map; one per corner, not one per shopfront
@@ -549,6 +553,7 @@ export async function buildWorld(scene, opts = {}) {
   const pdSpot = placeOnStreet("Exchange Street", STATION_POS.x, STATION_POS.z, { t: "precinct", W: 26, D: 20, set: 2.0 }, "downtown");
   if (pdSpot) { STATION_POS.x = pdSpot.x; STATION_POS.z = pdSpot.z; STATION_POS.yaw = pdSpot.yaw; }
   placeOnStreet("Salt Street", -52, 16, { t: "gunshop", W: 16, D: 14, set: 0.6 }, "midtown");
+  if (!placeOnStreet("Ashby Boulevard", 12, -120, { t: "bank", W: 22, D: 20, set: 1.5 }, "downtown")) placeOnStreet("Exchange Street", STATION_POS.x - 60, STATION_POS.z, { t: "bank", W: 22, D: 20, set: 1.5 }, "downtown");
   placeOnStreet("Tideline Avenue", -20, 275, { t: "club", W: 20, D: 18, set: 1.0 }, "tideline");
   placeOnStreet("Harbor Road", -240, 72, { t: "chopshop", W: 18, D: 16, set: 1.5 }, "port");
 
@@ -808,7 +813,7 @@ export async function buildWorld(scene, opts = {}) {
     const back = 2.3;   // the zebra is 2.6 m deep, centred on the arm's mouth
     let o = d.e.w / 2 + 0.9, x = d.p.x + d.dir.x * back - d.n.x * o, z = d.p.z + d.dir.z * back - d.n.z * o;
     for (let k = 0; k < 10 && mask.get(x, z) !== 1; k++) { o += 0.3; x = d.p.x + d.dir.x * back - d.n.x * o; z = d.p.z + d.dir.z * back - d.n.z * o; }
-    signals.push({ x, z, a: Math.atan2(d.n.x, d.n.z), go: (n.ends.indexOf(d) % 2) === 0, node: n, end: n.ends.indexOf(d) });
+    signals.push({ x, z, y: terrainY(x, z), a: Math.atan2(d.n.x, d.n.z), go: (n.ends.indexOf(d) % 2) === 0, node: n, end: n.ends.indexOf(d) });
     grid.circle(x, z, 0.15, terrainY(x, z) + 6);
   }
   // nothing else standing where a signal pole goes
@@ -893,7 +898,7 @@ export async function buildWorld(scene, opts = {}) {
   const carMeshes = [];
   buildPalms(scene, palms, R, add);
   const lampMeshes = buildLamps(scene, lamps, add);
-  const lampList = lamps.map(([x, z, dx, dz], i) => ({ x, z, dx, dz, i, obj: grid.circle(x, z, 0.15, terrainY(x, z) + 7) }));
+  const lampList = lamps.map(([x, z, dx, dz], i) => ({ x, z, y: terrainY(x, z), dx, dz, i, obj: grid.circle(x, z, 0.15, terrainY(x, z) + 7) }));
   await breathe();
 
   /* ---- 3D Terrain Ground Mesh with organic blended weathered PS1 ground texture ---- */

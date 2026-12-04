@@ -53,7 +53,7 @@ function house(g, s) {
 }
 // map icons: a coloured tile with a pictogram, centred on 0,0, s = half width. Shared by the pause map and its legend.
 export const ICONS = {
-  hospital: ["#E5484D", "#fff"], precinct: ["#3C6EFF", "#fff"], gunshop: ["#f09a30", "#0A0A0A"], club: ["#ff3ea5", "#0A0A0A"],
+  hospital: ["#E5484D", "#fff"], bank: ["#3fae7a", "#0A0A0A"], precinct: ["#3C6EFF", "#fff"], gunshop: ["#f09a30", "#0A0A0A"], club: ["#ff3ea5", "#0A0A0A"],
   garage: ["#d8b838", "#0A0A0A"], marina: ["#3fb2c8", "#0A0A0A"], baitshop: ["#58b88a", "#0A0A0A"], store: ["#b48cff", "#0A0A0A"]
 };
 const KIND_ICON = { liquor: "store" };
@@ -80,6 +80,10 @@ export function mapIcon(g, kind, s) {
     } else if (kind === "precinct") {   // a badge
       P([0, -0.95, 0.8, -0.6, 0.72, 0.25, 0, 0.95, -0.72, 0.25, -0.8, -0.6]);
       g.fillStyle = bg; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.17 : 0.4; g.lineTo(Math.cos(a) * r, -0.02 + Math.sin(a) * r); } g.closePath(); g.fill();
+    } else if (kind === "bank") {   // a pillared bank front
+      P([0, -0.95, 0.95, -0.45, -0.95, -0.45]);
+      for (const x of [-0.62, -0.2, 0.2, 0.62]) g.fillRect(x - 0.11, -0.3, 0.22, 0.85);
+      g.fillRect(-0.95, 0.62, 1.9, 0.26);
     } else if (kind === "gunshop") {   // a pistol
       P([-0.95, -0.55, 0.85, -0.55, 0.85, -0.05, 0.62, -0.05, 0.72, 0.85, 0.2, 0.85, 0.12, -0.05, -0.95, -0.05]);
       g.lineWidth = 0.14; g.beginPath(); g.moveTo(0.12, 0.05); g.quadraticCurveTo(-0.1, 0.45, -0.2, 0.05); g.stroke();
@@ -454,7 +458,9 @@ export class Hud {
   }
   setWanted(n) {
     this.wanted = n;
-    this.starsEl.innerHTML = [0, 1, 2, 3, 4].map((i) => `<i class="${i < n ? "on" : ""}">★</i>`).join("");
+    // a sixth slot only exists once you've earned it: nothing hints at it before
+    this.starsEl.innerHTML = [0, 1, 2, 3, 4].map((i) => `<i class="${i < n ? "on" : ""}">★</i>`).join("") + (n >= 6 ? `<i class="on six">★</i>` : "");
+    this.starsEl.classList.toggle("six", n >= 6);
     this.starsEl.style.visibility = n ? "visible" : "hidden";
   }
   showArea(key) {
@@ -492,6 +498,14 @@ export class Hud {
     g.translate(r, r); g.rotate(camYaw); g.scale(k, k);
     g.drawImage(this.map.canvas, -(player.pos.x - this.map.x0) * S, -(player.pos.z - this.map.z0) * S);
     const flash = (performance.now() / 260 | 0) % 2;
+    if (this.search && this.search.cells) {   // the search grid: cleared cells grey, the rest still to check
+      for (const c of this.search.cells) {
+        const cx = (c.x - player.pos.x) * S, cz = (c.z - player.pos.z) * S, h = c.s * S / 2 - 1 / k;
+        g.fillStyle = c.done ? "rgba(150,156,166,.32)" : "rgba(60,110,255,.06)";
+        g.fillRect(cx - h, cz - h, h * 2, h * 2);
+        if (!c.done) { g.strokeStyle = "rgba(120,160,255,.35)"; g.lineWidth = 1 / k; g.strokeRect(cx - h, cz - h, h * 2, h * 2); }
+      }
+    }
     if (this.search) {   // where they're looking for you
       g.fillStyle = flash ? "rgba(229,72,77,.14)" : "rgba(60,110,255,.14)"; g.strokeStyle = flash ? "rgba(229,72,77,.65)" : "rgba(60,110,255,.65)"; g.lineWidth = 2 / k;
       g.beginPath(); g.arc((this.search.x - player.pos.x) * S, (this.search.z - player.pos.z) * S, this.search.r * S, 0, Math.PI * 2); g.fill(); g.stroke();
@@ -508,7 +522,7 @@ export class Hud {
       const bx = (b.x - player.pos.x) * S, bz = (b.z - player.pos.z) * S;
       // world heading: x = sin(yaw), z = cos(yaw); canvas angle atan2(dz, dx) = PI/2 - yaw
       const ca = Math.PI / 2 - b.cone.yaw, fov = b.cone.fov || 0.8, rng = (b.cone.range || 45) * S;
-      g.fillStyle = b.cone.patrol ? "rgba(80,150,255,.14)" : (flash ? "rgba(229,72,77,.22)" : "rgba(60,110,255,.22)");
+      g.fillStyle = b.cone.patrol ? "rgba(80,150,255,.14)" : b.cone.perim ? "rgba(255,176,48,.2)" : (flash ? "rgba(229,72,77,.22)" : "rgba(60,110,255,.22)");
       g.beginPath(); g.moveTo(bx, bz); g.arc(bx, bz, rng, ca - fov, ca + fov); g.closePath(); g.fill();
     }
     // pass 2: unit blips
@@ -524,16 +538,16 @@ export class Hud {
       }
       if (b.drone) {   // drones: a diamond (loudspeaker) or a triangle (strike: red, flashing once it's locked on), kept on the rim when off it
         let dx = bx, dz = bz; const lim = (r - 12) / k, L = Math.hypot(dx, dz); if (L > lim) { dx *= lim / L; dz *= lim / L; }
-        const q = (b.drone === "strike" ? 8 : 7) / k; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
-        g.fillStyle = b.drone === "pa" ? "#3C6EFF" : b.locked ? (flash ? "#FF2A2A" : "#FFE0E0") : "#E5484D";
+        const q = (b.drone === "cmd" ? 11 : b.drone === "strike" ? 8 : 7) / k; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
+        g.fillStyle = b.drone === "pa" ? "#3C6EFF" : b.drone === "cmd" ? "#B04CFF" : b.drone === "hunter" ? (b.locked && flash ? "#FFFFFF" : "#40A0FF") : b.locked ? (flash ? "#FF2A2A" : "#FFE0E0") : "#E5484D";
         g.beginPath(); if (b.drone === "pa") { g.moveTo(dx, dz - q); g.lineTo(dx + q, dz); g.lineTo(dx, dz + q); g.lineTo(dx - q, dz); } else { g.moveTo(dx, dz - q); g.lineTo(dx + q * 0.9, dz + q * 0.75); g.lineTo(dx - q * 0.9, dz + q * 0.75); }
         g.closePath(); g.fill(); g.stroke(); continue;
       }
       if (b.patrol) {
-        g.fillStyle = "#4B8BFF"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
+        g.fillStyle = b.investigate && flash ? "#FFB830" : "#4B8BFF"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
         g.beginPath(); g.arc(bx, bz, 5.5 / k, 0, Math.PI * 2); g.fill(); g.stroke(); continue;
       }
-      g.fillStyle = b.swat ? (flash ? "#1F2633" : "#3C6EFF") : (((b.x * 7 + b.z) | 0) % 2 === flash ? "#E5484D" : "#3C6EFF"); g.strokeStyle = b.swat ? "#F7F2EA" : "#0A0A0A"; g.lineWidth = 2 / k;
+      g.fillStyle = b.state === "contain" ? "#FFB030" : b.swat ? (flash ? "#1F2633" : "#3C6EFF") : (((b.x * 7 + b.z) | 0) % 2 === flash ? "#E5484D" : "#3C6EFF"); g.strokeStyle = b.swat ? "#F7F2EA" : "#0A0A0A"; g.lineWidth = 2 / k;
       g.beginPath(); if (b.heli || b.swat) { g.rect(bx - rr, bz - rr, rr * 2, rr * 2); } else g.arc(bx, bz, rr, 0, Math.PI * 2); g.fill(); g.stroke();
     }
     if (this.home) {   // home: a little house, held to the rim when it's off the radar
@@ -591,10 +605,17 @@ export class Hud {
     // you: an arrow the way you face
     ctx.save(); ctx.translate(px, py); ctx.rotate(Math.PI - player.yaw);
     ctx.fillStyle = "#19C3B1"; ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(10, 10); ctx.lineTo(0, 5); ctx.lineTo(-10, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
-    if (opt.hover) {   // the cursor's crosshair
-      const hx = X(opt.hover.x), hy = Y(opt.hover.z);
+    const toWorld = (qx, qy) => ({ x: cx + (qx - w / 2) / sc, z: cz + (qy - h / 2) / sc });
+    const hov = opt.cursor ? toWorld(opt.cursor[0], opt.cursor[1]) : opt.hover;
+    if (hov) {   // the cursor's crosshair
+      const hx = X(hov.x), hy = Y(hov.z);
       ctx.strokeStyle = "rgba(247,242,234,.55)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, 0); ctx.lineTo(hx, h); ctx.moveTo(0, hy); ctx.lineTo(w, hy); ctx.stroke();
+      if (opt.cursor) {   // a controller's cursor: a reticle, since there's no mouse pointer
+        ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(hx, hy, 13, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = "#F7F2EA"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(hx, hy, 13, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = "#F7F2EA"; ctx.fillRect(hx - 1.5, hy - 1.5, 3, 3);
+      }
     }
-    return { cx, cz, scale: sc, base, toWorld: (qx, qy) => ({ x: cx + (qx - w / 2) / sc, z: cz + (qy - h / 2) / sc }) };
+    return { cx, cz, scale: sc, base, toWorld };
   }
 }

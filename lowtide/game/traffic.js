@@ -737,7 +737,7 @@ export class Traffic {
   }
   /* ---- police cars ---- */
   get sirens() { return this._sir || (this._sir = []); }
-  uncop(c) { c.cop = false; c.swat = false; c.patrol = false; c.role = null; c.pursue = false; c.siren = false; c.deployed = false; c.target = null; c.yieldT = 0; c.croute = null; }
+  uncop(c) { c.crew = 0; c.cop = false; c.swat = false; c.patrol = false; c.role = null; c.pursue = false; c.siren = false; c.deployed = false; c.target = null; c.yieldT = 0; c.croute = null; }
   // a patrol car (or SWAT van) out of sight around `near`, sent after `target` ({x, z}); returns the car or null
   spawnCop(near, target, opt = {}) {
     const lo = opt.min ?? 70, hi = opt.max ?? 140;
@@ -876,7 +876,7 @@ export class Traffic {
     this.st = 0; const props = this.world.props, m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), zero = new THREE.Vector3(0, 0, 0), pos = new THREE.Vector3();
     this.signals.forEach((sg, i) => {
       const left = this.greenLeft(sg.node, sg.end), isRed = left <= 0, isAmb = left > 0 && left < AMBER, isGrn = left >= AMBER;
-      q.setFromAxisAngle(UP, sg.a); pos.set(sg.x, 0, sg.z);
+      q.setFromAxisAngle(UP, sg.a); pos.set(sg.x, sg.y || 0, sg.z);   // the housing stands on the terrain: so do its lit lenses
       m.compose(pos, q, isRed ? one : zero); props.redMesh.setMatrixAt(i, m);
       if (props.amberMesh) { m.compose(pos, q, isAmb ? one : zero); props.amberMesh.setMatrixAt(i, m); }
       m.compose(pos, q, isGrn ? one : zero); props.greenMesh.setMatrixAt(i, m);

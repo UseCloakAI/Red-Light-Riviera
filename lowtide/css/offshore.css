@@ -110,6 +110,7 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 #title.menu .hud-foot{visibility:visible}
 .hud-foot .by{display:flex;align-items:center;gap:8px;font-weight:700;opacity:.85}
 .hud-foot .by img{width:16px;height:16px}
+.hud-foot .ver{margin-left:6px;padding-left:10px;border-left:1px solid rgba(247,242,234,.3);font-weight:500;letter-spacing:.12em;text-transform:none;opacity:.75}
 .hud-foot .keys{opacity:.7}
 
 /* ── character creator ─────────────────── */
@@ -195,6 +196,10 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 .stars{font-size:26px;letter-spacing:4px;color:rgba(247,242,234,.25);text-shadow:0 2px 0 rgba(0,0,0,.5)}
 .stars i{font-style:normal}.stars i.on{color:var(--gold)}
 .stars.search i.on{animation:starflash .5s steps(1) infinite}
+.stars i.six{color:#ff3b30;display:inline-block;animation:sixin .7s cubic-bezier(.2,1.6,.4,1) both,sixflash .45s steps(1) .7s infinite}
+.stars.six i.on:not(.six){color:#ff8a70}
+@keyframes sixin{from{transform:translateX(26px) scale(1.8);opacity:0}to{transform:none;opacity:1}}
+@keyframes sixflash{50%{color:#ffe0dc}}
 @keyframes starflash{50%{color:rgba(247,242,234,.35)}}
 .wasted.busted b{color:#3C6EFF}
 .cash-wrap{position:relative;display:inline-flex;flex-direction:column;align-items:flex-end}
@@ -360,6 +365,9 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 .ft-cool{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);min-height:1em}
 .ft-cool.wait{color:#FF8A6B}
 .ft-keys{font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6;line-height:2.1;margin-top:auto}
+.ft-keys.pad,.lt-pad .ft-keys.kb{display:none}.lt-pad .ft-keys.pad{display:block}
+.ft .legend{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;font-size:11px}.ft .legend canvas{width:16px;height:16px;margin-right:7px}
+.p-bump{align-self:center;flex:none;margin:0 6px 4px;font-size:12px}.p-tabs .p-bump:first-child{margin-left:0}
 /* brief */
 .brief .log{list-style:none;margin:20px 0 0;display:grid;gap:2px;max-width:760px;max-height:52vh;overflow:auto}
 .brief .log li{display:grid;grid-template-columns:86px 1fr;gap:14px;background:rgba(0,0,0,.22);padding:12px 16px;font-size:15px}

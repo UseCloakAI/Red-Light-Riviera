@@ -37,7 +37,7 @@ export const SHOP_KIND = {
   "BAR OPEN": "bar", "DONUTS": "cafe", "SODA COLD 75c": "store",
   "KEYS GUN & TACKLE": "gunshop", "CLUB VELVET": "club",
   "SALT LINE CHOP SHOP": "garage", "MARLOWE GENERAL EMERGENCY": "hospital",
-  "VELA KEYS POLICE DEPT": "precinct"
+  "VELA KEYS POLICE DEPT": "precinct", "KEYS FEDERAL": "bank"
 };
 const title = (s) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).replace(" C", " c");
 
@@ -823,6 +823,41 @@ export function club(kit, F, W, D, R, o = {}) {
   F.box(B.plain, null, stans[0] + 0.12, stans[1], -1.63, -1.57, 0.72, 0.8, C("#8a1030"), null, 4, 4, "fb"); F.top(B.plain, stans[0] + 0.12, stans[1], -1.63, -1.57, 0.8, C("#8a1030"));
   const solid = [[0, W, 0, D, H + 2.5], ...stans.map((su) => [su, su + 0.12, -1.66, -1.54, 1.05])];
   return { h: H + 2.5, solid, doors: [{ u: du, v: 0, kind: "club", name: "Club Velvet", u0: 0, u1: W, depth: D, face: "none", ws: 0 }] };
+}
+
+// Keys Federal: a limestone bank with a columned portico on two steps, tall windows either side of the doors,
+// the name on the entablature. Round the back: the staff door and the power box (heist.js uses both).
+export function bank(kit, F, W, D, R, o = {}) {
+  const B = kit.B, H = 8.6, sk = o.skirt || 0, du = W / 2;
+  const stone = C("#d6cdb8"), trim = C("#bfb49c"), col = C("#e2dac8"), dark = C("#3c4248"), steel = C("#7a7e84");
+  F.skirt(B.concrete, 0, W, 0, D, sk);
+  for (const [a0, b0, a1, b1] of [[W, 0, W, D], [W, D, 0, D], [0, D, 0, 0]]) F.wall(B.concrete, a0, b0, a1, b1, 0, H, stone, 4, 4);
+  F.top(B.roof, 0, W, 0, D, H, C("#6a6660"));
+  parapetRing(F, B.plain, W, D, H, 0.8, trim);
+  // the front: two runs of tall windows, stone piers between, a plain band up to the parapet
+  for (const [a, b] of [[1.0, du - 1.4], [du + 1.4, W - 1.0]]) storefront(F, B, a, b, null, stone, dark, 3.6);
+  for (const [a, b] of [[0, 1.0], [du - 1.4, du + 1.4], [W - 1.0, W]]) band(F, B.plain, a, 0, b, 0, 0, 3.6, stone);
+  band(F, B.plain, 0, 0, W, 0, 3.6, H, stone);
+  ledge(F, B.plain, -0.1, W + 0.1, -0.3, 0, 3.6, 3.82, trim);
+  // two broad steps (walkable platforms) under a portico of four columns and the entablature
+  const pu0 = Math.max(0.4, du - 5.6), pu1 = Math.min(W - 0.4, du + 5.6);
+  F.box(B.concrete, B.concrete, pu0, pu1, -2.7, -0.76, 0, 0.16, trim, trim, 4, 4, "flr");
+  F.box(B.concrete, B.concrete, pu0 + 0.4, pu1 - 0.4, -2.3, -0.76, 0.16, 0.32, trim, trim, 4, 4, "flr");
+  const cols = [du - 4.4, du - 2.3, du + 2.3, du + 4.4].filter((u) => u - 0.3 > pu0 + 0.4 && u + 0.3 < pu1 - 0.4);
+  for (const u of cols) {
+    F.box(B.plain, null, u - 0.28, u + 0.28, -2.0, -1.44, 0.32, 5.9, col, null, 4, 4, "fblr");
+    F.box(B.plain, B.plain, u - 0.36, u + 0.36, -2.08, -1.36, 0.32, 0.5, trim, trim, 4, 4, "fblr");
+    F.box(B.plain, null, u - 0.36, u + 0.36, -2.08, -1.36, 5.9, 6.06, trim, null, 4, 4, "fblr");
+  }
+  F.box(B.plain, B.plain, pu0 + 0.2, pu1 - 0.2, -2.5, 0, 6.06, 7.4, trim, trim, 4, 4, "flr"); F.under(B.plain, pu0 + 0.2, pu1 - 0.2, -2.5, 0, 6.06, trim);
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "KEYS FEDERAL"), du - 3.4, du + 3.4, -2.72, 6.25, 7.2, C("#ffffff"));
+  // round the back: the staff door with its frame, the power box beside it
+  F.wall(B.entry, du + 0.6, D + 0.05, du - 0.6, D + 0.05, 0.05, 2.2, null, 1.2, 2.2);
+  F.box(B.plain, B.plain, du - 0.78, du + 0.78, D, D + 0.16, 2.2, 2.36, dark, dark, 8, 8, "blr");
+  F.box(B.plain, B.plain, du + 1.9, du + 2.5, D, D + 0.3, 1.0, 1.75, steel, steel, 4, 4, "blr"); F.under(B.plain, du + 1.9, du + 2.5, D, D + 0.3, 1.0, steel);
+  const solid = [[0, W, 0, D, H + 0.8], ...cols.map((u) => [u - 0.3, u + 0.3, -2.0, -1.44, 6.0]), [du + 1.9, du + 2.5, D, D + 0.3, 1.75]];
+  const platforms = [[pu0, pu1, -2.7, -0.76, 0.16], [pu0 + 0.4, pu1 - 0.4, -2.3, -0.76, 0.32]];
+  return { h: H + 0.8, solid, platforms, doors: [{ u: du, v: 0, kind: "bank", name: "Keys Federal", u0: 0, u1: W, depth: D, face: "shop", ws: 1 }] };
 }
 
 export function gunshop(kit, F, W, D, R, o = {}) {
