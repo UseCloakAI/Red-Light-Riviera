@@ -559,12 +559,16 @@
   /* map + fast travel: click to set a point (it snaps to the nearest street if you pick a roof), wheel to zoom, drag to pan */
   var MV = { zoom: 1, cx: null, cz: null, pick: null, hover: null, T: null }, drag = null, pmap = $(".pmap");
   var ft = { where: $(".ft-where"), note: $(".ft-note"), go: $(".ft-go"), cool: $(".ft-cool") };
-  function mapDraw() { if (!ingame()) return; MV.T = GAME.drawMap(pmap.getContext("2d"), pmap.width, pmap.height, MV); ftInfo(); }
+  function mapDraw() {
+    if (!ingame()) return; MV.T = GAME.drawMap(pmap.getContext("2d"), pmap.width, pmap.height, MV);
+    if (MV.cursor) MV.hover = MV.T.toWorld(MV.cursor[0], MV.cursor[1]);
+    ftInfo();
+  }
   function ftInfo() {
     if (!ingame()) return;
     var p = MV.pick, why = GAME.travelBlock();
     ft.where.textContent = p ? (p.ok ? p.name : "Can't land there") : "Pick a spot";
-    ft.note.textContent = p ? (p.ok ? (p.snapped ? "The nearest street to your pick" : p.kind) + ", " + Math.round(p.dist) + " m from you." : p.reason) : "Click a street or open ground on the map. Never inside a building.";
+    ft.note.textContent = p ? (p.ok ? (p.snapped ? "The nearest street to your pick" : p.kind) + ", " + Math.round(p.dist) + " m from you." : p.reason) : (MV.cursor ? "Move the cursor to a street or open ground and set a point." : "Click a street or open ground on the map.") + " Never inside a building.";
     ft.go.disabled = !(p && p.ok) || !!why;
     ft.cool.textContent = why || "Fast travel ready"; ft.cool.classList.toggle("wait", !!why);
   }
@@ -574,6 +578,8 @@
   function mapSchedule() { if (mapRaf) return; mapRaf = requestAnimationFrame(function () { mapRaf = 0; mapDraw(); }); }
   addEventListener("mousemove", function (e) {
     if (state !== "pause" || tab !== 0 || !MV.T) return;
+    if (e.isTrusted && MV.cursor && Math.abs(e.movementX) + Math.abs(e.movementY) > 6) MV.cursor = null;   // the mouse takes the map back
+    else if (MV.cursor) return;
     var p = evPos(e);
     if (drag) {
       if (Math.abs(p[0] - drag.x) + Math.abs(p[1] - drag.y) > 6) { drag.moved = true; pmap.classList.add("drag"); }
@@ -588,11 +594,44 @@
     MV.pick = GAME.travelCheck(w.x, w.z); if (MV.pick.ok) LT.ui.move(); else LT.sfx.dry && LT.sfx.dry(); mapDraw();
   });
   pmap.addEventListener("dblclick", function () { travelGo(); });
+  function zoomAt(px, py, k) {   // zoom by k, keeping the point under (px, py) where it is
+    var w = MV.T.toWorld(px, py), z = Math.max(1, Math.min(6, MV.zoom * k)), sc = MV.T.base * z;
+    MV.cx = w.x - (px - pmap.width / 2) / sc; MV.cz = w.z - (py - pmap.height / 2) / sc; MV.zoom = z;
+  }
   pmap.addEventListener("wheel", function (e) {
     if (!MV.T) return; e.preventDefault();
-    var p = evPos(e), w = MV.T.toWorld(p[0], p[1]), z = Math.max(1, Math.min(6, MV.zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2))), sc = MV.T.base * z;
-    MV.cx = w.x - (p[0] - pmap.width / 2) / sc; MV.cz = w.z - (p[1] - pmap.height / 2) / sc; MV.zoom = z; mapDraw();
+    var p = evPos(e); zoomAt(p[0], p[1], e.deltaY < 0 ? 1.2 : 1 / 1.2); mapDraw();
   }, { passive: false });
+  /* the map on a controller: left stick moves a cursor (pushing it past the edge pans), right stick pans,
+     L2 / R2 zoom, Cross / A sets the point, and again on the same point travels; the d-pad nudges the cursor */
+  function padPick() {
+    if (!MV.T || !MV.cursor) return;
+    var w = MV.T.toWorld(MV.cursor[0], MV.cursor[1]), p = MV.pick;
+    if (p && p.ok && Math.hypot(p.x - w.x, p.z - w.z) * MV.T.scale < 24) { travelGo(); return; }
+    MV.pick = GAME.travelCheck(w.x, w.z); if (MV.pick.ok) LT.ui.move(); else LT.sfx.dry && LT.sfx.dry(); mapDraw();
+  }
+  function padCursor() {
+    if (!MV.cursor) { MV.cursor = [pmap.width / 2, pmap.height / 2]; drag = null; pmap.classList.remove("drag"); }
+    return MV.cursor;
+  }
+  function padNudge(dx, dy) { var c = padCursor(); c[0] = Math.max(0, Math.min(pmap.width, c[0] + dx)); c[1] = Math.max(0, Math.min(pmap.height, c[1] + dy)); mapDraw(); }
+  if (window.LT_PAD) LT_PAD.menuStick = function (s, dt) {
+    if (state !== "pause" || tab !== 0 || !ingame() || !MV.T) return false;
+    var cur = Math.hypot(s.lx, s.ly), pan = Math.hypot(s.rx, s.ry), zk = s.r2 - s.l2;
+    if (!cur && !pan && Math.abs(zk) < 0.08) return true;
+    var c = padCursor(), T = MV.T, edge = 36;
+    if (cur) {
+      var v = 1100 * Math.pow(cur, 1.6) / cur * dt, over;
+      c[0] += s.lx * v; c[1] += s.ly * v;
+      over = c[0] < edge ? c[0] - edge : c[0] > pmap.width - edge ? c[0] - (pmap.width - edge) : 0;
+      if (over) { MV.cx = T.cx + over / T.scale; c[0] -= over; }
+      over = c[1] < edge ? c[1] - edge : c[1] > pmap.height - edge ? c[1] - (pmap.height - edge) : 0;
+      if (over) { MV.cz = T.cz + over / T.scale; c[1] -= over; }
+    }
+    if (pan) { var pv = 900 * Math.pow(pan, 1.6) / pan * dt / T.scale; MV.cx = (MV.cx == null ? T.cx : MV.cx) + s.rx * pv; MV.cz = (MV.cz == null ? T.cz : MV.cz) + s.ry * pv; }
+    if (Math.abs(zk) >= 0.08) zoomAt(c[0], c[1], Math.pow(3, zk * dt));
+    mapSchedule(); return true;
+  };
   ft.go.addEventListener("click", function () { travelGo(); });
   function travelGo() {
     if (!ingame() || ft.go.disabled || !MV.pick || !MV.pick.ok) { LT.ui.back(); return; }
@@ -730,15 +769,22 @@
     if (state === "creator" || state === "loading-game") return;
     if (state === "pause") {
       var nav = k === "ArrowUp" || k === "ArrowDown" || k === "ArrowLeft" || k === "ArrowRight" || k === "Enter" || k === " " || k === "w" || k === "W" || k === "s" || k === "S" || k === "a" || k === "A" || k === "d" || k === "D";
+      var pad = !!e.fromPad;   // a controller changes pages with the bumpers only (they type Q / E)
       if (k === "e" || k === "E") setTab(tab + 1);
       else if (k === "q" || k === "Q") setTab(tab - 1);
       else if (k === "Escape" || k === "Backspace") closePause();
+      else if (tab === 0 && pad && ingame()) {
+        if (k === "Enter") { e.preventDefault(); padPick(); }
+        else if (k === "ArrowUp") padNudge(0, -24); else if (k === "ArrowDown") padNudge(0, 24);
+        else if (k === "ArrowLeft") padNudge(-24, 0); else if (k === "ArrowRight") padNudge(24, 0);
+        else if ((k === "m" || k === "M") && !e.repeat) closePause();
+      }
       else if (tab === 3 && nav) { e.preventDefault(); settingsKey(k); }
       else if (tab === 4 && nav && k !== "ArrowRight" && k !== "ArrowLeft") { e.preventDefault(); gameKey(k); }
       else if (tab === 0 && k === "Enter") { e.preventDefault(); travelGo(); }
       else if (tab === 0 && (k === "m" || k === "M") && !e.repeat) closePause();
-      else if (k === "ArrowRight") setTab(tab + 1);
-      else if (k === "ArrowLeft") setTab(tab - 1);
+      else if (k === "ArrowRight" && !pad) setTab(tab + 1);
+      else if (k === "ArrowLeft" && !pad) setTab(tab - 1);
     }
   });
   el.gate.addEventListener("click", begin);
@@ -748,6 +794,7 @@
     li.addEventListener("click", function (e) { e.stopPropagation(); if (state === "menu") { setSel(k, true); choose(); } });
   });
   tabs.forEach(function (b, k) { b.addEventListener("click", function () { if (k !== tab) setTab(k); }); });
+  $$(".p-bump").forEach(function (b, k) { b.addEventListener("click", function () { if (state === "pause") setTab(tab + (k ? 1 : -1)); }); });
   function relayout() {
     placeLogo();
     if (state === "menu" || state === "pause") { menuLogo(1); setSel(sel, true); }
