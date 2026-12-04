@@ -315,7 +315,7 @@ export class Vehicles {
     for (const im of [M.pI, M.hI, M.lI]) { im.setMatrixAt(L.i, zero); im.instanceMatrix.needsUpdate = true; }
     if (!this.lampHeadMat) this.lampHeadMat = new THREE.MeshLambertMaterial({ color: 0x3a3a3a });
     const grp = new THREE.Group(), pole = new THREE.Mesh(M.pole, M.pI.material), head = new THREE.Mesh(M.head, this.lampHeadMat);
-    grp.add(pole, head); grp.position.set(L.x, 0, L.z); this.scene.add(grp);
+    grp.add(pole, head); grp.position.set(L.x, L.y || 0, L.z); this.scene.add(grp);
     const yaw = Math.atan2(L.dx, L.dz), l = Math.hypot(dirx, dirz) || 1, dir = new THREE.Vector3(dirx / l, 0, dirz / l);
     this.falling.push({ grp, yaw: new THREE.Quaternion().setFromAxisAngle(UP, yaw), axis: new THREE.Vector3().crossVectors(UP, dir).normalize(), th: 0.02, w: Math.min(2.6, 0.4 + v * 0.16), vx: dir.x * v * 0.35, vz: dir.z * v * 0.35, rest: false, hits: 0 });
     if (this.fx) this.fx.sparks(new THREE.Vector3(L.x, 0.4, L.z), 22, dir, 4, 0xffc060, 0.5);

@@ -633,13 +633,13 @@ export async function start(o) {
       const used = usedDoor || fading || interiors.watching || interiors.grabbing || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, hands ? NO_INPUT : input));
       inCar = vehicles.driving;
       if (!inCar && !used && !talking && !hands) arsenal.update(dt, input);
-      else arsenal.suspend(inCar || homeLife.active || interiors.watching || menuNow || fading || hands);
+      else arsenal.suspend(inCar || vehicles.busy || homeLife.active || interiors.watching || menuNow || fading || hands);
       startTips(dt);
     } else if (down) {
       vehicles.update(dw, { hit: () => false, down: () => false, keys: new Set() });
       arsenal.suspend(true); arsenal.tickFx(dw); player.aimYaw = null; rig.aim = 0;
     } else {
-      arsenal.suspend(vehicles.driving || homeLife.active || interiors.watching || menuNow);
+      arsenal.suspend(vehicles.driving || vehicles.busy || homeLife.active || interiors.watching || menuNow);
     }
     if (inCar) { player.aimYaw = null; rig.aim = 0; arsenal.tickFx(dt); }
     rig.car = vehicles.car;
