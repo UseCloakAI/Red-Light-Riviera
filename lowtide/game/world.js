@@ -809,7 +809,7 @@ export async function buildWorld(scene, opts = {}) {
     const back = 2.3;   // the zebra is 2.6 m deep, centred on the arm's mouth
     let o = d.e.w / 2 + 0.9, x = d.p.x + d.dir.x * back - d.n.x * o, z = d.p.z + d.dir.z * back - d.n.z * o;
     for (let k = 0; k < 10 && mask.get(x, z) !== 1; k++) { o += 0.3; x = d.p.x + d.dir.x * back - d.n.x * o; z = d.p.z + d.dir.z * back - d.n.z * o; }
-    signals.push({ x, z, a: Math.atan2(d.n.x, d.n.z), go: (n.ends.indexOf(d) % 2) === 0, node: n, end: n.ends.indexOf(d) });
+    signals.push({ x, z, y: terrainY(x, z), a: Math.atan2(d.n.x, d.n.z), go: (n.ends.indexOf(d) % 2) === 0, node: n, end: n.ends.indexOf(d) });
     grid.circle(x, z, 0.15, terrainY(x, z) + 6);
   }
   // nothing else standing where a signal pole goes
@@ -894,7 +894,7 @@ export async function buildWorld(scene, opts = {}) {
   const carMeshes = [];
   buildPalms(scene, palms, R, add);
   const lampMeshes = buildLamps(scene, lamps, add);
-  const lampList = lamps.map(([x, z, dx, dz], i) => ({ x, z, dx, dz, i, obj: grid.circle(x, z, 0.15, terrainY(x, z) + 7) }));
+  const lampList = lamps.map(([x, z, dx, dz], i) => ({ x, z, y: terrainY(x, z), dx, dz, i, obj: grid.circle(x, z, 0.15, terrainY(x, z) + 7) }));
   await breathe();
 
   /* ---- 3D Terrain Ground Mesh with organic blended weathered PS1 ground texture ---- */

@@ -876,7 +876,7 @@ export class Traffic {
     this.st = 0; const props = this.world.props, m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), zero = new THREE.Vector3(0, 0, 0), pos = new THREE.Vector3();
     this.signals.forEach((sg, i) => {
       const left = this.greenLeft(sg.node, sg.end), isRed = left <= 0, isAmb = left > 0 && left < AMBER, isGrn = left >= AMBER;
-      q.setFromAxisAngle(UP, sg.a); pos.set(sg.x, 0, sg.z);
+      q.setFromAxisAngle(UP, sg.a); pos.set(sg.x, sg.y || 0, sg.z);   // the housing stands on the terrain: so do its lit lenses
       m.compose(pos, q, isRed ? one : zero); props.redMesh.setMatrixAt(i, m);
       if (props.amberMesh) { m.compose(pos, q, isAmb ? one : zero); props.amberMesh.setMatrixAt(i, m); }
       m.compose(pos, q, isGrn ? one : zero); props.greenMesh.setMatrixAt(i, m);
