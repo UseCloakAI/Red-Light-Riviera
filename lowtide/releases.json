@@ -1,0 +1,20 @@
+{
+  "name": "The Vela Keys",
+  "unreleased": { "notes": [] },
+  "releases": [
+    {
+      "version": "0.1.0-alpha",
+      "date": "2026-12-04",
+      "title": "First alpha",
+      "notes": [
+        "Version numbers: The Vela Keys now shows its version on the title screen, starting at 0.1.0-alpha.",
+        "Explore the Vela Keys: Tideline Pier, Marlowe Marina, the Port, Downtown, Midtown and the Bellwether suburbs, starting from your own house.",
+        "Full controller support for DualSense, Xbox and other pads, with HD haptics and adaptive triggers on DualSense.",
+        "Police that escalate with your wanted level, with arrests, bail and witness call-ins.",
+        "Gore setting: Full, Medium, Low, Confetti or None.",
+        "Low and Very Low quality modes so it runs on Chromebooks.",
+        "Plays inside Ludo: quick menu, Quit back to Ludo, and offline play once installed."
+      ]
+    }
+  ]
+}

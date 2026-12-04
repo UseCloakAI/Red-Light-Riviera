@@ -110,6 +110,7 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 #title.menu .hud-foot{visibility:visible}
 .hud-foot .by{display:flex;align-items:center;gap:8px;font-weight:700;opacity:.85}
 .hud-foot .by img{width:16px;height:16px}
+.hud-foot .ver{margin-left:6px;padding-left:10px;border-left:1px solid rgba(247,242,234,.3);font-weight:500;letter-spacing:.12em;text-transform:none;opacity:.75}
 .hud-foot .keys{opacity:.7}
 
 /* ── character creator ─────────────────── */
