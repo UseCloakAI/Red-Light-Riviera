@@ -1203,7 +1203,7 @@ export class Interiors {
       pd.calling911 = false; pd.triggeringAlarm = false; pd.braveRisk = false; pd.threatRolled = false;
       pd.actionT = 0; pd.callCooldown = null; pd.hesitateT = 0; pd.phoneMesh = null;
       pd.breachPath = null; pd.breachPi = 0; pd.breachRepathT = 0;
-      pd.bankRole = null; pd.alarmT = null; pd.coveredT = 0; pd.handT = 0; pd.radioT = null;
+      pd.bankRole = null; pd.bankGun = null; pd.alarmT = null; pd.coveredT = 0; pd.handT = 0; pd.radioT = null;
     }
     this.people = []; this.breachCops = [];
     if (this.tone) { this.tone.stop(); this.tone = null; }

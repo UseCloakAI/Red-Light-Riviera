@@ -19,6 +19,8 @@
      its guard on edge. */
 import * as THREE from "three";
 import { findBones, wpos } from "./rig.js?v=dev";
+import { pistolModel } from "./weapons.js?v=dev";
+const _gA = new THREE.Vector3(), _gB = new THREE.Vector3(), _gZ = new THREE.Vector3(0, 0, 1), _gD = new THREE.Vector3();
 
 const OPEN = 8 * 60, CLOSE = 18 * 60, SHUT_MS = 48 * 60 * 1000, KEY = "lowtide_heist";
 const rnd = (a, b) => a + Math.random() * (b - a), pick = (L) => L[(Math.random() * L.length) | 0];
@@ -164,10 +166,34 @@ export class Heist {
     return this.world.grid.hit(new THREE.Vector3(from.x, from.y || 1.55, from.z), new THREE.Vector3(P.x, 1.25, P.z)).t >= 0.97;
   }
 
+  // the guards' sidearms: on the right hip, in the hand once they draw
+  guardGuns() {
+    const R = this.room, P = this.player.pos;
+    for (const pd of this.interiors.people) {
+      if (pd.bankRole !== "guard") continue;
+      let G = pd.bankGun;
+      if (!G) { G = pd.bankGun = pistolModel(); G.scale.setScalar(1.3); this.scene.add(G); R.meshes.push(G); }
+      const B = pd.bankB || (pd.bankB = findBones(pd.h.group));
+      G.visible = !!B && pd.h.group.visible && !pd.dead;
+      if (!G.visible) continue;
+      if (pd.armed && !pd.surrender && !pd.incap) {
+        // in the right hand, at you (watch mode holds the aim pose)
+        pd.mode = "watch";
+        wpos(B.armR[2], _gA); _gD.set(P.x, P.y + 1.2, P.z).sub(_gA).normalize();
+        G.quaternion.setFromUnitVectors(_gZ, _gD); G.position.copy(_gA).addScaledVector(_gD, 0.05);
+      } else {
+        // holstered: barrel down at the right hip
+        wpos(B.hips, _gA); const yaw = pd.h.group.rotation.y, rx = -Math.cos(yaw), rz = Math.sin(yaw);
+        G.position.set(_gA.x + rx * 0.19, _gA.y - 0.08, _gA.z + rz * 0.19);
+        G.rotation.set(Math.PI / 2, yaw, 0, "YXZ");
+      }
+    }
+  }
   tick(dt, ctx) {
     const R = this.room; if (!R) return false;
     this.dt = dt;
     const I = R.I, P = this.player.pos, now = performance.now() / 1000;
+    this.guardGuns();
     const ppl = this.interiors.people.filter((pd) => !pd.breachCop);
     const live = (pd) => !pd.dead && !pd.incap && !(pd.down > 0);
     const role = (r) => ppl.filter((pd) => pd.bankRole === r && live(pd));

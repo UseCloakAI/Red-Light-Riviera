@@ -387,7 +387,7 @@ export class Police {
         // parked on the post, nose toward the area they're holding
         u.parked = true; c.ai = false; c.pursue = false; c.speed = 0; c.target = null;
         c.a = Math.atan2(this.last.x - c.x, this.last.z - c.z); this.traffic.place(c);
-        c.obb = this.world.grid.obb(c.x, c.z, c.S ? c.S.hw : 0.95, c.S ? c.S.hl : 2.2, -c.a, 1.5);
+        { c.obb = this.world.grid.obb(c.x, c.z, c.S ? c.S.hw : 0.95, c.S ? c.S.hl : 2.2, -c.a, 1.5); c.obb.car = c; }
       }
     }
   }
@@ -703,7 +703,7 @@ export class Police {
       onFoot(pd, k);
     });
     c.ai = false; c.pursue = false; c.speed = 0; c.occ = null;
-    if (!c.obb) c.obb = this.world.grid.obb(c.x, c.z, c.S ? c.S.hw : 0.95, c.S ? c.S.hl : 2.2, -c.a, 1.5);
+    if (!c.obb) { c.obb = this.world.grid.obb(c.x, c.z, c.S ? c.S.hw : 0.95, c.S ? c.S.hl : 2.2, -c.a, 1.5); c.obb.car = c; }
     if (this.say && u.cops[0]) this.line(isSwat ? pick(SAY.swat) : this.armed() ? pick(SAY.armed) : this.level <= 1 ? pick(SAY.stop) : pick(SAY.chase), u.cops[0]);
   }
   armed() { const w = this.arsenal && this.arsenal.weapon; return !!(w && !w.melee); }
@@ -722,6 +722,9 @@ export class Police {
       return this.tickCops(dt);
     }
 
+    // how many sit in each car (the renderer draws that many through the glass)
+    for (const u of this.units) if (u.car) u.car.crew = u.cops.filter((pd) => pd.active === "car" && !pd.exiting && !pd.dead).length;
+    for (const c of this.patrols) c.crew = COPS_PER_CAR;
     this.tickPatrols(dt); this.tickInvestigate(dt);
     if (this.level === 0) this.tickSilent(dt); else if (this.silent) this.silent = null;
     if (this.susIcon.visible && this.radio && this.spotterOk(this.radio.who)) this.spotterPos(this.radio.who, this.susIcon.position);
@@ -972,7 +975,7 @@ export class Police {
       pc.pursue = false; pc.ai = false; pc.siren = true; pc.speed = 0;
       pc.x = pt.x; pc.z = pt.z; pc.a = Math.atan2(ux * s, uz * s) + s * 0.28;
       pc.y = this.world.heightAt(pt.x, pt.z); this.traffic.place(pc);
-      pc.obb = this.world.grid.obb(pc.x, pc.z, pc.S ? pc.S.hw : 0.95, pc.S ? pc.S.hl : 2.2, -pc.a, 1.5);
+      pc.obb = this.world.grid.obb(pc.x, pc.z, pc.S ? pc.S.hw : 0.95, pc.S ? pc.S.hl : 2.2, -pc.a, 1.5); pc.obb.car = pc;
       const free = this.cops.filter((pd) => !pd.active && !pd.dead && !pd.incap);
       const crew = free.slice(0, 1);
       for (const pd of crew) { pd.active = "car"; if (this.peds.setSwat) this.peds.setSwat(pd, useSwat); }

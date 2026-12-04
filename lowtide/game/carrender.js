@@ -12,6 +12,7 @@
    - Wheels sit on the road under each corner and turn with the steering and the speed; the body rides above them. */
 import * as THREE from "three";
 import { MODELS, STYLE, buildModel, wheelGeometry, driverGeometry, bodyMaterial, glassMaterial, wheelMaterial } from "./carmodels.js?v=dev";
+let _seat, _seatM;
 import { flat } from "./ps1.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
 
@@ -230,7 +231,7 @@ export class Fleet {
     this.inds = inst(box, B({ color: 0xffa020 }), 4 * 96);
     this.barR = inst(box, B({ color: 0xff2030 }), 24); this.barB = inst(box, B({ color: 0x2060ff }), 24);
     // the people at the wheel of the cars too far for a real one
-    const dmat = bodyMaterial(true);
+    const dmat = bodyMaterial(true); _seat = new THREE.Matrix4(); _seatM = new THREE.Matrix4();
     this.dummies = MODELS.map((m) => { const im = inst(driverGeometry(m), dmat, 24); im.setColorAt(0, _c.set(0xffffff)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); return { m, im, n: 0, cap: 24 }; });
     this.dummyBy = Object.fromEntries(this.dummies.map((d) => [d.m.id, d]));
     // instanced soft-edged dark contact shadow beneath every car (1 draw call, flat no-snap)
@@ -324,7 +325,14 @@ export class Fleet {
         this.shadows.setMatrixAt(ns++, _l);
       }
       // someone at the wheel, far off
-      if (c.dummy && (!vlow || d2 < 40 * 40)) { const d = this.dummyBy[m.id]; if (d.n >= d.cap) { d.cap *= 2; d.im = this.grow(d, "im", d.cap); } d.im.setMatrixAt(d.n, M); d.im.setColorAt(d.n, _c.set(c.shirt ?? 0x405060)); d.n++; }
+      if (c.dummy && (!vlow || d2 < 40 * 40)) { const d = this.dummyBy[m.id]; if (d.n >= d.cap) { d.cap *= 2; d.im = this.grow(d, "im", d.cap); } d.im.setMatrixAt(d.n, M); d.im.setColorAt(d.n, _c.set(c.shirt ?? 0x405060)); d.n++;
+        // a police crew: the partner in the passenger seat (and a third in the back), so the count matches who gets out
+        for (let k = 1; k < Math.min(3, c.crew || 1); k++) {
+          if (d.n >= d.cap) { d.cap *= 2; d.im = this.grow(d, "im", d.cap); }
+          _seat.makeTranslation(-2 * m.seat[0] * (k === 1 ? 1 : 0.5), 0, k === 1 ? 0 : -0.9); _seatM.multiplyMatrices(M, _seat);
+          d.im.setMatrixAt(d.n, _seatM); d.im.setColorAt(d.n, _c.set(c.shirt ?? 0x405060)); d.n++;
+        }
+      }
       // the wheels, on the road under each corner
       const WS = this.wheelOf[m.id] || this.wheelSets.alloy;
       if ((!vlow || d2 < 60 * 60) && WS.n + 4 <= WS.im.instanceMatrix.count) {

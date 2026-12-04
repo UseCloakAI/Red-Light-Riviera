@@ -174,7 +174,8 @@ class Grid {
     }
     return [t0, axis, sgn];
   }
-  hit(a, b) {
+  // glass: bullets pass a car's windows (solid only up to the belt line, ~0.95 m)
+  hit(a, b, glass = false) {
     let best = 1, nx = 0, nz = 0, ny = 0;
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     for (const o of this.near(Math.min(a.x, b.x) - 1, Math.min(a.z, b.z) - 1, Math.max(a.x, b.x) + 1, Math.max(a.z, b.z) + 1)) {
@@ -186,7 +187,9 @@ class Grid {
         best = t; const hx = a.x + dx * t - o.x, hz = a.z + dz * t - o.z, l = Math.hypot(hx, hz) || 1; nx = hx / l; nz = hz / l; ny = 0;
         continue;
       }
-      const r = this._slab(o, a, b); if (!r || r[1] < 0 || r[0] >= best) continue;
+      let r;
+      if (glass && o.car) { const h = o.h; o.h = Math.min(h, (o.car.y || 0) + 0.95); r = this._slab(o, a, b); o.h = h; } else r = this._slab(o, a, b);
+      if (!r || r[1] < 0 || r[0] >= best) continue;
       best = r[0]; let lx = r[1] === 0 ? r[2] : 0, lz = r[1] === 2 ? r[2] : 0; ny = r[1] === 1 ? r[2] : 0;
       if (o.ob) { nx = lx * o.cs - lz * o.sn; nz = lx * o.sn + lz * o.cs; } else { nx = lx; nz = lz; }
     }
