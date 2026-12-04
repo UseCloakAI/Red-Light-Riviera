@@ -1,8 +1,9 @@
 /* Fast travel. Pick a spot on the pause map; you can land on a street, a
    pavement, the beach, the pier or open ground, never inside a building or in
    the sea (a pick on a roof or a wall snaps to the nearest street). Then the
-   switch: the camera leaves you in three hard cuts, up and up until the island
-   is a map under you, drained of colour, glides across the sky to the spot, and
+   switch: the camera leaves you in three whip cuts (each one still at both ends,
+   turning a third of the way to face the trip, so it's lined up before the top),
+   up and up until the island is a map under you, drained of colour, glides across the sky to the spot, and
    drops back down in three cuts to land behind you. Every cut is the switch:
    a sucked-in riser, then a lens that snaps (pincushion, overshooting into a
    barrel bulge on a spring), a zoom-and-streak smear along the cut, radial
@@ -15,8 +16,19 @@ import { lanePoint, beachY, promenade, SEA, PIER, DISTRICT_NAMES, inMarina, brid
 
 export const COOLDOWN = 30;   // seconds between trips
 const V = THREE.Vector3;
-const outExpo = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
-const inOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+// a whip: still at both ends, peaks fast at 20% then a long settle (Beta(2,5) CDF), so cuts punch without a velocity snap
+const whip = (t) => (t >= 1 ? 1 : 1 - Math.pow(1 - t, 5) * (1 + 5 * t));
+const smoother = (t) => t * t * t * (t * (6 * t - 15) + 10);   // C2 in-out for the glide
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const decay = (k, dt) => 1 - Math.exp(-k * dt);   // frame-rate independent approach
+const SPRING_H = 1 / 120;
+// the camera is a boom: a focus point, an orbit yaw/pitch and a distance. Every shot blends in that
+// space (distance in log space so each climb reads at the same pace), so there's no lookAt flip and no swing
+const boom = (f, yaw, pitch, dist) => ({ f, yaw, pitch, dist });
+function fromCam(pos, dir, focus) {
+  const t = Math.max(2, Math.min(30, new V().subVectors(focus, pos).dot(dir)));
+  return boom(pos.clone().addScaledVector(dir, t), Math.atan2(-dir.x, -dir.z), Math.asin(Math.max(-1, Math.min(1, -dir.y))), t);
+}
 
 export class Travel {
   constructor(o) {
@@ -73,24 +85,25 @@ export class Travel {
   start(spot, done, force = false) {
     if ((!force && this.blocked()) || !spot || !spot.ok) return false;
     const cam = this.camera, P = this.player, s = { x: P.pos.x, z: P.pos.z }, d = { x: spot.x, z: spot.z };
-    const head = (c, y) => new V(c.x, y, c.z), dir = new V(); cam.getWorldDirection(dir);
-    const heading = Math.atan2(d.x - s.x, d.z - s.z), side = this.rig.yaw, back = heading + Math.PI;
-    const above = (c, h, off, ang, ly = 0) => ({ pos: new V(c.x + Math.sin(ang) * off, h, c.z + Math.cos(ang) * off), look: head(c, ly) });
-    const y0 = P.pos.y, far = Math.hypot(d.x - s.x, d.z - s.z), TOP = 300;
-    const k0 = { pos: cam.position.clone(), look: cam.position.clone().addScaledVector(dir, 6) };
-    const u1 = above(s, y0 + 16, 10, side, y0 + 1), u2 = above(s, 85, 16, side), u3 = above(s, TOP, 9, back);
-    const g1 = above(d, TOP, 9, back);
+    const dir = new V(); cam.getWorldDirection(dir);
+    const heading = Math.atan2(d.x - s.x, d.z - s.z), back = heading + Math.PI;
+    const y0 = P.pos.y, yd = this.world.heightAt(d.x, d.z), far = Math.hypot(d.x - s.x, d.z - s.z);
+    const k0 = fromCam(cam.position, dir, new V(s.x, y0 + 1.2, s.z));
+    // swing round to face the trip a third at a time, one share per cut, so it's lined up for the glide before the top
+    const yTop = k0.yaw + wrap(back - k0.yaw), sw = (f) => k0.yaw + (yTop - k0.yaw) * f;
+    const u1 = boom(new V(s.x, y0 + 1, s.z), sw(0.3), 0.72, 24), u2 = boom(new V(s.x, y0, s.z), sw(0.7), 1.12, 100);
+    const u3 = boom(new V(s.x, y0, s.z), yTop, 1.3, 330), g1 = boom(new V(d.x, yd, d.z), yTop, 1.3, 330);
     const seg = (from, to, dur, ease, cue) => this.segs.push({ from, to, dur, ease, cue });
     this.segs = []; this.t = 0; this.i = -1; this.done = done; this.spot = spot; this.heading = heading;
     seg(k0, k0, 0.2, null, "hold");   // the breath in before the first cut
-    seg(k0, u1, 0.5, outExpo, "up0"); seg(u1, u1, 0.22, null, "hold");
-    seg(u1, u2, 0.5, outExpo, "up1"); seg(u2, u2, 0.22, null, "hold");
-    seg(u2, u3, 0.6, outExpo, "up2"); seg(u3, u3, 0.25, null, "sky");
-    seg(u3, g1, Math.min(3.2, Math.max(1.6, far / 200)), inOut, "glide");
+    seg(k0, u1, 0.5, whip, "up0"); seg(u1, u1, 0.22, null, "hold");
+    seg(u1, u2, 0.5, whip, "up1"); seg(u2, u2, 0.22, null, "hold");
+    seg(u2, u3, 0.6, whip, "up2"); seg(u3, u3, 0.25, null, "sky");
+    seg(u3, g1, Math.min(3.2, Math.max(1.6, far / 200)), smoother, "glide");
     seg(g1, g1, 0.3, null, "arrive");   // the player moves here, out of sight below
-    seg(g1, "d2", 0.5, outExpo, "down0"); seg("d2", "d2", 0.22, null, "hold");
-    seg("d2", "d1", 0.5, outExpo, "down1"); seg("d1", "d1", 0.22, null, "hold");
-    seg("d1", "end", 0.6, outExpo, "land");
+    seg(g1, "d2", 0.5, whip, "down0"); seg("d2", "d2", 0.22, null, "hold");
+    seg("d2", "d1", 0.5, whip, "down1"); seg("d1", "d1", 0.22, null, "hold");
+    seg("d1", "end", 0.6, whip, "land");
     this.active = true; this.from = k0;
     if (this.blit) this.blit.mat.uniforms.uTravel.value = 1;
     if (this.sfx && this.sfx.duckAll) this.sfx.duckAll(8);
@@ -109,18 +122,19 @@ export class Travel {
     const save = this.camera.position.clone(), q = this.camera.quaternion.clone(), fov = this.camera.fov;
     this.rig.update(1 / 60, { take: () => [0, 0] }, P);
     const dir = new V(); this.camera.getWorldDirection(dir);
-    const end = { pos: this.camera.position.clone(), look: this.camera.position.clone().addScaledVector(dir, 6) };
+    const y0 = P.pos.y, end = fromCam(this.camera.position, dir, new V(P.pos.x, y0 + 1.2, P.pos.z));
     this.camera.position.copy(save); this.camera.quaternion.copy(q); this.camera.fov = fov; this.camera.updateProjectionMatrix();
-    const y0 = P.pos.y, back = this.rig.yaw, c = { x: sp.x, z: sp.z };
-    const at = (h, off, ly = 0) => ({ pos: new V(c.x + Math.sin(back) * off, h, c.z + Math.cos(back) * off), look: new V(c.x, ly, c.z) });
-    this.keys = { d2: at(85, 16), d1: at(y0 + 16, 10, y0 + 1), end };
+    const g = this.segs.find((x) => x.cue === "glide").to, c = new V(P.pos.x, y0, P.pos.z);
+    end.yaw = g.yaw + wrap(end.yaw - g.yaw);   // unwrap so the drop turns the short way
+    const sw = (f) => g.yaw + (end.yaw - g.yaw) * f;
+    this.keys = { d2: boom(c.clone(), sw(0.3), 1.12, 100), d1: boom(c.clone().setY(y0 + 1), sw(0.7), 0.72, 24), end };
     if (this.life) this.life.iframes = Math.max(this.life.iframes, 3);
   }
   cue(name, sg) {
     const S = this.sfx || {}, F = this.fx, sd = up => (up ? 1 : -1);
     const hop = (k, up) => {
-      F.flash = 0.35; F.ab = 1; F.fov = 1; F.expo = 1; F.tear = 1; F.zoom = 1; F.streak = sd(up);
-      F.lens = up ? 0.75 : -0.6; F.lensV = 0; F.rollV += (k % 2 ? -1 : 1) * 0.9; F.shake = 1; F.pre = 0;
+      F.flash = 0.35; F.ab = 1; F.fovK = 1; F.expo = 1; F.tear = 1; F.zoom = 1; F.streak = sd(up);
+      F.lensV += (up ? 0.75 : -0.6) * 22;   // kick the lens spring, don't teleport it F.rollV += (k % 2 ? -1 : 1) * 0.9; F.shake = 1; F.pre = 0;
       if (S.switchHop) S.switchHop(up, k);
     };
     const nx = this.segs[this.i + 1];
@@ -152,17 +166,26 @@ export class Travel {
       const sg = this.segs[this.i]; if (sg.cue) this.cue(sg.cue, sg);
     }
     const sg = this.segs[this.i], a = this.pose(sg.from), b = this.pose(sg.to), k = sg.ease ? sg.ease(Math.min(1, this.t / sg.dur)) : 1;
-    const pos = a.pos.clone().lerp(b.pos, k), look = a.look.clone().lerp(b.look, k);
-    if (sg.cue === "glide") pos.y += Math.sin(Math.PI * k) * 40;   // a long arc over the island
-    if (!sg.ease) pos.y += Math.sin(this.t * 3) * 0.3 * (pos.y / 80);   // a held breath of drift
-    // the lens: a damped spring, kicked by each cut, overshoots pincushion -> barrel
+    const f = a.f.clone().lerp(b.f, k);
+    let yaw = a.yaw + (b.yaw - a.yaw) * k, pitch = a.pitch + (b.pitch - a.pitch) * k, dist = Math.exp(Math.log(a.dist) + (Math.log(b.dist) - Math.log(a.dist)) * k);
+    if (sg.cue === "glide") { const arc = Math.sin(Math.PI * k); dist *= 1 + 0.14 * arc; pitch -= 0.12 * arc; }   // lift and lean toward the horizon mid-glide
+    // a slow, continuous hang-glider drift that grows with height (same clock all trip, so it never resets at a cut)
+    const hang = Math.max(0, Math.min(1, (dist - 20) / 160));
+    yaw += 0.03 * hang * Math.sin(this.clock * 0.42); pitch += 0.012 * hang * Math.sin(this.clock * 0.61 + 1.3);
+    const cp = Math.cos(pitch), pos = new V(f.x + Math.sin(yaw) * cp * dist, f.y + Math.sin(pitch) * dist, f.z + Math.cos(yaw) * cp * dist), look = f;
+    // springs on a fixed substep so the lens and roll feel the same at 30 and 60 fps
     const rest = !sg.ease && F.pre ? -0.28 * Math.pow(Math.min(1, this.t / sg.dur), 2) : 0;   // drawing in before the cut
-    F.lensV += (-260 * (F.lens - rest) - 15 * F.lensV) * dt; F.lens += F.lensV * dt;
-    F.rollV += (-120 * F.roll - 11 * F.rollV) * dt; F.roll += F.rollV * dt;
-    if (F.shake > 0.01) pos.add(new V(Math.sin(this.t * 91), Math.sin(this.t * 73 + 1), Math.sin(this.t * 67 + 2)).multiplyScalar(F.shake * F.shake * 0.25 * (1 + pos.y / 60)));
+    this._acc = Math.min(0.1, (this._acc || 0) + dt);
+    while (this._acc >= SPRING_H) {
+      this._acc -= SPRING_H;
+      F.lensV += (-260 * (F.lens - rest) - 15 * F.lensV) * SPRING_H; F.lens += F.lensV * SPRING_H;
+      F.rollV += (-120 * F.roll - 11 * F.rollV) * SPRING_H; F.roll += F.rollV * SPRING_H;
+    }
     const prevPos = this._prevPos ? this._prevPos.clone() : pos.clone();
     this._prevPos = pos.clone();
     cam.position.copy(pos); cam.lookAt(look); if (Math.abs(F.roll) > 1e-4) cam.rotateZ(F.roll * 0.5);
+    // the cut's jolt is angular and low-frequency (no aliasing at 30 fps), not a positional rattle that grows with height
+    if (F.shake > 0.01) { const sh = F.shake * F.shake * 0.007, c = this.clock; cam.rotateX(sh * Math.sin(c * 31)); cam.rotateY(sh * Math.sin(c * 23 + 1.7)); }
     // altitude: colour drains, the frame closes in, the haze thins so the island reads
     const alt = Math.max(0, Math.min(1, (pos.y - 10) / 120)); this.alt = alt; this.clock += dt;
     // true screen-space motion blur: camera velocity divided by distance to the look target
@@ -176,7 +199,7 @@ export class Travel {
       const sz = (vx * m[8] + vy * m[9] + vz * m[10]) / dist;
       const tx = Math.max(-0.032, Math.min(0.032, -sx * 0.032));
       const ty = Math.max(-0.032, Math.min(0.032, -sy * 0.032));
-      const sm = Math.min(1, dt * 18);
+      const sm = decay(18, dt);
       F.bx = (F.bx || 0) + (tx - (F.bx || 0)) * sm;
       F.by = (F.by || 0) + (ty - (F.by || 0)) * sm;
       // radial zoom blur only when actually moving along the view axis (climbing/diving)
@@ -187,11 +210,12 @@ export class Travel {
     const night = this.sky ? Math.max(0, Math.min(1, (this.sky.nightFactor - 0.12) / 0.5)) : 0;
     if (this.lights) this.lights.set(night * Math.min(1, alt * 1.6), this.clock, this.blit && this.blit.mat.uniforms.res.value.y);
     F.lift = night * alt;
-    F.desat += (alt * 0.55 * (1 - 0.7 * night) - F.desat) * Math.min(1, dt * 6); F.vig += (alt * 0.42 - F.vig) * Math.min(1, dt * 6);
-    F.flash = Math.max(0, F.flash - dt * 4.5); F.ab = Math.max(0, F.ab - dt * 3.2); F.fov = Math.max(0, F.fov - dt * 2.6);
+    F.desat += (alt * 0.55 * (1 - 0.7 * night) - F.desat) * decay(6, dt); F.vig += (alt * 0.42 - F.vig) * decay(6, dt);
+    F.flash = Math.max(0, F.flash - dt * 4.5); F.ab = Math.max(0, F.ab - dt * 3.2);
+    F.fovK = Math.max(0, (F.fovK || 0) - dt * 2.6); F.fov += (F.fovK - F.fov) * decay(22, dt);   // the FOV punch eases in over a few frames
     F.expo = Math.max(0, F.expo - dt * 5.5); F.tear = Math.max(0, F.tear - dt * 9); F.zoom = Math.max(0, F.zoom - dt * 3.4);
-    F.streak -= F.streak * Math.min(1, dt * 5); F.shake = Math.max(0, F.shake - dt * 3);
-    F.tilt += (alt * alt - F.tilt) * Math.min(1, dt * 4); F.grade += (Math.min(1, 0.35 + alt) - F.grade) * Math.min(1, dt * 8);
+    F.streak -= F.streak * decay(5, dt); F.shake = Math.max(0, F.shake - dt * 3);
+    F.tilt += (alt * alt - F.tilt) * decay(4, dt); F.grade += (Math.min(1, 0.35 + alt) - F.grade) * decay(8, dt);
     const fov = (this.rig.baseFov || 70) - 14 * F.fov * F.fov;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (this.setFog) this.setFog(alt);
@@ -207,8 +231,8 @@ export class Travel {
     u.uLift.value = F.lift || 0; u.uTilt.value = F.tilt; u.uGrade.value = F.grade; u.uExpo.value = F.expo * F.expo; u.uTear.value = F.tear;
   }
   finish() {
-    this.active = false; this.ready = performance.now() / 1000 + COOLDOWN; this._prevPos = null;
-    Object.assign(this.fx, { flash: 0, ab: 0, desat: 0, vig: 0, fov: 0, lens: 0, lensV: 0, zoom: 0, streak: 0, tilt: 0, grade: 0, expo: 0, tear: 0, roll: 0, rollV: 0, shake: 0, pre: 0, bx: 0, by: 0 }); this.apply();
+    this.active = false; this.ready = performance.now() / 1000 + COOLDOWN; this._prevPos = null; this._acc = 0;
+    Object.assign(this.fx, { flash: 0, ab: 0, desat: 0, vig: 0, fov: 0, fovK: 0, lens: 0, lensV: 0, zoom: 0, streak: 0, tilt: 0, grade: 0, expo: 0, tear: 0, roll: 0, rollV: 0, shake: 0, pre: 0, bx: 0, by: 0 }); this.apply();
     if (this.blit) this.blit.mat.uniforms.uTravel.value = 0;
     this.alt = 0; this.fx.lift = 0; if (this.lights) { this.lights.on = 0; this.lights.set(0, 0); }
     if (this.setFog) this.setFog(0);
