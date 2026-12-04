@@ -616,7 +616,7 @@ export class Arsenal {
       const g = pd.h.group.position, dx = g.x - P.x, dz = g.z - P.z, d = Math.hypot(dx, dz);
       if (d > range || d < 1e-3) continue;
       const c = (dx * fx + dz * fz) / d; if (c < 0.35) continue;
-      if (this.world.grid.hit(eye, to.set(g.x, g.y + 1.2, g.z)).t < 1) continue;
+      if (this.world.grid.hit(eye, to.set(g.x, g.y + 1.2, g.z), true).t < 1) continue;
       const sc = d + (1 - c) * 3; if (sc < bs) { bs = sc; best = pd; }
     }
     return best;
@@ -925,7 +925,7 @@ export class Arsenal {
       // WYSIWYG: if crosshair hit a ped/target, only block if solid world geometry is between muzzle and target
       // (prevents upward muzzle angle from hitting the enemy's own chest/arm or whiffing past the edge of their head!)
       if (aimed.ped || aimed.obj) {
-        const wall = len > 0.25 ? this.world.grid.hit(muzzle, aimed.point) : { t: 1 };
+        const wall = len > 0.25 ? this.world.grid.hit(muzzle, aimed.point, true) : { t: 1 };
         if (wall.t < 0.96) {
           shots.push([{ t: wall.t * len, point: muzzle.clone().addScaledVector(to, wall.t * len), normal: new THREE.Vector3(wall.nx, wall.ny, wall.nz), kind: "hard", ped: null, head: false, zone: null, bone: null, obj: null }, to]);
         } else {
@@ -1026,7 +1026,7 @@ export class Arsenal {
   // nearest thing along o + d*t: buildings and posts, the ground, 11-part skeletal people, other targets
   trace(o, d, max, includeDead = false) {
     let best = max, normal = new THREE.Vector3(0, 1, 0), kind = "air", ped = null, head = false, zone = null, bone = null;
-    const end = _e.copy(o).addScaledVector(d, max), h = this.world.grid.hit(o, end);
+    const end = _e.copy(o).addScaledVector(d, max), h = this.world.grid.hit(o, end, true);
     if (h.t < 1) { best = h.t * max; normal.set(h.nx, h.ny, h.nz); kind = "hard"; }
     // the ground: march, then bisect (handles slopes and embankments for any ray pitch)
     {

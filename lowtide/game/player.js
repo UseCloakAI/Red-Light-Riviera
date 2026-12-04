@@ -88,10 +88,10 @@ export class Player {
     let wx = fx * f + rx * s, wz = fz * f + rz * s; const wl = Math.hypot(wx, wz);
     if (wl > 0) { wx /= wl; wz /= wl; }
     const aiming = this.aimYaw !== null;
-    this.sprinting = wl > 0 && !aiming && !this.burden && input.down("ShiftLeft", "ShiftRight");
+    this.sprinting = wl > 0 && !aiming && !this.burden && !this.bag && input.down("ShiftLeft", "ShiftRight");   // the heist bag: no running with it
     // burden: a body over the shoulder (carry.js) slows you to a heavy trudge
     const pace = stick > 0.02 ? WALK * Math.min(1, 0.45 + stick / 0.35 * 0.55) + (RUN - WALK) * THREE.MathUtils.clamp((stick - 0.35) / 0.5, 0, 1) : RUN;
-    const target = (wl ? (aiming ? 2.3 * Math.max(0.5, stick || 1) : this.sprinting ? SPRINT : input.down("AltLeft", "ControlLeft") ? WALK : pace) : 0) * (this.burden ? 0.55 : 1);
+    const target = (wl ? (aiming ? 2.3 * Math.max(0.5, stick || 1) : this.sprinting ? SPRINT : input.down("AltLeft", "ControlLeft") ? WALK : pace) : 0) * (this.burden ? 0.55 : this.bag ? 0.88 : 1);
     const acc = this.ground ? (target > this.speed ? 22 : 30) : 4;
     const k = 1 - Math.exp(-acc * dt * 0.35);
     this.vel.x += (wx * target - this.vel.x) * k; this.vel.z += (wz * target - this.vel.z) * k;

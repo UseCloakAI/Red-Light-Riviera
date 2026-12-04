@@ -11,6 +11,12 @@
      direction (or a dive behind something solid) right before it hits is how you live. It goes off where it lands.
      They can be shot down (they're small, and fast).
 
+   The sixth star (hidden): earned at five by downing three strike drones, killing eight more officers, or staying
+   in sight for four minutes. A command drone circles high above (shoot it down and it's back to five), hunter drones
+   run low and act as eyes for the police, and they pulse: a one-second blue telegraph, then every engine within
+   12 m dies for five seconds. Strikes come faster. The sky goes red. Three minutes without a new crime and it
+   fades back to five.
+
    Everything here goes away when the stars drop below five. */
 import * as THREE from "three";
 import { createSpotlight, updateSpotlight, setSpotlightVisible } from "./spotlight.js?v=dev";
@@ -87,10 +93,38 @@ function strikeDrone() {
   return g;
 }
 
+function commandDrone() {
+  const g = new THREE.Group(), white = new THREE.MeshLambertMaterial({ color: 0xdedcd6, flatShading: true }), dark = new THREE.MeshLambertMaterial({ color: 0x23262c, flatShading: true });
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.4, 2.2), white));
+  const belly = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.3, 1.6), dark); belly.position.y = -0.36; g.add(belly);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 6), new THREE.MeshLambertMaterial({ color: 0x111418 })); dome.position.set(0, -0.62, 0.5); g.add(dome);
+  g.userData.blades = rotors(g, 1.55, 0.7, dark);
+  const red = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.14), new THREE.MeshBasicMaterial({ color: 0xff2030 })), blue = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.14), new THREE.MeshBasicMaterial({ color: 0x2060ff }));
+  red.position.set(0.45, 0.26, 0); blue.position.set(-0.45, 0.26, 0); g.add(red, blue); g.userData.lights = [red, blue];
+  return g;
+}
+function hunterDrone() {
+  const g = new THREE.Group(), body = new THREE.MeshLambertMaterial({ color: 0x2a2f38, flatShading: true });
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 0.7), body));
+  const eye = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 0.06), new THREE.MeshBasicMaterial({ color: 0x40a0ff })); eye.position.set(0, -0.02, 0.38); g.add(eye); g.userData.eye = eye;
+  g.userData.blades = rotors(g, 0.5, 0.24, body);
+  return g;
+}
+function pulseRing() {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x50a8ff, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.renderOrder = 3; m.frustumCulled = false; return m;
+}
+const LOCKDOWN = [
+  "Vela Keys is under lockdown. All bridges are closed. Remain indoors until further notice.",
+  "Lockdown in effect. Command has the suspect. Every unit, close in.",
+  "This is a citywide lockdown. Vehicles in the area may lose power. Stay off the roads."
+];
+
 export class Drones {
   constructor(o) {
     Object.assign(this, o);   // scene, world, player, police, vehicles, life, hud, sfx, say(text, dist), rig, root, low, describe()
     this.sfx = o.sfx || {}; this.on = false; this.pa = []; this.strikes = []; this.t = 0; this.annT = 4; this.spawnT = 6; this.k = 0;
+    this.cmd = null; this.hunters = []; this.rings = []; this.dead = new Set(); this.six = null; this.pulsed = new Map();
     this.warn = document.createElement("div"); this.warn.className = "drone-warn"; this.warn.textContent = "DRONE LOCKED ON"; if (o.root) o.root.appendChild(this.warn);
   }
   makeLaser() {
@@ -117,7 +151,7 @@ export class Drones {
     this.on = false; if (this.siren) { this.siren.stop(); this.siren = null; }
     for (const d of this.pa) { d.leave = true; setSpotlightVisible(d.m && d.m.userData.spotlight, false); }
     for (const s of this.strikes) { s.leave = true; s.v.y = Math.max(s.v.y, 4); if (s.laser) s.laser.visible = false; if (s.dot) s.dot.visible = false; }
-    this.warn.classList.remove("on");
+    this.warn.classList.remove("on"); this.sixOff(true); this.six = null;
   }
   // a wanted notice: who, what, where
   announce(d) {
@@ -131,7 +165,7 @@ export class Drones {
       `Citywide alert. The suspect is ${desc}. Clear the streets. Lethal force is authorised.`,
       `${carDesc ? `The suspect is driving ${carDesc}. ` : ""}Suspect: ${desc}. ${street}. All residents remain indoors.`
     ];
-    const text = lines[this.k++ % lines.length], dist = d ? d.m.position.distanceTo(P) : 0;
+    const text = this.police.level >= 6 && this.k % 2 ? LOCKDOWN[(this.k++ >> 1) % LOCKDOWN.length] : lines[this.k++ % lines.length], dist = d ? d.m.position.distanceTo(P) : 0;
     if (this.say) this.say(text, dist, false);
   }
   disposeObj(o) {
@@ -168,8 +202,10 @@ export class Drones {
       updateSpotlight(spRig, _spOrigin, _spTarget, this.world, 2.6);
     }
     if (this.on && (this.annT -= dt) <= 0) { this.annT = 26 + Math.random() * 8; let best = null, bd = Infinity; for (const d of this.pa) { if (d.leave) continue; const dd = d.m.position.distanceTo(P); if (dd < bd) { bd = dd; best = d; } } if (best) this.announce(best); }
-    // strike drones
-    if (this.on && !indoors && (this.spawnT -= dt) <= 0 && this.strikes.filter((s) => !s.leave).length < (this.low ? 2 : 3)) { this.spawnT = 8 + Math.random() * 6; this.spawn(); }
+    if (this.on) this.tickSix(dt, indoors);
+    this.stepSix(dt, indoors);
+    // strike drones (a quarter faster at six)
+    if (this.on && !indoors && (this.spawnT -= dt) <= 0 && this.strikes.filter((s) => !s.leave).length < (this.low ? 2 : 3)) { this.spawnT = (8 + Math.random() * 6) * (this.police.level >= 6 ? 0.75 : 1); this.spawn(); }
     let locked = false;
     for (let i = this.strikes.length - 1; i >= 0; i--) {
       const s = this.strikes[i];
@@ -247,13 +283,152 @@ export class Drones {
     const out = [];
     for (const d of this.pa) if (!d.leave) out.push({ x: d.m.position.x, z: d.m.position.z, drone: "pa" });
     for (const s of this.strikes) if (!s.leave) out.push({ x: s.m.position.x, z: s.m.position.z, drone: "strike", locked: s.state === "lock" || s.state === "tip" || s.state === "dive" });
+    if (this.cmd && !this.cmd.leave) out.push({ x: this.cmd.m.position.x, z: this.cmd.m.position.z, drone: "cmd" });
+    for (const h of this.hunters) if (!h.leave) out.push({ x: h.m.position.x, z: h.m.position.z, drone: "hunter", locked: h.pulse > 0 });
     return out;
   }
   // things the guns can hit (weapons.js): every drone; a strike drone goes up at one round, a loudspeaker takes four
   targets() {
     const out = [];
-    for (const s of this.strikes) if (!s.leave) out.push({ c: s.m.position, r: 0.55, hit: () => { const i = this.strikes.indexOf(s); if (i < 0) return; this.boom(s.m.position.clone(), 0.25); this.disposeObj(s.m); this.disposeObj(s.laser); this.disposeObj(s.dot); if (s.whine) s.whine.stop(); this.strikes.splice(i, 1); } });
+    for (const s of this.strikes) if (!s.leave) out.push({ c: s.m.position, r: 0.55, hit: () => { const i = this.strikes.indexOf(s); if (i < 0) return; if (this.six) this.six.downed++; this.boom(s.m.position.clone(), 0.25); this.disposeObj(s.m); this.disposeObj(s.laser); this.disposeObj(s.dot); if (s.whine) s.whine.stop(); this.strikes.splice(i, 1); } });
     for (const d of this.pa) if (!d.leave) out.push({ c: d.m.position, r: 1.0, hit: () => { d.hp = (d.hp ?? 4) - 1; if (this.sfx.impact) this.sfx.impact("hard", d.m.position.distanceTo(this.player.pos), 0); if (d.hp <= 0) { const i = this.pa.indexOf(d); if (i < 0) return; this.boom(d.m.position.clone(), 0.3); this.disposeObj(d.m); if (d.m.userData.spotlight) { this.disposeObj(d.m.userData.spotlight.beam); this.disposeObj(d.m.userData.spotlight.spot); } this.pa.splice(i, 1); } } });
+    const c = this.cmd;
+    if (c && !c.leave) out.push({ c: c.m.position, r: 1.6, hit: () => { c.hp--; if (this.sfx.impact) this.sfx.impact("hard", c.m.position.distanceTo(this.player.pos), 0); if (c.hp <= 0) this.cmdDown(); } });
+    for (const h of this.hunters) if (!h.leave) out.push({ c: h.m.position, r: 0.6, hit: () => { h.hp--; if (h.hp <= 0) { this.boom(h.m.position.clone(), 0.2); this.dropHunter(h); } } });
     return out;
+  }
+
+  /* ---------------- the sixth star ---------------- */
+  // at five: watch for what earns the sixth
+  tickSix(dt, indoors) {
+    const P = this.police;
+    if (P.level < 5) { this.six = null; return; }
+    if (!this.six) this.six = { downed: 0, kills0: P.copKills, seenT: 0, lostT: 0, crimeN: P.crimeN || 0, quietT: 0 };
+    const S = this.six;
+    if (P.level === 5) {
+      if (this.cmd || this.hunters.some((h) => !h.leave)) this.sixOff();
+      if (P.seen) { S.seenT += dt; S.lostT = 0; } else if ((S.lostT += dt) > 10) S.seenT = 0;
+      if (S.downed >= 3 || P.copKills - S.kills0 >= 8 || S.seenT >= 240) this.sixOn();
+      return;
+    }
+    // at six: three quiet minutes and it fades to five
+    if ((P.crimeN || 0) !== S.crimeN) { S.crimeN = P.crimeN || 0; S.quietT = 0; }
+    if ((S.quietT += dt) >= 180) { this.sixOff(); P.setLevel(5); this.resetEarn(); if (this.say) this.say("Command, standing down the lockdown. Back to Code Five.", 0, true); return; }
+    // the command drone holds the sky; the hunters keep their numbers
+    if (!this.cmd) this.spawnCmd();
+    const want = this.low ? 2 : 3;
+    if ((this.hunterT = (this.hunterT || 0) - dt) <= 0 && this.hunters.filter((h) => !h.leave).length < want) { this.hunterT = 12; this.spawnHunter(); }
+  }
+  resetEarn() { const S = this.six; if (S) { S.downed = 0; S.seenT = 0; S.lostT = 0; S.kills0 = this.police.copKills; } }
+  sixOn() {
+    const P = this.police; P.setLevel(6); P.commandUp = true;
+    this.six.quietT = 0; this.six.crimeN = P.crimeN || 0; this.hunterT = 0;
+    if (this.hud.tip) this.hud.tip("SIX STARS. Lockdown. Shoot down the command drone to drop back to five.", 5200);
+    if (this.say) this.say("All units, all drones: lockdown authorised. Command is airborne.", 0, true);
+    this.annT = 4; this.spawnCmd();
+  }
+  sixOff(now) {
+    if (this.cmd) { this.cmd.leave = true; if (now) { this.disposeObj(this.cmd.m); this.cmd = null; } }
+    for (const h of this.hunters) { h.leave = true; if (now) this.disposeObj(h.m); }
+    if (now) this.hunters.length = 0;
+    for (const r of this.rings) this.disposeObj(r.m); this.rings.length = 0;
+    this.police.commandUp = false;
+  }
+  spawnCmd() {
+    const P = this.player.pos, m = commandDrone(), a = Math.random() * 6.28;
+    m.position.set(P.x + Math.cos(a) * 160, 90, P.z + Math.sin(a) * 160); this.scene.add(m);
+    this.cmd = { m, hp: 6, a };
+  }
+  cmdDown() {
+    const c = this.cmd; if (!c) return;
+    this.boom(c.m.position.clone(), 0.2); this.disposeObj(c.m); this.cmd = null;
+    if (this.police.level >= 6) {
+      this.sixOff(); this.police.setLevel(5); this.resetEarn();
+      if (this.hud.tip) this.hud.tip("Command drone down. Back to five stars.", 3200);
+      if (this.say) this.say("We've lost command! Lockdown is off, back to Code Five.", 0, true);
+    }
+  }
+  spawnHunter() {
+    const P = this.player.pos, m = hunterDrone(), a = Math.random() * 6.28;
+    m.position.set(P.x + Math.cos(a) * 70, 30, P.z + Math.sin(a) * 70); this.scene.add(m);
+    this.hunters.push({ m, hp: 2, a: Math.random() * 6.28, goal: new THREE.Vector3(), pulseT: 6 + Math.random() * 5, pulse: 0, v: new THREE.Vector3() });
+  }
+  dropHunter(h) { const i = this.hunters.indexOf(h); if (i >= 0) this.hunters.splice(i, 1); this.disposeObj(h.m); }
+  // a hunter as police eyes: close, low, and a clear line
+  sees(x, z, to) {
+    if (this.police.level < 6) return null;
+    for (const h of this.hunters) {
+      if (h.leave) continue; const p = h.m.position;
+      if (Math.hypot(p.x - x, p.z - z) < 38 && this.world.grid.hit(p, to).t >= 1) return h;
+    }
+    return null;
+  }
+  stepSix(dt, indoors) {
+    const P = this.player.pos, Pol = this.police, anchor = Pol.seen ? P : Pol.last;
+    const c = this.cmd;
+    if (c) {
+      const m = c.m; this.animate(m, dt);
+      if (c.leave) { m.position.y += dt * 10; if (m.position.y > 160) { this.disposeObj(m); this.cmd = null; } }
+      else {
+        c.a += dt * 0.08; _v.set(anchor.x + Math.cos(c.a) * 90, 72, anchor.z + Math.sin(c.a) * 90).sub(m.position);
+        const dl = _v.length(); if (dl > 0.1) m.position.addScaledVector(_v, Math.min(1, 14 * dt / dl));
+        m.rotation.y = c.a + Math.PI;
+        const f = (this.t * 2) % 1; m.userData.lights[0].visible = f < 0.5; m.userData.lights[1].visible = f >= 0.5;
+      }
+    }
+    for (let i = this.hunters.length - 1; i >= 0; i--) {
+      const h = this.hunters[i], m = h.m; this.animate(m, dt);
+      if (h.leave) { m.position.y += dt * 10; if (m.position.y > 120) this.dropHunter(h); continue; }
+      // low passes around the last-known point; indoors they hang over where you went in
+      h.a += dt * (0.35 + i * 0.07);
+      const r = Pol.seen && !indoors ? 16 : 30;
+      h.goal.set(anchor.x + Math.cos(h.a) * r, Math.max(this.world.heightAt(anchor.x, anchor.z), 0) + 12 + i * 2, anchor.z + Math.sin(h.a) * r);
+      _v.copy(h.goal).sub(m.position); const dl = _v.length();
+      h.v.lerp(_v.normalize().multiplyScalar(Math.min(16, dl * 1.5)), Math.min(1, dt * 2)); m.position.addScaledVector(h.v, dt);
+      if (h.v.lengthSq() > 0.25) m.rotation.y = Math.atan2(h.v.x, h.v.z);
+      // the pulse: only at a car you're in, after a one-second telegraph
+      const car = this.vehicles.car;
+      if (h.pulse > 0) {
+        h.pulse -= dt; m.userData.eye.visible = (this.t * 10) % 1 < 0.5;
+        if (h.pulse <= 0) this.firePulse(h);
+      } else if ((h.pulseT -= dt) <= 0) {
+        h.pulseT = 9 + Math.random() * 5;
+        if (car && !indoors && Pol.seen && m.position.distanceTo(_w.set(car.x, car.y || 0, car.z)) < 34) {
+          h.pulse = 1; h.at = new THREE.Vector3(car.x, this.world.heightAt(car.x, car.z) + 0.05, car.z);
+          const ring = pulseRing(); ring.position.copy(h.at); ring.scale.setScalar(12); this.scene.add(ring); this.rings.push({ m: ring, t: 0, tele: true, h });
+          if (this.sfx.beep) this.sfx.beep(m.position.distanceTo(P), true);
+        }
+      } else m.userData.eye.visible = true;
+    }
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i]; r.t += dt;
+      if (r.tele) { r.m.material.opacity = 0.35 + 0.35 * ((r.t * 6) % 1); if (r.t > 1.05 || !this.hunters.includes(r.h)) { this.disposeObj(r.m); this.rings.splice(i, 1); } continue; }
+      r.m.scale.setScalar(1 + r.t * 30); r.m.material.opacity = Math.max(0, 0.8 - r.t * 1.8);
+      if (r.t > 0.45) { this.disposeObj(r.m); this.rings.splice(i, 1); }
+    }
+    // dead engines come back after five seconds
+    for (const [car, t] of this.pulsed) {
+      const left = t - dt;
+      if (left > 0) { this.pulsed.set(car, left); car.stalled = true; continue; }
+      this.pulsed.delete(car); car.pulseT = 0;
+      if (!car.wreck && !(car.dmg && car.dmg.engine >= 100)) {
+        car.stalled = false;
+        if (car === this.vehicles.car && !this.vehicles.engine && this.sfx.engine) this.vehicles.engine = this.sfx.engine();
+      }
+    }
+  }
+  firePulse(h) {
+    const at = h.at; if (!at) return;
+    const ring = pulseRing(); ring.position.copy(at); this.scene.add(ring); this.rings.push({ m: ring, t: 0 });
+    if (this.sfx.crash) this.sfx.crash(0.25);
+    if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, 0.4);
+    const cars = (this.vehicles.cars || []).concat(this.vehicles.car ? [this.vehicles.car] : []);
+    let hit = false;
+    for (const c of cars) {
+      if (!c || c.wreck || Math.hypot(c.x - at.x, c.z - at.z) > 12) continue;
+      c.stalled = true; c.pulseT = 5; this.pulsed.set(c, 5); if (c.ai) c.stun = Math.max(c.stun || 0, 5);
+      if (c === this.vehicles.car) hit = true;
+    }
+    if (hit && this.hud.tip) this.hud.tip("Engine pulse: you're dead in the water for five seconds.", 2600);
   }
 }
