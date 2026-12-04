@@ -3,6 +3,9 @@
   "unreleased": {
     "notes": [
       "Map: every legend entry now has its own icon, and convenience stores show on the map with a shopping basket.",
+      "Fast travel: the camera move is smooth now, with no jitter on the way up, and the glide lines up cleanly.",
+      "Your gun no longer floats in the air when you get in or out of a car.",
+      "Traffic lights on hills: the lit lights now sit inside their housing instead of floating below it.",
       "Controller: Options / Menu now pauses the game (Create belongs to Ludo), the pause map works fully on a controller (cursor, pan, zoom, set a point and travel), and L1 / R1 switch pause pages."
     ]
   },
