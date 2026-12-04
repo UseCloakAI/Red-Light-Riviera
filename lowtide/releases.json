@@ -2,7 +2,8 @@
   "name": "The Vela Keys",
   "unreleased": {
     "notes": [
-      "Map: every legend entry now has its own icon, and convenience stores show on the map with a shopping basket."
+      "Map: every legend entry now has its own icon, and convenience stores show on the map with a shopping basket.",
+      "Fast travel: the camera move is smooth now, with no jitter on the way up, and the glide lines up cleanly."
     ]
   },
   "releases": [
