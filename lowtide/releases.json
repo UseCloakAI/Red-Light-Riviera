@@ -2,7 +2,12 @@
   "name": "The Vela Keys",
   "unreleased": {
     "notes": [
-      "Map: every legend entry now has its own icon, and convenience stores show on the map with a shopping basket."
+      "Map: every legend entry now has its own icon, and convenience stores show on the map with a shopping basket.",
+      "Bank heists: rob Keys Federal on Ashby Boulevard by day or after hours. Go quiet or loud, crack the vault, wear a mask, and get the cash bag home.",
+      "Smarter police: officers grow suspicious before they're sure, radio sightings in, search the area cell by cell, set up perimeters and check out gunshots.",
+      "Police setting: Easy (default) or Normal, in Settings.",
+      "A hidden sixth star, for those who keep pushing at five.",
+      "Bank guards carry sidearms; police cars show their whole crew; you can shoot through car windows."
     ]
   },
   "releases": [
