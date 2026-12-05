@@ -254,7 +254,7 @@ export async function start(o) {
     say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), pd.surrender ? "scared" : "calm", { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); else hud.subtitle(t); } });
   interiors.on = (e) => { if (e === "near-door") hud.tipOnce("door", "{E} goes in. Nearly every door on the island opens."); };
   // Keys Federal: the bank job (heist.js)
-  const heist = new Heist({ interiors, police, player, hud, sfx: o.sfx || {}, scene, world, arsenal, life, root: o.hud, getClock: () => clockMin, say: interiors.say });
+  const heist = new Heist({ interiors, police, player, hud, sfx: o.sfx || {}, voice, scene, world, arsenal, life, root: o.hud, getClock: () => clockMin, say: interiors.say });
   interiors.heist = heist; police.masked = () => heist.mask.on;
   // safehouse routines + bed/fridge/stash/caseboard
   const homeLife = new HomeLife({ interiors, player, hud, sfx: o.sfx || {}, camera, playerLife: life, arsenal, police, advanceTime }); interiors.life = homeLife;
@@ -618,7 +618,7 @@ export async function start(o) {
     const px0 = player.pos.x, pz0 = player.pos.z;
     const indoors = !!interiors.inside;
     const busyMenu = !!interiors.shopMenu;
-    if (input.locked && !busyMenu && !homeLife.active && !interiors.watching && input.hit("KeyL")) {
+    if (input.locked && !busyMenu && !homeLife.active && !interiors.watching && !interiors.grabbing && input.hit("KeyL")) {
       const cur = flashOverride === null ? (sky.nightFactor > 0.68 && !indoors) : flashOverride;
       flashOverride = !cur;
       if (o.sfx && o.sfx.click) o.sfx.click();
@@ -630,7 +630,7 @@ export async function start(o) {
     carry.update(dw, input, input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0));
     const hands = carry.holding;
     // hold G to talk to someone (now works on indoor patrons & clerks too)
-    const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !busyMenu && !(interiors.fadeT > 0), indoors });
+    const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0), indoors });
     const usedDoor = input.locked && !life.down && !vehicles.driving && !talking && interiors.update(dt, input, camera);
     const down = life.down;
     const fading = interiors.fadeT > 0;

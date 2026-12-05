@@ -834,6 +834,14 @@
         src.start(t, startOff);
         return true;
       }
+      // the police radio: narrow, crunchy, with a squelch either side (the bank's automated alert, dispatch)
+      if (opt && opt.radio) {
+        var rhp = F("highpass", 620, 0.9), rlp = F("lowpass", 2600, 1.0), rpk = F("peaking", 1500, 1.4), rsh = ctx.createWaveShaper(), rg = G(1.1 * (gain || 1));
+        rpk.gain.value = 7; rsh.curve = SAT2; chain(src, rhp, rpk, rsh, rlp, rg, B.vox);
+        var hiss = noise("white", t - 0.12, dur + 0.3), hb = F("bandpass", 2400, 0.9), hg = G(0.018); chain(hiss, hb, hg, B.vox);
+        [t - 0.12, t + dur + 0.05].forEach(function (at) { var sq = noise("white", at, 0.09), sb = F("bandpass", 1900, 1.2), sg = G(0); perc(sg, at, 0.004, 0.09, 0.07); chain(sq, sb, sg, B.vox); });
+        duck(dur + 0.3, 0.55); src.start(t, startOff); return true;
+      }
       if (t < paUntil) return false;
 
       // Clean up expired scream slots
@@ -1060,6 +1068,60 @@
       chain(o, g1, am, bus); chain(o2, g2, am);
       o.start(t); o2.start(t); lfo.start(t); aLfo.start(t);
       return { stop: function () { var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.05); [o, o2, lfo, aLfo].forEach(function (x) { try { x.stop(t2 + 0.4); } catch (e) {} }); } };
+    },
+    /* Keys Federal's alarm: a wailing siren over a hammering bell; set(v) for how loud (outside it fades with distance) */
+    bankAlarm: function () {
+      if (!ctx) return { set: function () {}, stop: function () {} };
+      var t = now(), bus = G(0), lp = F("lowpass", 4200, 0.7); chain(bus, lp, B.sfx); send(lp, plate, 0.3);
+      bus.gain.setValueAtTime(0, t); bus.gain.linearRampToValueAtTime(0.15, t + 0.1);
+      var w = O("sawtooth", 600, t), w2 = O("square", 1203, t), wg = G(0.4), wg2 = G(0.12), lfo = O("sine", 0.42, t), lg = G(380);
+      chain(lfo, lg, w.frequency); var lg2 = G(760); chain(lfo, lg2, w2.frequency);
+      chain(w, wg, bus); chain(w2, wg2, bus);
+      var am = G(0), blfo = O("square", 16, t), blg = G(0.5), dc = ctx.createConstantSource ? ctx.createConstantSource() : null;
+      chain(blfo, blg, am.gain); if (dc) { dc.offset.value = 0.5; dc.connect(am.gain); dc.start(t); }
+      var bell = O("triangle", 2380, t), bg = G(0.16); chain(bell, bg, am, bus);
+      [w, w2, lfo, blfo, bell].forEach(function (o) { o.start(t); });
+      var lv = 1;
+      return { set: function (v) { v = Math.max(0, Math.min(1, v)); if (Math.abs(v - lv) < 0.01) return; lv = v; bus.gain.setTargetAtTime(0.15 * v, now(), 0.15); lp.frequency.setTargetAtTime(1400 + 2800 * v, now(), 0.15); },
+        stop: function () { var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.08); [w, w2, lfo, blfo, bell].forEach(function (o) { try { o.stop(t2 + 0.5); } catch (e) { /* */ } }); if (dc) try { dc.stop(t2 + 0.5); } catch (e) { /* */ } } };
+    },
+    /* a desk phone being dialled: DTMF pairs, quieter with distance */
+    dial: function (digits, dist) {
+      if (!ctx) return; var t = now(), att = 1 / (1 + Math.max(0, dist || 0) / 6), lo = [941, 697, 697, 697, 770, 770, 770, 852, 852, 852], hi = [1336, 1209, 1336, 1477, 1209, 1336, 1477, 1209, 1336, 1477];
+      var bp = F("bandpass", 1400, 0.7), out = G(0.09 * att); chain(bp, out, B.sfx);
+      String(digits).split("").forEach(function (c, i) {
+        var k = +c || 0, at = t + i * 0.13, g = G(0);
+        g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(1, at + 0.006); g.gain.setValueAtTime(1, at + 0.085); g.gain.linearRampToValueAtTime(0, at + 0.095);
+        [lo[k], hi[k]].forEach(function (f) { var o = O("sine", f, at); chain(o, g); o.start(at); o.stop(at + 0.1); });
+        g.connect(bp);
+      });
+    },
+    /* a ringback tone on the line: 440 + 480 */
+    ring: function (dist) {
+      if (!ctx) return; var t = now(), att = 1 / (1 + Math.max(0, dist || 0) / 6), g = G(0), bp = F("bandpass", 460, 2);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05 * att, t + 0.02); g.gain.setValueAtTime(0.05 * att, t + 0.9); g.gain.linearRampToValueAtTime(0, t + 0.95);
+      [440, 480].forEach(function (f) { var o = O("sine", f, t); chain(o, bp); o.start(t); o.stop(t + 1); }); chain(bp, g, B.sfx);
+    },
+    /* the vault drill: a motor whine and the bit grinding; set(load 0..1, jammed) */
+    drill: function () {
+      if (!ctx) return { set: function () {}, stop: function () {} };
+      var t = now(), m = O("sawtooth", 140, t), m2 = O("square", 283, t), mb = F("bandpass", 700, 1.2), mg = G(0);
+      var n = noise("white", t, 0, true), nb = F("bandpass", 3200, 1.4), ng = G(0);
+      chain(m, mb); chain(m2, mb); chain(mb, mg, B.sfx); chain(n, nb, ng, B.sfx);
+      m.start(t); m2.start(t);
+      return { set: function (k, jam) { var t2 = now(), f = jam ? 60 : 120 + k * 90; m.frequency.setTargetAtTime(f, t2, 0.06); m2.frequency.setTargetAtTime(f * 2.02, t2, 0.06); mg.gain.setTargetAtTime(jam ? 0.02 : 0.05 + 0.05 * k, t2, 0.05); ng.gain.setTargetAtTime(jam ? 0 : 0.03 * k, t2, 0.05); nb.frequency.setTargetAtTime(2400 + 1800 * k, t2, 0.1); },
+        stop: function () { var t2 = now(); mg.gain.setTargetAtTime(0, t2, 0.05); ng.gain.setTargetAtTime(0, t2, 0.05); try { m.stop(t2 + 0.4); m2.stop(t2 + 0.4); n.stop(t2 + 0.4); } catch (e) { /* */ } } };
+    },
+    /* the snap gun: a sharp metal snap; set = a pin seating (higher click), miss = a dull rattle */
+    snap: function (kind) {
+      if (!ctx) return; var t = now();
+      var k = noise("white", t, 0.03), kb = F("bandpass", kind === "set" ? 5200 : kind === "miss" ? 1300 : 3600, kind === "miss" ? 1 : 3), kg = G(0); perc(kg, t, 0.0005, kind === "miss" ? 0.12 : 0.2, kind === "miss" ? 0.08 : 0.025); chain(k, kb, kg, B.sfx);
+      if (kind === "set") { var o = O("sine", 3400, t), og = G(0); perc(og, t, 0.001, 0.05, 0.05); chain(o, og, B.sfx); o.start(t); o.stop(t + 0.1); }
+      if (kind === "open") { var o2 = O("triangle", 900, t), o3 = O("triangle", 1350, t + 0.06), g2 = G(0); perc(g2, t, 0.002, 0.12, 0.18); chain(o2, g2, B.sfx); chain(o3, g2); o2.start(t); o2.stop(t + 0.3); o3.start(t + 0.06); o3.stop(t + 0.3); }
+    },
+    /* a keyboard key */
+    key: function () {
+      if (!ctx) return; var t = now(), n = noise("white", t, 0.02), b = F("bandpass", 2600 + rnd() * 1200, 2), g = G(0); perc(g, t, 0.0008, 0.06, 0.018); chain(n, b, g, B.sfx);
     },
     /* cash drawer: the bell ding, then the drawer rolling out and hitting its stop */
     till: function () {
