@@ -158,6 +158,14 @@ export function makeVoice(sfx) {
         0, dist,
         (pcm, rate) => sfx.pcm(pcm, rate * (b.female ? 1.12 : 1.05) * (0.96 + R() * 0.08), 0.85, dist, pan, { scream: true }));
     },
+    // an automated line over the police radio (the bank's alarm company): a flat machine voice, band-limited, squelched
+    speakRobot(text, opt) {
+      const onPlay = opt && typeof opt.onPlay === "function" ? opt.onPlay : null, line = clean(text);
+      if (!line) return;
+      if (!sfx || !sfx.pcm) { if (onPlay) onPlay(); return; }
+      enqueue("speech", line, { variant: "klatt3", pitch: 38, speed: 150, amplitude: 160, wordgap: 2 }, 4, 0,
+        (pcm, rate) => { const played = sfx.pcm(pcm, rate, 1.0, 0, 0, { radio: true }); if (played && onPlay) onPlay(); });
+    },
     // Hospital overhead PA system: stark metallic announcer voice, cached so repeats play instantly
     speakHospitalPa(text, opt) {
       const onPlay = opt && typeof opt.onPlay === "function" ? opt.onPlay : null;

@@ -31,7 +31,7 @@ const CONV = ["store", "liquor"];
 const ALARM_TYPE = {
   hospital: "hospital",
   store: "bell", liquor: "bell", pharmacy: "bell", hardware: "bell", pawn: "bell", surf: "bell", checks: "bell", gunshop: "bell", baitshop: "bell",
-  precinct: "klaxon", bank: "klaxon", hotel: "klaxon", office: "klaxon", club: "klaxon", bar: "klaxon", diner: "klaxon", cafe: "klaxon", theatre: "klaxon", hall: "klaxon", warehouse: "klaxon", garage: "klaxon"
+  precinct: "klaxon", bank: "siren", hotel: "klaxon", office: "klaxon", club: "klaxon", bar: "klaxon", diner: "klaxon", cafe: "klaxon", theatre: "klaxon", hall: "klaxon", warehouse: "klaxon", garage: "klaxon"
 };
 const CRIME_LEVEL = { shots: 1, assault: 1, alarm: 2, murder: 2, copassault: 2, copkill: 3 };
 const HOSPITAL_PA_TEXT = "CODE SILVER, LOCKDOWN, LOCKDOWN, LOCKDOWN";
@@ -540,6 +540,10 @@ export class Interiors {
         I.alarmSfx = this.sfx.hospitalAlarm ? this.sfx.hospitalAlarm() : null;
         I.paT = 0.2;
         if (this.hud) this.hud.subtitle("Hospital Code Silver alarm triggered! Lockdown in effect!", { priority: true });
+      } else if (aType === "siren") {
+        I.alarmSfx = this.sfx.bankAlarm ? this.sfx.bankAlarm() : this.sfx.securityAlarm ? this.sfx.securityAlarm() : null;
+        I.bellT = 1e9;   // the bank's alarm runs until you're gone (heist.js carries it outside)
+        if (this.hud) this.hud.subtitle("Keys Federal's alarm is going! Police are on the way!", { priority: true });
       } else if (aType === "bell") {
         I.bell = this.sfx.alarmBell ? this.sfx.alarmBell() : null;
         I.bellT = 45;
@@ -1009,7 +1013,7 @@ export class Interiors {
         if (this.hud) { this.hud.addCash(haul); this.hud.subtitle(`Emptied the till: +$${haul}${pileOn ? "" : ""}`); }
       } };
   }
-  get grabbing() { return !!this.grab; }
+  get grabbing() { return !!this.grab || !!(this.heist && this.heist.mini); }
   grabStep(dt) {
     const g = this.grab; if (!g) return;
     const P = this.player; P.vel.set(0, 0, 0); P.speed = 0;
@@ -1109,6 +1113,7 @@ export class Interiors {
     const R = rng(e.seed), kind = e.home ? "home" : e.kind;
     let w = THREE.MathUtils.clamp(e.u1 - e.u0, 4.0, 30), d = THREE.MathUtils.clamp(e.depth, 5.0, 30), uR = e.u1;
     if (e.home) { w = Math.min(w, 12); d = Math.min(d, 10); uR = e.door + w / 2; }
+    if (kind === "bank") d = Math.max(d, 26);   // Keys Federal runs deep: lobby, staff wall, hallway, vault and office
     const H = HEIGHT_BY_KIND[kind] || 3.3;
     this.inside = {
       e, w, d, H, kind, R, t: 0, greeted: false, alarmed: false, holdT: 0, breachStarted: false, breachT: 0,
@@ -1203,7 +1208,7 @@ export class Interiors {
       pd.calling911 = false; pd.triggeringAlarm = false; pd.braveRisk = false; pd.threatRolled = false;
       pd.actionT = 0; pd.callCooldown = null; pd.hesitateT = 0; pd.phoneMesh = null;
       pd.breachPath = null; pd.breachPi = 0; pd.breachRepathT = 0;
-      pd.bankRole = null; pd.bankGun = null; pd.alarmT = null; pd.coveredT = 0; pd.handT = 0; pd.radioT = null;
+      pd.bankRole = null; pd.bankGun = null; pd.alarmT = null; pd.bankAlert = null; pd.bankDial = null; pd.dialWait = 0; pd.coveredT = 0; pd.handT = 0; pd.radioT = null;
     }
     this.people = []; this.breachCops = [];
     if (this.tone) { this.tone.stop(); this.tone = null; }
@@ -2018,7 +2023,7 @@ export class Interiors {
     if (spots.bank) {   // Keys Federal: the guard first (day and night), then the manager and the other tellers
       const SB = spots.bank; I.bank = SB;
       const first = cast.find((c) => c.pd.worker); if (first) first.pd.bankRole = "teller";
-      const want = [["guard", SB.guard], ...(bankClosed ? [] : [["manager", SB.manager], ...SB.tellers.slice(1).map((t) => ["teller", t])])];
+      const want = [["guard", SB.guard], ["hallguard", SB.hallGuard], ...(bankClosed ? [] : [["manager", SB.manager], ...SB.tellers.slice(1).map((t) => ["teller", t])])];
       want.forEach(([role, sp], idx) => {
         const pd = place(sp, false, "b" + idx);
         if (pd) { pd.bankRole = role; cast.push({ pd, role: "clerk", act: null, face: sp[2] ?? 0 }); }
@@ -2462,9 +2467,10 @@ function convenience(o) {
 
 /* ---------------- 26 distinct venue furnishers ---------------- */
 const FURNISH = {
-  // Keys Federal: marble lobby, teller line behind a glass screen with a staff gate, the manager's desk,
-  // a vault room (back left: the door itself is a live mesh in heist.js), the security room (back right)
-  // and a staff back door with the alarm panel beside it. heist.js reads the layout from o.spots.bank.
+  // Keys Federal: marble lobby, teller line behind a glass screen with a staff gate, the manager's desk; behind the
+  // tellers a wall with one locked staff door into the back hallway: the vault straight across (its door is a live
+  // mesh in heist.js), the security office at the far end, the staff exit and alarm panel between them.
+  // heist.js reads the layout from o.spots.bank.
   bank(o) {
     const { w, d, H } = o, dx = o.door ?? w / 2, B = (...a) => o.box(...a), nb = { solid: false };
     const cz0 = Math.min(9.0, d * 0.45), cz1 = cz0 + 0.8, gate0 = Math.min(w - 4.6, 17.0), gate1 = gate0 + 1.4;
@@ -2482,36 +2488,47 @@ const FURNISH = {
       B(x - 0.18, x + 0.18, 1.13, 1.38, cz1 - 0.3, cz1 - 0.24, "#1a1a1e", nb); B(x - 0.15, x + 0.15, 1.16, 1.35, cz1 - 0.31, cz1 - 0.305, "#4ab0c8", { glow: true, solid: false });
       o.plaque("f", x, 0.42, 0.12, 2.3, o.board(["TELLER " + tellers.length], { bg: "#14243e", fg: "#e8dec8", big: 9 }), true);
     }
-    // the vault room, back left, its door gap in the front wall
-    const vz = Math.max(cz1 + 3.2, d - 6.6), vx1 = Math.min(8.0, w * 0.38), vg0 = vx1 / 2 - 0.85, vg1 = vx1 / 2 + 0.85;
-    B(0.02, vg0, 0, H, vz, vz + 0.3, "#8c8c90", { tex: "concrete" }); B(vg1, vx1, 0, H, vz, vz + 0.3, "#8c8c90", { tex: "concrete" });
-    B(vg0, vg1, 2.4, H, vz, vz + 0.3, "#8c8c90", { tex: "concrete", solid: false });
-    B(vx1 - 0.3, vx1, 0, H, vz + 0.3, d - 0.02, "#8c8c90", { tex: "concrete" });
-    B(vg0 - 0.18, vg0, 0, 2.5, vz - 0.12, vz + 0.42, "#5c6068", { tex: "steel", solid: false }); B(vg1, vg1 + 0.18, 0, 2.5, vz - 0.12, vz + 0.42, "#5c6068", { tex: "steel", solid: false });
-    B(vg0 - 0.18, vg1 + 0.18, 2.4, 2.58, vz - 0.12, vz + 0.42, "#5c6068", { tex: "steel", solid: false });
-    B(vg1 + 0.3, vg1 + 0.52, 1.2, 1.5, vz - 0.06, vz, "#1c1e22", nb); B(vg1 + 0.33, vg1 + 0.49, 1.36, 1.46, vz - 0.065, vz - 0.06, "#ff5040", { glow: true, solid: false });   // keypad
+    // the staff wall behind the tellers: solid but for one locked door (a live mesh in heist.js, snap-gunned open)
+    const hz0 = cz1 + 2.6, hz1 = hz0 + 0.3, hb = Math.min(d - 7.5, hz1 + 2.8), hb1 = hb + 0.3;
+    const vx1 = Math.min(8.0, w * 0.38), hdx = vx1 / 2, hd0 = hdx - 0.6, hd1 = hdx + 0.6;
+    B(0.02, hd0, 0, H, hz0, hz1, "#d8d0c0", { tex: "concrete" }); B(hd1, w - 0.02, 0, H, hz0, hz1, "#d8d0c0", { tex: "concrete" });
+    B(hd0, hd1, 2.25, H, hz0, hz1, "#d8d0c0", { tex: "concrete", solid: false });
+    B(hd0 - 0.1, hd0, 0, 2.33, hz0 - 0.05, hz1 + 0.05, "#4a4e56", { tex: "steel", solid: false }); B(hd1, hd1 + 0.1, 0, 2.33, hz0 - 0.05, hz1 + 0.05, "#4a4e56", { tex: "steel", solid: false });
+    B(hd0 - 0.1, hd1 + 0.1, 2.25, 2.33, hz0 - 0.05, hz1 + 0.05, "#4a4e56", { tex: "steel", solid: false });
+    signQuad(o, hd0 + 0.1, hd1 - 0.1, 2.42, 2.72, hz0 - 0.01, ["STAFF ONLY"], { bg: "#3a1414", fg: "#ff8a70", big: 10 });
+    // the hallway's back wall: the vault door straight across from the staff door, the security office down the far end,
+    // and the staff exit through the gap between them
+    const vg0 = hdx - 0.85, vg1 = hdx + 0.85, sx0 = Math.max(vx1 + 4.0, w - 7.0), og0 = sx0 + 1.0, og1 = og0 + 1.2;
+    B(0.02, vg0, 0, H, hb, hb1, "#8c8c90", { tex: "concrete" }); B(vg1, vx1, 0, H, hb, hb1, "#8c8c90", { tex: "concrete" });
+    B(vg0, vg1, 2.4, H, hb, hb1, "#8c8c90", { tex: "concrete", solid: false });
+    B(vx1 - 0.3, vx1, 0, H, hb1, d - 0.02, "#8c8c90", { tex: "concrete" });
+    B(vg0 - 0.18, vg0, 0, 2.5, hb - 0.12, hb1 + 0.12, "#5c6068", { tex: "steel", solid: false }); B(vg1, vg1 + 0.18, 0, 2.5, hb - 0.12, hb1 + 0.12, "#5c6068", { tex: "steel", solid: false });
+    B(vg0 - 0.18, vg1 + 0.18, 2.4, 2.58, hb - 0.12, hb1 + 0.12, "#5c6068", { tex: "steel", solid: false });
+    B(vg1 + 0.3, vg1 + 0.52, 1.2, 1.5, hb - 0.06, hb, "#1c1e22", nb); B(vg1 + 0.33, vg1 + 0.49, 1.36, 1.46, hb - 0.065, hb - 0.06, "#ff5040", { glow: true, solid: false });   // keypad
     for (let x = 0.4; x < vx1 - 0.7; x += 0.62) for (let y = 0.3; y < 2.3; y += 0.42) B(x, x + 0.56, y, y + 0.36, d - 0.36, d - 0.04, "#9a9488", { tex: "steel", solid: false });   // deposit boxes
     B(0.02, vx1 - 0.3, 0, 2.3, d - 0.4, d - 0.36, "#000", { skip: true });
-    const carts = [[1.4, vz + 2.2], [vx1 - 1.6, vz + 2.2], [vx1 / 2, d - 1.6]].filter(([x, z]) => z < d - 0.9 && z > vz + 0.9);
-    for (const [x, z] of carts) {
+    const carts = [[1.4, hb1 + 2.0], [vx1 - 1.6, hb1 + 2.0], [vx1 / 2, d - 1.6]].filter(([x, z]) => z < d - 0.9 && z > hb1 + 0.9);
+    for (const [x, z] of carts) {   // the bundles on top are live meshes (heist.js), so a grab empties them
       B(x - 0.45, x + 0.45, 0.12, 0.2, z - 0.32, z + 0.32, "#6a6e74", { tex: "steel" });
       for (const [lx, lz] of [[-0.4, -0.27], [0.36, -0.27], [-0.4, 0.23], [0.36, 0.23]]) B(x + lx, x + lx + 0.04, 0, 0.12, z + lz, z + lz + 0.04, "#2a2a2e", nb);
-      for (let k = 0; k < 3; k++) B(x - 0.38, x + 0.38, 0.2 + k * 0.17, 0.36 + k * 0.17, z - 0.26, z + 0.26, ["#5f8a52", "#6a9a5a", "#7aa86a"][k], nb);   // bundled bills
     }
-    // the security room, back right: monitor desk on the back wall
-    const sx0 = Math.max(gate1 - 0.5, w - 6.4), sz = Math.max(cz1 + 3.6, d - 6.0), sg0 = sx0 + 1.0, sg1 = sg0 + 1.3;
-    B(sx0, sx0 + 0.25, 0, H, sz, d - 0.02, "#b8b0a2", { tex: "concrete" });
-    B(sx0 + 0.25, sg0, 0, H, sz, sz + 0.25, "#b8b0a2", { tex: "concrete" }); B(sg1, w - 0.02, 0, H, sz, sz + 0.25, "#b8b0a2", { tex: "concrete" });
-    B(sg0, sg1, 2.3, H, sz, sz + 0.25, "#b8b0a2", { tex: "concrete", solid: false });
+    // the security office: its own doorway off the hallway, the monitor desk and the footage PC on the back wall
+    B(vx1 + 0.4, og0, 0, H, hb, hb1, "#b8b0a2", { tex: "concrete" }); B(og1, w - 0.02, 0, H, hb, hb1, "#b8b0a2", { tex: "concrete" });
+    B(og0, og1, 2.3, H, hb, hb1, "#b8b0a2", { tex: "concrete", solid: false });
+    B(sx0, sx0 + 0.25, 0, H, hb1, d - 0.02, "#b8b0a2", { tex: "concrete" });
+    signQuad(o, og0 + 0.05, og1 - 0.05, 2.36, 2.62, hb - 0.01, ["SECURITY"], { bg: "#14243e", fg: "#e8dec8", big: 9 });
     B(sx0 + 0.8, w - 0.4, 0, 0.76, d - 1.0, d - 0.3, "#3a3a40", { tex: "steel" });
     for (let k = 0; k < 4; k++) { const mx = sx0 + 1.0 + k * ((w - 1.0 - sx0 - 1.0) / 4); B(mx, mx + 0.62, 0.95, 1.4, d - 0.5, d - 0.36, "#18181c", nb); B(mx + 0.04, mx + 0.58, 0.99, 1.36, d - 0.505, d - 0.5, "#5ad0a0", { glow: true, solid: false }); }
-    chair4(o, (sx0 + w) / 2, d - 1.5, Math.PI, "#2a2a30", "wait");
-    // the staff back door between the vault and the security room, the alarm panel beside it
+    const pcx = (sx0 + w) / 2;
+    B(pcx - 0.25, pcx + 0.25, 0.77, 0.79, d - 0.9, d - 0.72, "#202024", nb);   // the keyboard
+    chair4(o, pcx, d - 1.5, Math.PI, "#2a2a30", "wait");
+    // the staff exit between the vault and the office, the alarm panel beside it
     const bx = (vx1 + sx0) / 2;
     o.quad([bx + 0.6, 0, d - 0.03], [bx - 0.6, 0, d - 0.03], [bx - 0.6, 2.2, d - 0.03], [bx + 0.6, 2.2, d - 0.03], o.C("#6a6e74"), { tex: "steel" });
     B(bx - 0.4, bx + 0.4, 1.0, 1.06, d - 0.12, d - 0.05, "#b8b8bc", { tex: "steel", solid: false });
     B(bx + 0.9, bx + 1.2, 1.25, 1.6, d - 0.08, d - 0.02, "#e8e4da", nb); B(bx + 0.94, bx + 1.16, 1.42, 1.54, d - 0.085, d - 0.08, "#40e070", { glow: true, solid: false });
     o.plaque("b", bx, 0.9, 0.24, 2.34, o.board(["STAFF EXIT"], { bg: "#3a1414", fg: "#ff8a70", big: 9 }), true);
+    B(bx - 2.4, bx - 1.9, 0, 1.1, d - 0.6, d - 0.1, "#dfe8f0", nb); B(bx - 2.35, bx - 1.95, 1.1, 1.45, d - 0.55, d - 0.15, "#8ac0e0", { solid: false });   // water cooler
     // the manager's desk (front left) and the lobby: benches, a deposit-slip stand, the brand on the back wall
     const mx = 2.6, mz = Math.min(4.6, cz0 - 3.4);
     table4(o, mx - 1.0, mx + 1.0, mz - 0.4, mz + 0.4, 0.78, "#5a4632", "#2a2018", "wooddark");
@@ -2528,9 +2545,10 @@ const FURNISH = {
       counterZ: cz1, gate: [gate0, gate1], tellers: tellers.map((x) => [x, cz1 + 0.55, Math.PI]),
       drawers: tellers.map((x) => [x, cz1 - 0.2]),
       manager: [mx, mz + 0.95, Math.PI], guard: [Math.min(w - 1.2, dx + 2.4), 1.8, 0],
-      vault: { x0: 0, x1: vx1, z: vz, g0: vg0, g1: vg1, pad: [vg1 + 0.41, vz - 0.5] }, carts,
-      sec: { x0: sx0, z: sz, desk: [(sx0 + w) / 2, d - 1.35] }, back: [bx, d - 0.9], panel: [bx + 1.05, d - 0.7],
-      cams: [[0.25, 2.9, 0.25, 0.6], [w - 0.25, 2.9, 0.25, -0.6], [0.25, 2.9, cz1 + 0.3, 2.4], [w * 0.5, 2.9, d - 0.25, Math.PI], [vx1 - 0.6, 2.9, vz + 0.45, 2.4]]
+      vault: { x0: 0, x1: vx1, z: hb, g0: vg0, g1: vg1, pad: [vg1 + 0.41, hb - 0.5] }, carts,
+      hall: { z0: hz0, z1: hz1, back: hb, back1: hb1, door: [hd0, hd1] }, hallGuard: [vx1 + 1.4, (hz1 + hb) / 2, -Math.PI / 2],
+      sec: { x0: sx0, z: hb, desk: [pcx, d - 1.35], door: [og0, og1] }, back: [bx, d - 0.9], panel: [bx + 1.05, d - 0.7],
+      cams: [[0.25, 2.9, 0.25, 0.6], [w - 0.25, 2.9, 0.25, -0.6], [0.25, 2.9, cz1 + 0.3, 2.4], [w - 0.3, 2.9, hz1 + 0.3, -1.95], [vx1 - 0.6, 2.9, hb1 + 0.45, 2.4], [w - 0.3, 2.9, hb1 + 0.4, -2.4]]
     };
   },
 
