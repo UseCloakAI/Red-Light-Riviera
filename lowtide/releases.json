@@ -1,11 +1,17 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": [
-      "Bank fixes: the staff exit area now opens into the back hallway, and holding E to bypass the alarm panel no longer walks you straight back out the door."
-    ]
+    "notes": []
   },
   "releases": [
+    {
+      "version": "0.2.2-alpha",
+      "date": "2026-12-06",
+      "title": "Bank fixes",
+      "notes": [
+        "Bank fixes: the staff exit area now opens into the back hallway, and holding E to bypass the alarm panel no longer walks you straight back out the door."
+      ]
+    },
     {
       "version": "0.2.1-alpha",
       "date": "2026-12-06",
