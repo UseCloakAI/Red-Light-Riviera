@@ -23,7 +23,7 @@ const CUTS = {
   legR: { distal: { bone: (B) => B.legR[1], end: (B) => B.legR[3], gone: ["anR", "toR"], pivot: "knR", stump: 0.85 },
           root: { bone: (B) => B.legR[0], end: (B) => B.legR[3], gone: ["knR", "anR", "toR"], pivot: "thR", stump: 1.35 } },
   head: { root: { bone: (B) => B.head, end: null, gone: ["top"], pivot: "neck", stump: 1 } },
-  torso: { root: { bone: (B) => B.spine, end: (B) => B.neck, gone: ["spine", "chest", "neck", "top", "shL", "elL", "haL", "shR", "elR", "haR"], pivot: "hips", stump: 1.75 } }
+  torso: { root: { bone: (B) => B.chest, end: (B) => B.neck, gone: ["chest", "neck", "top", "shL", "elL", "haL", "shR", "elR", "haR"], pivot: "spine", stump: 1.6 } }
 };
 const PH = 1 / 60;
 

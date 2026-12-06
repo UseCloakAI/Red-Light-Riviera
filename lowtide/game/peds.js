@@ -868,20 +868,20 @@ export async function spawnPeds(scene, world, o = {}) {
           }
           return wasDead ? "body" : "dead";
         }
-        if (isLimb && cut && (wasDead || pd.incap || pd.ko || pd.down > 0 || hit.heavy || pd.hp - hit.damage <= 0 || R() < 0.45)) {
+        if (isLimb && cut && (wasDead || pd.incap || pd.ko || pd.down > 0 || hit.heavy || pd.hp - hit.damage <= 0 || R() < 0.85)) {
           let res = "body";
           if (!wasDead) {
             if (pd.hp - hit.damage <= 0) { pd.hp = 0; die(pd, { ...hit, zone, force: 2.5 }); res = "dead"; if (Math.random() < 0.8) scream(pd, true); }
             else { pd.hp -= hit.damage * 0.5; incapacitate(pd, { ...hit, zone, force: 2.5 }); res = "incap"; scream(pd, true); }
           } else if (pd.rag) { pd.rag.impulse(hit.point, hit.dir, 2.5, zone); pd.rag.sleep = 0; }
-          if (gore.sever(pd, zone, hit.heavy || R() < 0.4 ? "root" : "distal", { dir: hit.dir, fx: this.fx, speed: 2.6 })) {
+          if (gore.sever(pd, zone, hit.heavy || R() < 0.45 ? "root" : "distal", { dir: hit.dir, fx: this.fx, speed: 2.6 })) {
             if (hit.byPlayer && o.onGore) o.onGore(pd, "limb_sever", pd.hackCount || 1);
             return res;
           }
         }
-        // waist / torso bisection: on heavy cleaves (or once arms & head are already severed), so normal chops slice limbs piece-by-piece first
+        // waist / torso bisection: on explicit right-click heavy cleaves (or once arms & head are already severed), so normal chops slice limbs piece-by-piece first
         const upperGone = pd.headless && pd.cuts && pd.cuts.armL === "root" && pd.cuts.armR === "root";
-        if ((zone === "chest" || zone === "pelvis") && cut && !pd.bisected && ((hit.heavy && (wasDead || pd.hp - hit.damage <= 0)) || (wasDead && upperGone))) {
+        if ((zone === "chest" || zone === "pelvis") && cut && !pd.bisected && ((hit.heavyCleave && (wasDead || pd.hp - hit.damage <= 0)) || (wasDead && upperGone))) {
           if (!wasDead) { pd.hp = 0; die(pd, { ...hit, zone: "chest", force: 3.2 }); if (sfx.rattle) setTimeout(() => sfx.rattle(pd.voice, distTo(pd)), 250); }
           else if (pd.rag) { pd.rag.impulse(hit.point, hit.dir, 3.2, "chest"); pd.rag.sleep = 0; }
           if (gore.sever(pd, "torso", "root", { dir: hit.dir, fx: this.fx, speed: 2.8 })) {

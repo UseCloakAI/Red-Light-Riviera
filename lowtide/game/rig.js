@@ -508,8 +508,11 @@ export class Ragdoll {
 }
 const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
 function basis(hips, upPt, l, r, m) {
-  _y.copy(upPt).sub(hips).normalize(); _x.copy(r).sub(l); _x.addScaledVector(_y, -_x.dot(_y));
+  _y.copy(upPt).sub(hips);
+  if (_y.lengthSq() < 1e-6) _y.set(0, 1, 0); else _y.normalize();
+  _x.copy(r).sub(l); _x.addScaledVector(_y, -_x.dot(_y));
   if (_x.lengthSq() < 1e-6) _x.set(1, 0, 0); else _x.normalize();
   _z.crossVectors(_x, _y);
+  if (_z.lengthSq() < 1e-6) _z.set(0, 0, 1); else _z.normalize();
   return m.makeBasis(_x, _y, _z);
 }

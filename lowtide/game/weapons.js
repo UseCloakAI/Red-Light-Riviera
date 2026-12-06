@@ -671,7 +671,7 @@ export class Arsenal {
       const sgn = a.k === 2 ? -1 : 1;
       const cut = new THREE.Vector3(-fz * sgn, a.heavy || a.k === 3 ? -0.35 : -0.05, fx * sgn).addScaledVector(dir, 0.6).normalize();
       const dmg = WEAPONS.machete.damage * (a.heavy ? 1.5 : a.k === 3 ? 1.25 : 1);
-      const r = this.peds.damage(pd, { point, dir: cut, normal: dir.clone().negate(), damage: dmg, from: P.pos.clone(), byPlayer: true, melee: true, blade: true, heavy: a.heavy || a.k === 3,
+      const r = this.peds.damage(pd, { point, dir: cut, normal: dir.clone().negate(), damage: dmg, from: P.pos.clone(), byPlayer: true, melee: true, blade: true, heavy: a.heavy || a.k === 3, heavyCleave: !!a.heavy,
         zone: bz ? bz.zone : "chest", bone: bz ? bz.bone : null, blunt: a.heavy ? 2.1 : 1.6, knock: false, force: a.heavy ? 4.8 : 3.4 });
       this.bloody = 1;
       if (this.sfx.chop) this.sfx.chop(a.heavy || a.k === 3 || pd.dead, 0);
