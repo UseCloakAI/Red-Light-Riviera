@@ -105,10 +105,12 @@ export function makeBlit() {
       uPlayerBot: { value: new THREE.Vector2(0.45, 0.25) },
       uPlayerTop: { value: new THREE.Vector2(0.45, 0.62) },
       uPlayerRad: { value: 0 },
-      // fast-travel "switch" lens: barrel/pincushion, zoom + vertical streak blur,
-      // tilt-shift at altitude, cold switch grade, exposure kick, frame tear
+      // fast-travel "switch" lens: optical barrel/pincushion, zoom + vertical streak blur,
+      // tilt-shift at altitude, GTA V coastal-steel switch grade, brand-tinted flash, scan tear
       uTravel: { value: 0 }, uLens: { value: 0 }, uZoom: { value: 0 }, uStreak: { value: 0 },
       uTilt: { value: 0 }, uGrade: { value: 0 }, uExpo: { value: 0 }, uTear: { value: 0 }, uLift: { value: 0 },
+      uStatic: { value: 0 },
+      uSwitchTint: { value: new THREE.Color(0.22, 0.88, 0.84) },
       uFastBlit: { value: 0 },
       uMoodTint: { value: new THREE.Color(0.96, 0.98, 1.02) }
     },
@@ -117,58 +119,107 @@ export function makeBlit() {
       uniform sampler2D tSrc; uniform vec2 res;
       uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig, uLowHp, uBeat, uBlurRad, uPlayerRad, uFastBlit;
       uniform vec2 uBlurVec, uPlayerBot, uPlayerTop;
-      uniform float uTravel, uLens, uZoom, uStreak, uTilt, uGrade, uExpo, uTear, uLift;
-      uniform vec3 uMoodTint;
+      uniform float uTravel, uLens, uZoom, uStreak, uTilt, uGrade, uExpo, uTear, uLift, uStatic;
+      uniform vec3 uMoodTint, uSwitchTint;
       varying vec2 vUv;
       float grain(vec2 p, float t){
         vec3 q = fract(vec3(p.xyx) * 0.1031 + fract(t * 7.13));
         q += dot(q, q.yzx + 33.33);
         return fract((q.x + q.y) * q.z) - 0.5;
       }
+      float ign(vec2 p, float t){
+        return fract(52.9829189 * fract(dot(p + fract(t * 17.3) * 113.0, vec2(0.06711056, 0.00583715))));
+      }
       float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
-      // the switch: one lens, one pass. Distort, split the channels radially, then
-      // smear the taps toward the centre (zoom), along y (the cut's direction) and
-      // over a disc at the top/bottom of frame (tilt-shift, the island as a model)
+      // GTA V switch optics, single-pass and adaptive: Brown-Conrady radial lens distortion
+      // (pincushion <-> barrel spring) with edge-safe scaling, IGN-dithered zoom/streak/motion/tilt blur,
+      // and radial chromatic prism split — 3 taps when still, 6-9 in glide/hold, 15-21 on cut impact.
       vec3 switchLens(vec2 dc){
-        vec2 a = vec2(res.x / res.y, 1.0);
+        vec2 a = vec2(res.x / max(res.y, 1.0), 1.0);
         if (uTear > 0.001) {
-          float row = floor(vUv.y * 36.0), fr = floor(uTime * 24.0);
-          float on = step(0.72, h1(row * 1.7 + fr * 3.1));
-          dc.x += (h1(row + fr * 7.3) - 0.5) * uTear * 0.06 * on;
+          float row = floor(vUv.y * 48.0), fr = floor(uTime * 30.0);
+          float on = step(0.74, h1(row * 1.7 + fr * 3.1));
+          dc.x += (h1(row + fr * 7.3) - 0.5) * uTear * 0.038 * on;
         }
         float r2 = dot(dc * a, dc * a);
-        vec2 q0 = dc * (1.0 + uLens * r2) / (1.0 + max(uLens, 0.0) * 1.05);
-        float ca = uAb * 0.014 + abs(uLens) * 0.018 + uZoom * 0.01 + 0.004 * uGrade;
-        float tb = uTilt * 0.0075 * smoothstep(0.06, 0.46, abs(dc.y) + 0.25 * abs(dc.x));
+        // edge-safe Brown-Conrady warp: crisp barrel & pincushion with zero border-clamp smearing
+        float warp = 1.0 + uLens * r2 * (1.0 + 0.24 * r2);
+        float comp = 1.0 / (1.0 + max(uLens, 0.0) * 1.22);
+        vec2 q0 = dc * warp * comp;
+        float ca = uAb * 0.015 + abs(uLens) * 0.016 + uZoom * 0.012 + 0.0022 * uGrade;
+        float tb = uTilt * 0.0068 * smoothstep(0.08, 0.46, abs(dc.y) + 0.22 * abs(dc.x));
         float mbMag = length(uBlurVec);
-        tb *= 1.0 - clamp(mbMag * 28.0, 0.0, 0.85);
-        float jit = grain(vUv * res, uTime) / 11.0;
+        tb *= 1.0 - clamp(mbMag * 26.0, 0.0, 0.85);
+        float blurMag = uZoom * 0.16 + abs(uStreak) * 0.06 + mbMag + tb;
+
+        // Fast path: crisp settled frame (only 3 taps instead of 36)
+        if (blurMag < 0.0018) {
+          vec2 uG = clamp(0.5 + q0, 0.001, 0.999);
+          if (ca < 0.0005) return texture2D(tSrc, uG).rgb;
+          vec2 uR = clamp(0.5 + q0 * (1.0 + ca), 0.001, 0.999);
+          vec2 uB = clamp(0.5 + q0 * (1.0 - ca), 0.001, 0.999);
+          return vec3(texture2D(tSrc, uR).r, texture2D(tSrc, uG).g, texture2D(tSrc, uB).b);
+        }
+
+        float j = ign(gl_FragCoord.xy, uTime);
+        // Active cut punch: radial zoom + vertical streak + true per-channel chromatic dispersion
+        if (uZoom + abs(uStreak) > 0.035 || uAb > 0.18) {
+          int N = uFastBlit > 0.5 ? 5 : 7;
+          float invN = 1.0 / float(N);
+          vec3 acc = vec3(0.0); float wsum = 0.0;
+          for (int i = 0; i < 7; i++) {
+            if (i >= N) break;
+            float f = (float(i) + 0.2 + 0.6 * j) * invN;
+            float t = f - 0.5;
+            float w = 1.0 - 0.9 * abs(t);
+            float ang = float(i) * 2.39996 + j * 3.14159;
+            vec2 q = q0 * (1.0 - uZoom * 0.16 * f) + vec2(0.0, uStreak * 0.065 * f) + uBlurVec * t;
+            q += vec2(cos(ang) / a.x, sin(ang)) * sqrt(f + 0.05) * tb;
+            acc.r += texture2D(tSrc, clamp(0.5 + q * (1.0 + ca), 0.001, 0.999)).r * w;
+            acc.g += texture2D(tSrc, clamp(0.5 + q, 0.001, 0.999)).g * w;
+            acc.b += texture2D(tSrc, clamp(0.5 + q * (1.0 - ca), 0.001, 0.999)).b * w;
+            wsum += w;
+          }
+          return acc / wsum;
+        }
+
+        // Steady aerial glide / tilt-shift hold: 4-7 smooth RGB taps + 2 edge CA taps (4x-6x faster)
+        int M = uFastBlit > 0.5 ? 4 : 7;
+        float invM = 1.0 / float(M);
         vec3 acc = vec3(0.0); float wsum = 0.0;
-        for (int i = 0; i < 12; i++) {
-          float f = clamp(float(i) / 11.0 + jit, 0.0, 1.0);
+        for (int i = 0; i < 7; i++) {
+          if (i >= M) break;
+          float f = (float(i) + 0.275 + 0.45 * j) * invM;
           float t = f - 0.5;
-          float w = 1.0 - 1.1 * abs(t);
-          float ang = float(i) * 2.39996;
-          vec2 q = q0 * (1.0 - uZoom * 0.14 * f) + vec2(0.0, uStreak * 0.06 * f) + uBlurVec * t;
-          q += vec2(cos(ang) / a.x, sin(ang)) * sqrt(f + 0.05) * tb;
-          acc.r += texture2D(tSrc, clamp(0.5 + q * (1.0 + ca), 0.001, 0.999)).r * w;
-          acc.g += texture2D(tSrc, clamp(0.5 + q, 0.001, 0.999)).g * w;
-          acc.b += texture2D(tSrc, clamp(0.5 + q * (1.0 - ca), 0.001, 0.999)).b * w;
+          float w = 1.0 - 0.85 * abs(t);
+          float ang = float(i) * 2.39996 + j * 1.5708;
+          vec2 q = q0 + uBlurVec * t + vec2(cos(ang) / a.x, sin(ang)) * sqrt(f + 0.05) * tb;
+          acc += texture2D(tSrc, clamp(0.5 + q, 0.001, 0.999)).rgb * w;
           wsum += w;
         }
-        return acc / wsum;
+        vec3 col = acc / wsum;
+        if (ca > 0.0006) {
+          float cr = texture2D(tSrc, clamp(0.5 + q0 * (1.0 + ca), 0.001, 0.999)).r;
+          float cb = texture2D(tSrc, clamp(0.5 + q0 * (1.0 - ca), 0.001, 0.999)).b;
+          float caMix = clamp(ca * 55.0, 0.0, 0.62) * (1.0 - clamp(mbMag * 22.0, 0.0, 0.65));
+          col.r = mix(col.r, cr, caMix);
+          col.b = mix(col.b, cb, caMix);
+        }
+        return col;
       }
       void main(){
         vec2 dc = vUv - 0.5;
-        // low-health heartbeat lens warp (subtle radial breathing pulse)
-        vec2 uv = vUv;
-        if (uTravel < 0.5 && uLowHp > 0.001) {
-          float warp = uBeat * uLowHp * 0.024;
-          uv = clamp(0.5 + dc * (1.0 - warp * (0.45 + dot(dc, dc) * 2.4)), 0.001, 0.999);
-        }
-        vec4 c = texture2D(tSrc, uv);
-        if (uTravel > 0.5) c.rgb = switchLens(dc);
-        else {
+        vec4 c = vec4(0.0, 0.0, 0.0, 1.0);
+        if (uTravel > 0.5) {
+          c.rgb = switchLens(dc);
+        } else {
+          // low-health heartbeat lens warp (subtle radial breathing pulse)
+          vec2 uv = vUv;
+          if (uLowHp > 0.001) {
+            float warp = uBeat * uLowHp * 0.024;
+            uv = clamp(0.5 + dc * (1.0 - warp * (0.45 + dot(dc, dc) * 2.4)), 0.001, 0.999);
+          }
+          c = texture2D(tSrc, uv);
           if (dot(uBlurVec, uBlurVec) + uBlurRad * uBlurRad > 2.5e-7) {
             vec2 mb = uBlurVec + dc * uBlurRad;
             if (dot(mb, mb) > 2.5e-7) {
@@ -202,7 +253,7 @@ export function makeBlit() {
         // subtle atmospheric tint & desaturation (no screen gridlines)
         c.rgb = mix(c.rgb, c.rgb * uMoodTint, 0.35);
         c.rgb = mix(c.rgb, vec3(l) * vec3(1.0, 0.97, 0.93) * 0.8, uGrey);
-        c.rgb = mix(c.rgb, vec3(l) * vec3(0.94, 0.97, 1.04), uDesat);
+        c.rgb = mix(c.rgb, vec3(l) * vec3(0.92, 0.97, 1.04), uDesat);
         float vig = max(uVig, uMoodVig);
         c.rgb *= 1.0 - vig * smoothstep(0.22, 0.92, dot(dc, dc) * 2.15);
         // low-health pulsing crimson edge vignette
@@ -211,19 +262,30 @@ export function makeBlit() {
           c.rgb = mix(c.rgb, vec3(0.42, 0.015, 0.015), clamp(rv, 0.0, 0.82));
         }
         if (uTravel > 0.5) {
-          // the switch grade: steel-blue shadows, warm-white highlights, crushed contrast
+          // GTA V satellite grade, Offshore coastal-steel edition: deep navy-teal shadows, crisp highlights
           float gl = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-          vec3 gr = mix(vec3(0.93, 0.98, 1.05), vec3(1.02, 1.0, 0.97), smoothstep(0.15, 0.75, gl));
-          vec3 cg = clamp(mix(vec3(gl), c.rgb, 0.8) * 1.12 - 0.02, 0.0, 8.0) * gr;
+          vec3 shTint = mix(vec3(0.87, 0.96, 1.05), uSwitchTint * 0.45 + vec3(0.65), 0.25);
+          vec3 hiTint = vec3(1.03, 1.01, 0.97);
+          vec3 gr = mix(shTint, hiTint, smoothstep(0.14, 0.72, gl));
+          vec3 cg = clamp(mix(vec3(gl), c.rgb, 0.72) * 1.15 - 0.022, 0.0, 8.0) * gr;
           c.rgb = mix(c.rgb, cg, uGrade);
-          // night from altitude: open the exposure up and lift the floor so the island reads
+          // night from altitude: open the exposure up and lift the floor so the island grid reads
           float lm = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-          c.rgb = c.rgb * (1.0 + uLift * mix(1.2, 0.05, smoothstep(0.04, 0.4, lm))) + vec3(0.008, 0.011, 0.018) * uLift;
-          // exposure kick: highlights bloom out on each cut, not a flat white card
-          c.rgb *= 1.0 + uExpo * 1.8;
-          c.rgb += vec3(0.9, 0.95, 1.0) * uExpo * 0.12 * (1.0 - smoothstep(0.0, 0.9, dot(dc, dc) * 2.0));
+          c.rgb = c.rgb * (1.0 + uLift * mix(1.25, 0.05, smoothstep(0.04, 0.4, lm))) + vec3(0.007, 0.012, 0.019) * uLift;
+          // GTA V cut exposure bloom + luminous brand-tinted flash wash (never a flat white card)
+          float rFall = 1.0 - smoothstep(0.0, 0.95, dot(dc, dc) * 2.1);
+          c.rgb *= 1.0 + uExpo * 1.65;
+          c.rgb += mix(vec3(0.92, 0.97, 1.0), uSwitchTint, 0.52) * uExpo * (0.09 + 0.16 * rFall);
+          // crisp 90ms satellite switch scan-shimmer & static pulse on cut frames only
+          if (uStatic > 0.001) {
+            float scan = 0.5 + 0.5 * sin(gl_FragCoord.y * 1.65 + uTime * 90.0);
+            float n = grain(gl_FragCoord.xy * 0.5, uTime * 3.0);
+            c.rgb *= 1.0 - uStatic * 0.14 * scan;
+            c.rgb += mix(vec3(0.85, 0.95, 1.0), uSwitchTint, 0.45) * (n * uStatic * 0.22);
+          }
         }
-        c.rgb = mix(c.rgb, vec3(1.0, 0.97, 0.93) * 1.15, uFlash * 0.8);
+        vec3 flashCol = uTravel > 0.5 ? mix(vec3(0.96, 0.99, 1.0), uSwitchTint, 0.36) * 1.18 : vec3(1.0, 0.97, 0.93) * 1.15;
+        c.rgb = mix(c.rgb, flashCol, uFlash * 0.75);
         gl_FragColor = vec4(c.rgb, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

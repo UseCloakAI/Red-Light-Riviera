@@ -246,7 +246,7 @@ export async function start(o) {
     const d = FOG0 * (1 - 0.9 * k); scene.fog.density = d; for (const u of fogMats) u.value = d;
     if (k > 0) { const c = scene.fog.color, l = c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722; c.lerp(_fogN.setRGB(l * 0.9, l * 0.97, l * 1.1), Math.min(1, k * 1.3)); }
   };
-  const travel = new Travel({ scene, sky, world, player, rig, camera, blit, sfx: o.sfx || {}, hud, vehicles, life, setFog, onArrive: (sp) => { stats.trips++; hud.area = null; } });
+  const travel = new Travel({ scene, sky, world, player, rig, camera, blit, sfx: o.sfx || {}, hud, vehicles, life, setFog, isFast: () => veryLow, onArrive: (sp) => { stats.trips++; hud.area = null; } });
   life.travel = travel;
   /* headshots: every one counts; the first, and every few after, rides the bullet cam */
   const bulletcam = new BulletCam({ scene, camera, rig, blit, sfx: o.sfx || {}, hud, world });
@@ -380,8 +380,11 @@ export async function start(o) {
     renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
   };
   await step(0.96, "people");
+  const travelWarm = travel.warm();
+  for (const m of travelWarm) m.visible = true;
   renderer.setRenderTarget(rt);
   if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera);
+  for (const m of travelWarm) m.visible = false;
   renderer.setRenderTarget(null); await step(0.97, "shaders");
   { const all = []; scene.traverse((m) => { if ((m.isMesh || m.isLine || m.isPoints || m.isSprite) && m.visible) all.push(m); });
     all.forEach((m) => (m.visible = false));
@@ -469,7 +472,7 @@ export async function start(o) {
     }
   });
   const cull = (dt) => {
-    if ((cullT -= dt) > 0) return; cullT = veryLow ? 0.4 : 0.25;
+    if (!(travel.active && cull.on) && (cullT -= dt) > 0) return; cullT = veryLow ? 0.4 : 0.25;
     // fast travel: nothing culled while up in the air (the cull ring is centred under the camera, so it pops at the frame edges)
     const cx = camera.position.x, cz = camera.position.z, R = travel.active ? Infinity : viewR;
     if (R === Infinity) {

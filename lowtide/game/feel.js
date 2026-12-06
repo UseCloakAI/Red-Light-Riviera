@@ -73,6 +73,17 @@ export class Feel {
     hook("glass", () => tap({ f: 420, a: 0.22, dur: 0.12, type: "noise", hd: true }));
     hook("wantedUp", () => { tap({ f: 90, a: 0.3, dur: 0.08 }); tap({ f: 90, a: 0.3, dur: 0.08, delay: 0.15 }); });
     hook("wasted", () => tap({ f: 30, f1: 16, a: 0.8, dur: 1.4, atk: 0.02, type: "noise" }));
+    // fast travel: GTA V switch beat thump + crisp shutter tick, aerial glide swell, and touchdown impact
+    hook("switchHop", (up, k) => {
+      const idx = Math.max(0, Math.min(2, k || 0));
+      tap({ f: up ? 76 - idx * 6 : 64 + idx * 5, f1: 32, a: 0.42 + idx * 0.1, dur: 0.14, atk: 0.004, type: "noise" });
+      tap({ f: 220, a: 0.22, dur: 0.016, type: "click", hd: true });
+    });
+    hook("glideWhoosh", (dur) => tap({ f: 52, f1: 42, a: 0.14, dur: Math.min(1.8, (dur || 1.4) * 0.75), atk: 0.25, type: "noise", hd: true }));
+    hook("switchLand", () => {
+      tap({ f: 56, f1: 24, a: 0.72, dur: 0.24, atk: 0.004, type: "noise" });
+      tap({ f: 190, a: 0.3, dur: 0.02, type: "click", hd: true });
+    });
     // the menus: tiny ticks, DualSense only
     hook("move", () => tap({ f: 210, a: 0.06, dur: 0.012, type: "click", hd: true }));
     hook("tab", () => tap({ f: 180, a: 0.08, dur: 0.015, type: "click", hd: true }));
