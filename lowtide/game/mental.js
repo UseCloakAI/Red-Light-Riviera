@@ -49,34 +49,34 @@ export class MentalState {
     this.root.appendChild(dread);
     this.dreadEl = dread;
 
-    // Bottom-center high-fidelity meter
+    // On-brand top-right HUD widget placed right near the cash counter (.hud-tr)
+    const tr = this.root.querySelector(".hud-tr") || this.root;
     const wrap = document.createElement("div");
     wrap.className = "mental-hud";
     wrap.setAttribute("aria-live", "polite");
     wrap.innerHTML =
-      '<div class="mental-note"></div>' +
-      '<div class="mental-bar">' +
-        '<span class="mental-end low">Fractured</span>' +
-        '<div class="mental-track">' +
-          '<i class="mental-ticks"></i>' +
-          '<i class="mental-mid"></i>' +
-          '<i class="mental-trail"></i>' +
-          '<div class="mental-pin">' +
-            '<svg viewBox="0 0 28 28" aria-hidden="true">' +
-              '<path class="mp-ring" d="M14 3 L24 14 L14 25 L4 14 Z"/>' +
-              '<circle class="mp-eye" cx="14" cy="14" r="4.2"/>' +
-              '<circle class="mp-pupil" cx="14" cy="14" r="1.6"/>' +
-            '</svg>' +
-          '</div>' +
-        '</div>' +
-        '<span class="mental-end high">Lucid</span>' +
+      '<div class="mental-head">' +
+        '<span class="mental-delta"></span>' +
+        '<b class="mental-tier">Steady</b>' +
       '</div>' +
-      '<div class="mental-meta"><b class="mental-tier">Steady</b><span class="mental-delta"></span></div>';
-    this.root.appendChild(wrap);
+      '<div class="mental-bar">' +
+        '<i class="mental-fill-low"></i>' +
+        '<i class="mental-fill-high"></i>' +
+        '<i class="mental-ticks"></i>' +
+        '<i class="mental-mid"></i>' +
+        '<i class="mental-trail"></i>' +
+        '<i class="mental-pin"></i>' +
+      '</div>' +
+      '<div class="mental-note"></div>';
+    const cashWrap = tr.querySelector(".cash-wrap");
+    if (cashWrap && cashWrap.nextSibling) tr.insertBefore(wrap, cashWrap.nextSibling);
+    else tr.appendChild(wrap);
     this.el = wrap;
     this.noteEl = wrap.querySelector(".mental-note");
     this.trailEl = wrap.querySelector(".mental-trail");
     this.pinEl = wrap.querySelector(".mental-pin");
+    this.fillLowEl = wrap.querySelector(".mental-fill-low");
+    this.fillHighEl = wrap.querySelector(".mental-fill-high");
     this.tierEl = wrap.querySelector(".mental-tier");
     this.deltaEl = wrap.querySelector(".mental-delta");
     this._placePin(this.score);
@@ -90,6 +90,14 @@ export class MentalState {
     if (!this.pinEl) return;
     const pct = ((val + 100) / 200) * 100;
     this.pinEl.style.left = pct.toFixed(3) + "%";
+    if (this.fillLowEl) {
+      const w = val < 0 ? Math.min(50, (-val / 100) * 50) : 0;
+      this.fillLowEl.style.width = w.toFixed(3) + "%";
+    }
+    if (this.fillHighEl) {
+      const w = val > 0 ? Math.min(50, (val / 100) * 50) : 0;
+      this.fillHighEl.style.width = w.toFixed(3) + "%";
+    }
   }
 
   getState() {
@@ -144,8 +152,9 @@ export class MentalState {
     }
 
     if (!this.el) return;
-    this.el.classList.remove("pos", "neg", "sev3", "sev4");
-    this.el.classList.add("on", isNeg ? "neg" : "pos");
+    this.el.classList.remove("pos", "neg", "sev3", "sev4", "bump");
+    void this.el.offsetWidth;
+    this.el.classList.add("on", "bump", isNeg ? "neg" : "pos");
     if (isNeg && severity >= 3) this.el.classList.add("sev3");
     if (isNeg && severity >= 4) this.el.classList.add("sev4");
     this.el.style.setProperty("--m-col", tier.color);
@@ -155,20 +164,20 @@ export class MentalState {
     if (this.tierEl) { this.tierEl.textContent = tier.label; this.tierEl.style.color = tier.color; }
     if (this.deltaEl) {
       const arrows = Math.min(3, Math.max(1, severity || 1));
-      this.deltaEl.textContent = (isNeg ? "\u25BC".repeat(arrows) : "\u25B2");
-      this.deltaEl.style.color = isNeg ? "#ff5c66" : "#5eead4";
+      this.deltaEl.textContent = isNeg ? "\u25BC".repeat(arrows) : "\u25B2";
+      this.deltaEl.style.color = isNeg ? "#FF6B6B" : "#7CE3A1";
     }
 
-    // Luminous trail spanning from previous value to target value
+    // Sharp delta sweep bar spanning from previous value to target value
     if (this.trailEl) {
       const p0 = ((prev + 100) / 200) * 100;
       const p1 = ((this.score + 100) / 200) * 100;
       this.trailEl.style.left = Math.min(p0, p1).toFixed(3) + "%";
-      this.trailEl.style.width = Math.max(0.8, Math.abs(p1 - p0)).toFixed(3) + "%";
+      this.trailEl.style.width = Math.max(1.4, Math.abs(p1 - p0)).toFixed(3) + "%";
       this.trailEl.style.opacity = "1";
     }
 
-    this.hideT = severity >= 3 ? 4.6 : 3.6;
+    this.hideT = severity >= 3 ? 4.8 : 3.8;
     if (!this.raf) {
       this.lastT = performance.now();
       this.raf = requestAnimationFrame((now) => this._tick(now));
@@ -243,7 +252,7 @@ export class MentalState {
   }
 
   recordStow(kind) {
-    if (kind === "body") this.shift(-2.5, { reason: "Calculated — body stowed in trunk", severity: 1 });
-    else if (kind === "part") this.shift(-3.5, { reason: "Disturbing — severed part stowed in trunk", severity: 2 });
+    if (kind === "body") this.shift(-1.2, { reason: "Calculated — body stowed in trunk", severity: 1 });
+    else if (kind === "part") this.shift(-0.8, { reason: "Cold — remains stowed in trunk", severity: 1 });
   }
 }

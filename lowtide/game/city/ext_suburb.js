@@ -128,17 +128,49 @@ const HEDGE = ["#3B5A30", "#456636", "#365230"];
 
 /* q: the raw R() draws the city generator spends on a house (layout stays stable), o: {skirt}, PAL: shared palettes */
 export function suburbHouse(kit, F, W, D, q, o, PAL) {
-  const B = kit.B, solid = [];
+  const B = kit.B, solid = [], platforms = [];
   let seed = 0x9E3779B9; for (const x of q) seed = Math.imul(seed ^ ((x * 4294967296) >>> 0), 0x85EBCA6B) ^ (seed >>> 13);
   const r = rng(seed), pick = (a) => a[(r() * a.length) | 0];
   const FH = 3.2;
-  // Sloped lot: one terraced pad (retaining wall + lawn) at the lot's top corner instead of a
-  // skirt under every walk, fence and step, so nothing in the yard reads as a floating pillar.
-  const sk = 0;
-  if ((o.skirt || 0) > 0.05) {
-    F.box(B.concrete, null, 0.05, W - 0.05, 0, D - 0.05, -o.skirt, 0.02, C("#A8A296"), null, 4, 4);
-    F.top(B.plain, 0.05, W - 0.05, 0, D - 0.05, 0.02, C("#4F7631"), 4);
-  }
+  // Terrain height relative to the house frame origin F.o[1]: lets yard features (driveway, walk,
+  // fences, shrubs, AC pad, pool) follow the natural sloped lawn instead of sitting on a giant wall.
+  const yLocal = (u, v) => {
+    if (!o.terrainY) return 0;
+    const p = F.p(u, v, 0);
+    return o.terrainY(p[0], p[2]) - F.o[1];
+  };
+  const localSkirt = (u0, u1, v0, v1) => {
+    if (!o.terrainY) return o.skirt || 0;
+    let lo = 0;
+    for (const u of [u0, (u0 + u1) / 2, u1]) for (const v of [v0, (v0 + v1) / 2, v1]) lo = Math.min(lo, yLocal(u, v));
+    return lo < -0.04 ? -lo + 0.8 : 0;
+  };
+  const porchSkirt = (a, b, va, vb) => {
+    const d = localSkirt(a, b, va, vb);
+    if (d > 0.05) F.box(B.concrete, null, a, b, va, vb, -d, 0, C("#7d7970"), null, 4, 4, "flr");
+  };
+  const slopedStrip = (mat, ua, ub, va, vb, col, s, endY) => {
+    const segs = Math.max(2, Math.ceil((vb - va) / 2.5));
+    const yv = (u, v) => {
+      const t = (v - va) / Math.max(0.01, vb - va);
+      const yl = yLocal(u, v) + 0.05;
+      if (endY === null) return yl;
+      const y0 = yLocal(u, va) + 0.05;
+      const y1 = Math.max(endY, yLocal(u, vb) + 0.05);
+      return Math.max(yl, y0 + (y1 - y0) * t);
+    };
+    const edgeCol = col.clone().multiplyScalar(0.78);
+    for (let i = 0; i < segs; i++) {
+      const vA = va + (vb - va) * i / segs, vB = va + (vb - va) * (i + 1) / segs;
+      const y00 = yv(ua, vA), y10 = yv(ub, vA), y11 = yv(ub, vB), y01 = yv(ua, vB);
+      face(mat, F, [[ua, vA, y00], [ub, vA, y10], [ub, vB, y11]], [0, 0, 1], col, s);
+      face(mat, F, [[ua, vA, y00], [ub, vB, y11], [ua, vB, y01]], [0, 0, 1], col, s);
+      face(mat, F, [[ua, vB, y01 - 0.25], [ua, vA, y00 - 0.25], [ua, vA, y00], [ua, vB, y01]], [-1, 0, 0], edgeCol, s);
+      face(mat, F, [[ub, vA, y10 - 0.25], [ub, vB, y11 - 0.25], [ub, vB, y11], [ub, vA, y10]], [1, 0, 0], edgeCol, s);
+      if (i === 0) face(mat, F, [[ua, vA, y00 - 0.25], [ub, vA, y10 - 0.25], [ub, vA, y10], [ua, vA, y00]], [0, -1, 0], edgeCol, s);
+      if (i === segs - 1) face(mat, F, [[ub, vB, y11 - 0.25], [ua, vB, y01 - 0.25], [ua, vB, y01], [ub, vB, y11]], [0, 1, 0], edgeCol, s);
+    }
+  };
 
   // ---- archetype & palette ----
   const xs = r();
@@ -175,7 +207,7 @@ export function suburbHouse(kit, F, W, D, q, o, PAL) {
   // ---- main body ----
   const inBody = GW > 0 && !wing;
   const bU0 = inBody ? Math.min(u0, gu0) : u0, bU1 = inBody ? Math.max(u1, gu1) : u1;
-  F.skirt(B.concrete, bU0, bU1, v0, v1, sk);
+  F.skirt(B.concrete, bU0, bU1, v0, v1, localSkirt(bU0, bU1, v0, v1));
   const yb = style === "cracker" ? 0.5 : 0;
   if (yb > 0) { const lat = C("#5c5246"); F.box(B.plain, null, u0, u1, v0, v1, 0, yb, lat, null, 2, 2); }
   facade(F, wallM, u0, v0, u1, v0, yb, H, wall, tw, th);
@@ -193,7 +225,7 @@ export function suburbHouse(kit, F, W, D, q, o, PAL) {
   } else if (wing) {
     // one-storey garage wing beside the house with a street-facing gable
     const Hg = 2.85, gd = 6.6; gv0 = v0 + 0.4 + r() * 0.8; const gv1 = gv0 + gd;
-    F.skirt(B.concrete, gu0, gu1, gv0, gv1, sk);
+    F.skirt(B.concrete, gu0, gu1, gv0, gv1, localSkirt(gu0, gu1, gv0, gv1));
     garageFront(kit, F, gu0, gu1, gv0, Hg, wall, doorCol);
     F.wall(B.plain, gu1, gv1, gu0, gv1, 0, Hg, wall, 4, 4);
     if (gLeft) F.wall(B.plain, gu0, gv1, gu0, gv0, 0, Hg, wall, 4, 4); else F.wall(B.plain, gu1, gv0, gu1, gv1, 0, Hg, wall, 4, 4);
@@ -225,8 +257,8 @@ export function suburbHouse(kit, F, W, D, q, o, PAL) {
   // ---- porch / entry ----
   const deckY = porch === "stoop" ? 0.15 : 0.2;
   const post = (u, v, y1, c, w = 0.16) => { F.box(B.plain, null, u - w / 2, u + w / 2, v - w / 2, v + w / 2, deckY, y1, c, null, 4, 4); solid.push([u - w / 2, u + w / 2, v - w / 2, v + w / 2, y1]); };
-  const deck = (a, b, vf, mat, c) => { F.skirt(B.concrete, a, b, vf, v0, sk); F.box(mat, mat, a, b, vf, v0, 0, deckY, c, c, 4, 4, "flr"); };
-  const steps = (u, vf, w) => { F.skirt(B.concrete, u - w / 2, u + w / 2, vf - 0.36, vf, sk); F.box(B.concrete, B.concrete, u - w / 2, u + w / 2, vf - 0.36, vf, 0, deckY / 2, concrete, concrete, 4, 4, "flr"); };
+  const deck = (a, b, vf, mat, c) => { porchSkirt(a, b, vf, v0); F.box(mat, mat, a, b, vf, v0, 0, deckY, c, c, 4, 4, "flr"); platforms.push([a, b, vf, v0, deckY]); };
+  const steps = (u, vf, w) => { porchSkirt(u - w / 2, u + w / 2, vf - 0.36, vf); F.box(B.concrete, B.concrete, u - w / 2, u + w / 2, vf - 0.36, vf, 0, deckY / 2, concrete, concrete, 4, 4, "flr"); platforms.push([u - w / 2, u + w / 2, vf - 0.36, vf, deckY / 2]); };
   let pa = du - 1, pb = du + 1, front = v0 - pd;
   if (porch === "full") {
     pa = u0; pb = u1;
@@ -287,8 +319,8 @@ export function suburbHouse(kit, F, W, D, q, o, PAL) {
   if (porch !== "full" && porch !== "shed") {
     const hh = 0.55 + r() * 0.2;
     for (const [a, b] of [[u0 + 0.35, pa - 0.45], [pb + 0.45, u1 - 0.35]]) if (b - a > 0.9) {
-      F.skirt(B.concrete, a, b, v0 - 0.8, v0 - 0.12, sk);
-      F.box(B.plain, B.plain, a, b, v0 - 0.8, v0 - 0.12, 0, hh, hedge, hedge.clone().multiplyScalar(1.1), 3, 3, "flr");
+      const y0 = Math.min(0, yLocal(a, v0 - 0.8), yLocal(b, v0 - 0.8)) - 0.15;
+      F.box(B.plain, B.plain, a, b, v0 - 0.8, v0 - 0.12, y0, hh, hedge, hedge.clone().multiplyScalar(1.1), 3, 3, "flr");
     }
   }
 
@@ -297,9 +329,9 @@ export function suburbHouse(kit, F, W, D, q, o, PAL) {
   const dB = garage && GW ? gu1 - 0.2 : gLeft ? u0 - 0.25 : Math.min(W - 0.5, u1 + 3.0);
   const dEnd = garage && GW ? gv0 : v0 + bd * 0.55;
   const dc = garage && GW ? concrete : C("#B4A890", r() * 0.08);
-  F.skirt(B.concrete, dA, dB, 0, dEnd, sk); F.top(B.concrete, dA, dB, 0, dEnd, 0.05, dc, 3);
+  slopedStrip(B.concrete, dA, dB, 0, dEnd, dc, 3, garage && GW ? 0.04 : null);
   const wv1 = front - 0.36;
-  if (wv1 > 0.2) { F.skirt(B.concrete, du - 0.6, du + 0.6, 0, wv1, sk); F.top(B.concrete, du - 0.6, du + 0.6, 0, wv1, 0.055, concrete, 3); }
+  if (wv1 > 0.2) slopedStrip(B.concrete, du - 0.6, du + 0.6, 0, wv1, concrete, 3, 0.045);
 
   // ---- front fence / garden wall / hedge inside the lot, gaps at walk & drive ----
   const fr = r();
@@ -311,29 +343,39 @@ export function suburbHouse(kit, F, W, D, q, o, PAL) {
     for (const [g0, g1] of gaps) { if (g0 > a) segs.push([a, g0]); a = Math.max(a, g1); }
     segs.push([a, W - 0.25]);
     for (const [x, y] of segs) if (y - x > 1.6) {
-      F.skirt(B.concrete, x, y, fv0, fv1, sk);
-      F.box(B.plain, B.plain, x, y, fv0, fv1, 0, fh, fc, kind === "wall" ? trim : fc, 3, 3, "fb");
-      solid.push([x, y, fv0, fv1, fh]);
+      const yl = yLocal((x + y) / 2, (fv0 + fv1) / 2);
+      const yBot = Math.min(yLocal(x, fv0), yLocal(y, fv0), yl) - 0.25;
+      const yTop = yl + fh;
+      F.box(B.plain, B.plain, x, y, fv0, fv1, yBot, yTop, fc, kind === "wall" ? trim : fc, 3, 3, "fb");
+      solid.push([x, y, fv0, fv1, yTop]);
     }
   }
 
   // ---- AC condenser on a pad behind the house ----
   { const au = gLeft ? u1 - 1.6 : u0 + 0.6, av = v1 + 0.25, m = C("#B4B6B2");
-    if (av + 1 < D) { F.skirt(B.concrete, au - 0.1, au + 1.0, av, av + 0.95, sk); 
-      F.box(B.metal, B.plain, au, au + 0.85, av + 0.1, av + 0.85, 0, 0.85, m, C("#3a3c3e"), 2, 2); solid.push([au, au + 0.85, av + 0.1, av + 0.85, 0.85]); } }
+    if (av + 1 < D) {
+      const yl = yLocal(au + 0.42, av + 0.47);
+      F.box(B.concrete, B.concrete, au - 0.1, au + 1.0, av, av + 0.95, yl - 0.35, yl + 0.06, concrete, concrete, 4, 4);
+      F.box(B.metal, B.plain, au, au + 0.85, av + 0.1, av + 0.85, yl + 0.06, yl + 0.91, m, C("#3a3c3e"), 2, 2);
+      solid.push([au, au + 0.85, av + 0.1, av + 0.85, yl + 0.91]);
+    } }
 
   // ---- backyard pool ----
   let pool = null;
   if (D - v1 > 7.2 && r() < 0.55) {
     const pw = Math.min(bw - 2, 6 + r() * 2), pu = u0 + (bw - pw) / 2, pv = v1 + 2.4, pl = Math.min(3.6 + r() * 0.8, D - pv - 1.2);
     pool = { u0: pu, u1: pu + pw, v0: pv, v1: pv + pl };
-    F.skirt(B.concrete, pool.u0 - 0.5, pool.u1 + 0.5, pool.v0 - 1.2, pool.v1 + 0.5, sk);
-    F.box(B.concrete, B.concrete, pool.u0 - 0.5, pool.u1 + 0.5, pool.v0 - 1.2, pool.v1 + 0.5, 0, 0.14, C("#CEC6B8"), C("#CEC6B8"), 4, 4);
-    F.top(B.water, pool.u0, pool.u1, pool.v0, pool.v1, 0.15, C("#ffffff"), 4);
+    const pu0 = pool.u0 - 0.5, pu1 = pool.u1 + 0.5, pv0 = pool.v0 - 1.2, pv1 = pool.v1 + 0.5;
+    const pyMin = Math.min(yLocal(pu0, pv0), yLocal(pu1, pv0), yLocal(pu0, pv1), yLocal(pu1, pv1));
+    const pyMax = Math.max(yLocal(pu0, pv0), yLocal(pu1, pv0), yLocal(pu0, pv1), yLocal(pu1, pv1));
+    const pTop = pyMax + 0.14;
+    F.box(B.concrete, B.concrete, pu0, pu1, pv0, pv1, pyMin - 0.4, pTop, C("#CEC6B8"), C("#CEC6B8"), 4, 4);
+    F.top(B.water, pool.u0, pool.u1, pool.v0, pool.v1, pTop + 0.04, C("#ffffff"), 4);
+    platforms.push([pu0, pu1, pv0, pv1, pTop]);
   }
 
   return {
-    h: rtop, pool, yard: true, solid,
+    h: rtop, pool, yard: true, solid, platforms,
     doors: [{ u: du, v: v0, kind: "house", name: "House", u0, u1, depth: bd, face: siding ? "siding" : "stucco", ws: u0 + s }]
   };
 }

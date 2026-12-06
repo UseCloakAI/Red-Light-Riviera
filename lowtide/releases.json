@@ -5,6 +5,16 @@
   },
   "releases": [
     {
+      "version": "0.3.1-alpha",
+      "date": "2026-12-06",
+      "title": "Mental HUD polish & house foundations",
+      "notes": [
+        "Mental State HUD: moved right beneath the cash counter and restyled to match The Vela Keys' sharp top-right HUD with animated split-bar fills, diamond needle, delta sweep, and tremor effects.",
+        "Mental State balance: reduced the penalty for stowing bodies and severed parts in car trunks so cleaning up parts doesn't tank composure.",
+        "Bellwether house foundations: houses on sloped streets now sit naturally near sidewalk level instead of behind tall retaining walls, with solid foundations, smoothly graded driveways/walkways, and walkable porch steps and pool decks."
+      ]
+    },
+    {
       "version": "0.3.0-alpha",
       "date": "2026-12-06",
       "title": "Gore, melee, trunks & mental state",

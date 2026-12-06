@@ -394,9 +394,9 @@ export async function buildWorld(scene, opts = {}) {
   const sideFree = (pts) => pts.every(([x, z]) => mask.get(x, z) === 0 && occ.get(x, z) === 0 && land.get(x, z) === 1 && !inMarina(x, z) && z < promenade(x) - 1.5);
   const footprint = (F, W, D, step = 2) => { const out = []; for (let i = 0; i <= Math.ceil(W / step); i++) for (let j = 0; j <= Math.ceil(D / step); j++) { const p = F.p(Math.min(W, i * step), Math.min(D, j * step), 0); out.push([p[0], p[2]]); } return out; };
   const corners4 = (F, W, D, pad = 0) => [F.p(-pad, -pad, 0), F.p(W + pad, -pad, 0), F.p(W + pad, D + pad, 0), F.p(-pad, D + pad, 0)].map((p) => ({ x: p[0], z: p[2] }));
-  const solid = (F, u0, u1, v0, v1, h) => {
+  const solid = (F, u0, u1, v0, v1, h, drop = 4) => {
     const c = F.p((u0 + u1) / 2, (v0 + v1) / 2, 0), ang = Math.atan2(F.t[2], F.t[0]);
-    grid.obb(c[0], c[2], (u1 - u0) / 2, (v1 - v0) / 2, ang, F.o[1] + h, F.o[1] - 4);
+    grid.obb(c[0], c[2], (u1 - u0) / 2, (v1 - v0) / 2, ang, F.o[1] + h, F.o[1] - drop);
   };
   const platforms = [];
   const platformOBB = (F, u0, u1, v0, v1, topY) => {
@@ -417,8 +417,22 @@ export async function buildWorld(scene, opts = {}) {
     // compute foundation skirt depth for buildings on sloped terrain
     const ys = footprint(F, W, D, 2).map(([x, z]) => terrainY(x, z));
     const minY = Math.min(...ys), maxY = Math.max(...ys);
-    const skirt = maxY - minY > 0.15 ? (maxY - minY + 1.8) : 0;
-    F.o[1] = maxY; // sit base at highest corner, skirt drops into the hill so nothing ever clips or floats
+    const isHouse = c.t === "house" || c.t === "phouse";
+    if (isHouse) {
+      // Houses sit near street/front-facade level instead of the highest corner of a 20-26 m backyard,
+      // so sloped suburban lots never tower over the sidewalk on tall retaining walls.
+      let fSum = 0;
+      for (let i = 0; i <= 4; i++) { const p = F.p(W * i / 4, 0, 0); fSum += terrainY(p[0], p[2]); }
+      const frontAvg = fSum / 5;
+      const pv = Math.min(D * 0.22, 4.5);
+      const porchMax = Math.max(
+        ...[0.15, 0.5, 0.85].map((t) => { const p = F.p(W * t, pv, 0); return terrainY(p[0], p[2]); })
+      );
+      F.o[1] = Math.max(frontAvg - 0.15, Math.min(porchMax + 0.06, frontAvg + 0.45));
+    } else {
+      F.o[1] = maxY; // sit base at highest corner, skirt drops into the hill so nothing ever clips or floats
+    }
+    const skirt = F.o[1] - minY > 0.15 ? (F.o[1] - minY + 1.8) : 0;
 
     let r;
     const row = roomRows.length; roomRows.push(null); setBuilding(row + 1);
@@ -435,8 +449,8 @@ export async function buildWorld(scene, opts = {}) {
       case "garage": r = TY.garage(kit, F, W, D, R, { skirt }); specials.add("garage"); break;
       case "ware": r = TY.warehouse(kit, F, W, D, R, { skirt }); break;
       case "hall": r = TY.longshoreHall(kit, F, W, D, R, { skirt }); specials.add("hall"); break;
-      case "house": r = TY.house(kit, F, W, D, R, { skirt }); break;
-      case "phouse": r = playerHouse(kit, F, W, D, R, { skirt }); specials.add("phouse"); homeLot = { F, r }; break;
+      case "house": r = TY.house(kit, F, W, D, R, { skirt, terrainY }); break;
+      case "phouse": r = playerHouse(kit, F, W, D, R, { skirt, terrainY }); specials.add("phouse"); homeLot = { F, r }; break;
       case "theatre": r = TY.theatre(kit, F, W, D, R, { skirt }); specials.add("theatre"); break;
       case "gas": r = TY.gasStation(kit, F, W, D, R, { skirt }); specials.add("gas"); break;
       case "hospital": r = TY.hospital(kit, F, W, D, R, { skirt }); specials.add("hospital"); break;
@@ -451,9 +465,10 @@ export async function buildWorld(scene, opts = {}) {
 
     if (c.t === "phouse") c.t = "house";   // from here on it's laid out like any house (map footprint, yard, envelope)
     const big = c.t === "motel" || c.t === "gas" || c.t === "house";
-    if (r.solid) for (const s of r.solid) solid(F, ...s);
-    else if (c.t === "motel") solid(F, 0, W, D - 11, D, r.h);
-    else solid(F, 0, W, 0, D, r.h);
+    const drop = Math.max(4, skirt + 1);
+    if (r.solid) for (const s of r.solid) solid(F, ...s, drop);
+    else if (c.t === "motel") solid(F, 0, W, D - 11, D, r.h, drop);
+    else solid(F, 0, W, 0, D, r.h, drop);
     if (r.platforms) for (const pl of r.platforms) platformOBB(F, ...pl);
 
     if (!big || c.t === "house") map.buildings.push({ pts: corners4(F, W, c.t === "house" ? Math.min(D, 13) : D), h: r.h, d });

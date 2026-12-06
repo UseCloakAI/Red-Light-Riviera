@@ -486,37 +486,39 @@ body.low-ui .cash,body.low-ui .cash-delta,body.low-ui .area b,body.low-ui .subti
 /* confetti mode: the toy weapons have no icons of their own; the name says it */
 .fun .weapon svg{display:none!important}
 
-/* Mental State (Honor) HUD: spring-damped high-fidelity meter, subtle micro-tip, and horror dread pulse */
+/* Mental State HUD: on-brand top-right Vela Keys meter near the cash counter */
 .mental-dread{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 42%,rgba(110,8,14,.52) 86%,rgba(42,2,6,.82) 100%);will-change:opacity}
 .mental-dread.pulse{animation:mdread 1.55s cubic-bezier(.16,.84,.3,1) forwards}
 .mental-dread.pulse.extreme{animation:mdreadx 2.3s cubic-bezier(.12,.88,.25,1) forwards}
 @keyframes mdread{0%{opacity:0}14%{opacity:.85}100%{opacity:0}}
 @keyframes mdreadx{0%{opacity:0}10%{opacity:1}32%{opacity:.78}48%{opacity:.95}100%{opacity:0}}
 
-.mental-hud{position:absolute;left:50%;bottom:84px;transform:translate(-50%,16px);width:min(420px,82vw);pointer-events:none;z-index:12;opacity:0;transition:opacity .42s var(--e-out),transform .5s var(--e-out);text-align:center}
-.mental-hud.on{opacity:1;transform:translate(-50%,0)}
-.mental-hud.sev3.on .mental-bar{animation:mshake .42s ease-out}
-.mental-hud.sev4.on .mental-bar{animation:mshakex .65s ease-out}
-@keyframes mshake{0%,100%{transform:translateX(0)}20%{transform:translateX(-4px)}45%{transform:translateX(4px)}70%{transform:translateX(-2px)}}
-@keyframes mshakex{0%,100%{transform:translate(0,0)}15%{transform:translate(-6px,-1px)}30%{transform:translate(6px,1px)}45%{transform:translate(-5px,1px)}62%{transform:translate(4px,-1px)}80%{transform:translate(-2px,0)}}
+.mental-hud{display:flex;flex-direction:column;align-items:flex-end;margin-top:0;max-height:0;overflow:visible;pointer-events:none;opacity:0;transform:translateX(16px);transition:opacity .28s var(--e-out),transform .38s var(--e-out),max-height .32s var(--e-out),margin-top .32s var(--e-out);will-change:transform,opacity}
+.mental-hud.on{opacity:1;transform:translateX(0);max-height:66px;margin-top:8px}
+.mental-hud.bump .mental-tier{animation:mbump .36s cubic-bezier(.22,1.28,.36,1)}
+.mental-hud.bump .mental-delta{animation:mdelta .52s var(--e-out)}
+.mental-hud.sev3.on .mental-bar{animation:mshake .4s ease-out}
+.mental-hud.sev4.on .mental-bar{animation:mshakex .62s ease-out}
+@keyframes mbump{0%{transform:scale(1)}32%{transform:scale(1.16)}100%{transform:scale(1)}}
+@keyframes mdelta{0%{opacity:0;transform:translateY(-6px) scale(1.3)}30%{opacity:1;transform:translateY(0) scale(1)}100%{opacity:.95;transform:none}}
+@keyframes mshake{0%,100%{transform:translateX(0)}22%{transform:translateX(-4px)}48%{transform:translateX(4px)}74%{transform:translateX(-2px)}}
+@keyframes mshakex{0%,100%{transform:translate(0,0)}14%{transform:translate(-5px,-1px)}28%{transform:translate(5px,1px)}44%{transform:translate(-4px,1px)}62%{transform:translate(4px,-1px)}80%{transform:translate(-2px,0)}}
 
-.mental-note{font:600 12px/1.2 var(--fu);letter-spacing:.08em;text-transform:uppercase;color:rgba(255,245,234,.84);text-shadow:0 1px 4px rgba(0,0,0,.9);margin-bottom:8px;min-height:15px}
-.mental-bar{display:flex;align-items:center;gap:10px;background:linear-gradient(180deg,rgba(10,12,18,.82),rgba(6,8,12,.9));border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:7px 14px;box-shadow:0 8px 24px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08)}
-.mental-end{font:700 9px/1 var(--fu);letter-spacing:.18em;text-transform:uppercase;opacity:.62;white-space:nowrap}
-.mental-end.low{color:#e05a62}.mental-end.high{color:#6ce6d8}
-.mental-track{position:relative;flex:1;height:6px;border-radius:999px;background:linear-gradient(90deg,#8c121d 0%,#b84238 28%,rgba(225,218,206,.34) 50%,#4da8a8 74%,#5eead4 100%);box-shadow:inset 0 1px 3px rgba(0,0,0,.75)}
-.mental-ticks{position:absolute;inset:0;border-radius:999px;background:repeating-linear-gradient(90deg,transparent 0 19%,rgba(0,0,0,.38) 19% 20%);pointer-events:none}
-.mental-mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:rgba(255,255,255,.5);border-radius:1px}
-.mental-trail{position:absolute;top:-1px;bottom:-1px;border-radius:999px;opacity:0;background:var(--m-col,#e6dfd3);box-shadow:0 0 10px var(--m-glow,rgba(255,255,255,.45));transition:opacity .25s}
-.mental-pin{position:absolute;top:50%;left:50%;width:24px;height:24px;transform:translate(-50%,-50%);will-change:left}
-.mental-pin svg{width:100%;height:100%;display:block;filter:drop-shadow(0 0 7px var(--m-glow,rgba(255,255,255,.45)))}
-.mental-pin .mp-ring{fill:rgba(9,11,16,.95);stroke:var(--m-col,#e6dfd3);stroke-width:2.2}
-.mental-pin .mp-eye{fill:none;stroke:var(--m-col,#e6dfd3);stroke-width:1.4;opacity:.85}
-.mental-pin .mp-pupil{fill:var(--m-col,#e6dfd3)}
-.mental-hud.neg.on .mental-pin svg{filter:drop-shadow(0 0 10px rgba(215,35,48,.85))}
-.mental-hud.pos.on .mental-pin svg{filter:drop-shadow(0 0 10px rgba(94,234,212,.8))}
-.mental-meta{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:6px;font:800 11px/1 var(--fu);letter-spacing:.2em;text-transform:uppercase;text-shadow:0 1px 3px rgba(0,0,0,.9)}
-.mental-delta{font-size:10px;letter-spacing:.04em}
+.mental-head{display:flex;align-items:baseline;justify-content:flex-end;gap:7px;margin-bottom:4px}
+.mental-tier{display:inline-block;font:italic 900 17px/1 var(--fd);letter-spacing:.04em;text-transform:uppercase;color:#F7F2EA;text-shadow:0 2px 0 rgba(0,0,0,.72);transform-origin:right center}
+.mental-delta{font:800 11px/1 var(--fu);letter-spacing:.04em;text-shadow:0 2px 0 rgba(0,0,0,.78)}
+
+.mental-bar{position:relative;width:168px;height:7px;background:rgba(7,9,12,.76);box-shadow:0 2px 0 rgba(0,0,0,.68);outline:1px solid rgba(247,242,234,.14)}
+.mental-fill-low{position:absolute;right:50%;top:0;bottom:0;width:0;background:linear-gradient(270deg,#c94343,#8f111c)}
+.mental-fill-high{position:absolute;left:50%;top:0;bottom:0;width:0;background:linear-gradient(90deg,#19c3b1,#7ce3a1)}
+.mental-ticks{position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 18.5%,rgba(7,9,12,.75) 18.5% 20%);pointer-events:none}
+.mental-mid{position:absolute;left:50%;top:-2px;bottom:-2px;width:2px;margin-left:-1px;background:#F7F2EA;box-shadow:0 1px 0 rgba(0,0,0,.85)}
+.mental-trail{position:absolute;top:0;bottom:0;opacity:0;background:#FFF5EA;transition:opacity .22s}
+.mental-hud.neg .mental-trail{background:#FF6B6B}
+.mental-hud.pos .mental-trail{background:#7CE3A1}
+.mental-pin{position:absolute;top:50%;left:50%;width:10px;height:10px;margin:-5px 0 0 -5px;background:var(--m-col,#F7F2EA);border:1.5px solid #07090C;transform:rotate(45deg);box-shadow:0 1px 0 rgba(0,0,0,.85);will-change:left}
+
+.mental-note{margin-top:5px;font:700 10px/1.2 var(--fu);letter-spacing:.12em;text-transform:uppercase;color:rgba(247,242,234,.82);text-shadow:0 2px 0 rgba(0,0,0,.82);text-align:right;white-space:nowrap}
 
 /* Pause Menu: 3D Player View + Level + Stats 2-column layout */
 .stats-layout{display:grid;grid-template-columns:310px 1fr;gap:22px;height:100%;align-items:start;overflow:auto;padding-bottom:18px}
