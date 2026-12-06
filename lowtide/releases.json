@@ -7,6 +7,14 @@
   },
   "releases": [
     {
+      "version": "0.3.4-alpha",
+      "date": "2026-12-06",
+      "title": "Fast-travel beat pacing polish",
+      "notes": [
+        "Fast travel pacing: slowed the interval between the ascending and descending satellite cuts (~0.80 s GTA V beat cadence), extended the apex and arrival holds, smoothed the final shoulder dive-in, and let each switch thump tail breathe cleanly into the next beat."
+      ]
+    },
+    {
       "version": "0.3.3-alpha",
       "date": "2026-12-06",
       "title": "GTA V satellite fast-travel switch",

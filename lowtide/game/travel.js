@@ -246,31 +246,31 @@ export class Travel {
     const yTop = k0.yaw + wrap(back - k0.yaw), sw = (f) => k0.yaw + (yTop - k0.yaw) * f;
     const s1 = new V(s.x, y0 + 1, s.z), s0 = new V(s.x, y0, s.z), d0 = new V(d.x, yd, d.z);
     // True GTA V hard-cut 3-tier satellite altitudes:
-    // Shot 1 (Street/Roof, 42m -> 52m, 80°), Shot 2 (District, 152m -> 174m, 86°), Shot 3 (Satellite above clouds, 415m -> 432m, 88.5° top-down)
-    const u1a = boom(s1, sw(0.35), 1.38, 42),  u1b = boom(s1, sw(0.35), 1.40, 52);
-    const u2a = boom(s0, sw(0.72), 1.49, 152), u2b = boom(s0, sw(0.72), 1.50, 174);
-    const u3a = boom(s0, yTop,     1.54, 415), u3b = boom(s0, yTop,     1.54, 432);
-    const g1a = boom(d0, yTop,     1.54, 432), g1b = boom(d0, yTop,     1.54, 416);
-    const glideDur = Math.min(2.15, Math.max(0.72, 0.50 + far / 360));
+    // Shot 1 (Street/Roof, 42m -> 54m, 80°), Shot 2 (District, 152m -> 178m, 86°), Shot 3 (Satellite above clouds, 415m -> 435m, 88.5° top-down)
+    const u1a = boom(s1, sw(0.35), 1.38, 42),  u1b = boom(s1, sw(0.35), 1.40, 54);
+    const u2a = boom(s0, sw(0.72), 1.49, 152), u2b = boom(s0, sw(0.72), 1.50, 178);
+    const u3a = boom(s0, yTop,     1.54, 415), u3b = boom(s0, yTop,     1.54, 435);
+    const g1a = boom(d0, yTop,     1.54, 435), g1b = boom(d0, yTop,     1.54, 416);
+    const glideDur = Math.min(2.3, Math.max(0.85, 0.55 + far / 340));
     const seg = (from, to, dur, ease, cue, rise, cut) => this.segs.push({ from, to, dur, ease, cue, rise: rise || 0, risen: false, cut: !!cut });
     this.segs = []; this.t = 0; this.i = -1; this.done = done; this.spot = spot; this.heading = heading;
     this._hasPrev = false; this._acc = 0;
     this._policeTint = spot.tint === "police";
     this._tint.copy(this._policeTint ? TINT_COP_B : TINT_TIDE);
     this._tintTarget.copy(this._tint);
-    // Exact GTA V sequence: brief freeze inhale -> 3 hard-cut ascending shots (0.52s cadence) -> satellite glide -> 2 hard-cut descending shots -> crisp shoulder dive-in -> settle
-    seg(k0,  k0,  0.12, null,     "pre",   0.12, false);
-    seg(u1a, u1b, 0.52, linear,   "up0",   0.13, true);
-    seg(u2a, u2b, 0.52, linear,   "up1",   0.13, true);
-    seg(u3a, u3b, 0.42, linear,   "up2",   0,    true);
+    // Exact GTA V deliberate cadence: inhale -> 3 hard-cut ascending shots (~0.82s beats) -> satellite glide -> 2 hard-cut descending shots (~0.77s beats) -> shoulder dive-in -> settle
+    seg(k0,  k0,  0.16, null,     "pre",   0.16, false);
+    seg(u1a, u1b, 0.82, linear,   "up0",   0.18, true);
+    seg(u2a, u2b, 0.82, linear,   "up1",   0.18, true);
+    seg(u3a, u3b, 0.62, linear,   "up2",   0,    true);
     seg(u3b, g1a, glideDur, smoother, "glide", 0, false);
-    seg(g1a, g1b, 0.22, linear,   "arrive", 0.13, false);
-    seg("d2a", "d2b", 0.50, linear, "down0", 0.13, true);
-    seg("d1a", "d1b", 0.48, linear, "down1", 0.13, true);
-    seg("d0",  "end", 0.30, snapOut, "land",  0,   true);
-    seg("end", "end", 0.16, null,   "settle", 0,   false);
+    seg(g1a, g1b, 0.34, linear,   "arrive", 0.18, false);
+    seg("d2a", "d2b", 0.78, linear, "down0", 0.18, true);
+    seg("d1a", "d1b", 0.76, linear, "down1", 0.18, true);
+    seg("d0",  "end", 0.42, snapOut, "land",  0,   true);
+    seg("end", "end", 0.18, null,   "settle", 0,   false);
     this.active = true; this.from = k0;
-    // ensure Low/Very Low far plane & sky dome never clip Vela Keys from 432m satellite altitude
+    // ensure Low/Very Low far plane & sky dome never clip Vela Keys from 435m satellite altitude
     this._savedFar = cam.far;
     if (cam.far < 1950) { cam.far = 1950; cam.updateProjectionMatrix(); }
     if (this.sky && this.sky.sky) {
@@ -281,7 +281,7 @@ export class Travel {
       this.blit.mat.uniforms.uTravel.value = 1;
       if (this.blit.mat.uniforms.uSwitchTint) this.blit.mat.uniforms.uSwitchTint.value.copy(this._tint);
     }
-    if (this.sfx && this.sfx.duckAll) this.sfx.duckAll(glideDur + 5.5);
+    if (this.sfx && this.sfx.duckAll) this.sfx.duckAll(glideDur + 7.5);
     if (this.hud && this.hud.root) this.hud.root.classList.add("travel");
     return true;
   }
@@ -303,8 +303,8 @@ export class Travel {
     end.yaw = g.yaw + wrap(end.yaw - g.yaw);   // unwrap so the drop turns the short way
     const sw = (f) => g.yaw + (end.yaw - g.yaw) * f;
     this.keys = {
-      d2a: boom(c,  sw(0.32), 1.50, 174), d2b: boom(c,  sw(0.32), 1.48, 152),
-      d1a: boom(c1, sw(0.68), 1.40, 52),  d1b: boom(c1, sw(0.68), 1.36, 42),
+      d2a: boom(c,  sw(0.32), 1.50, 178), d2b: boom(c,  sw(0.32), 1.48, 152),
+      d1a: boom(c1, sw(0.68), 1.40, 54),  d1b: boom(c1, sw(0.68), 1.36, 42),
       d0:  boom(c1, sw(0.92), 0.82, 16),  // GTA V final dive-in: hard-cuts just above the block then swoops behind the shoulder
       end
     };
