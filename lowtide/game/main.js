@@ -144,7 +144,7 @@ export async function start(o) {
   const vehicles = new Vehicles({ world, player, rig, camera, hud, peds, sfx: o.sfx, prompt: o.hud.querySelector(".prompt"), scene, fx: arsenal.fx, traffic, low: lowLoad });
   // your health; cars and blasts take it
   const life = new Life({ player, world, rig, hud, root: o.hud, blit, sfx: o.sfx, vehicles });
-  const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig });
+  const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig, scene, world, player, camera, voice, peds, canvas: renderer.domElement });
   carry.vehicles = vehicles;
   arsenal.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "scared", { pan: panOf(pd) }); };
   // fights: a shove back, a punch landing on you, whether you're down
@@ -206,10 +206,14 @@ export async function start(o) {
   wrap(life, "die", () => stats.deaths++);
   if (life && life.respawn) { const r0 = life.respawn.bind(life); life.respawn = () => { const jail = !!life.busted; r0(); stats.bills += jail ? 300 : 150; }; }
   if (peds && peds.damage) { const d0 = peds.damage.bind(peds); peds.damage = (pd, hit) => {
-    const was = pd.dead; const r = d0(pd, hit);
+    const was = pd.dead;
+    const wasHostile = !!(pd.cop || (pd.free && pd.free.mode === "fight") || (pd.anger || 0) >= 2.2);
+    const wasHelpless = !!(pd.incap || pd.ko || (pd.hands || 0) > 0 || (pd.cower || 0) > 0);
+    const r = d0(pd, hit);
     if (!was && pd.dead) {
       if (voice && voice.cancelSpeaker) voice.cancelSpeaker(pd);
       stats.downed++; if (pd.cop && hit && hit.byPlayer) stats.copsDowned++; if (hit && hit.decap) stats.headshots++;
+      if (hit && hit.byPlayer) mental.recordKill(pd, { hostile: wasHostile, helpless: wasHelpless, car: !!(hit && hit.car) });
     }
     if (hit && hit.byPlayer && !was) {
       const crimeKind = pd.dead ? (pd.cop ? "copkill" : "murder") : (pd.cop ? "copassault" : "assault");
@@ -317,7 +321,22 @@ export async function start(o) {
   // the debug menu: hold 1 2 3 8 9 0 for three seconds
   // the controller: haptics, adaptive triggers and the light bar (js/pad.js does the talking to the pad)
   const feel = new Feel({ world, player, vehicles, life, arsenal, interiors, homeLife, get police() { return police; }, sfx: o.sfx });
-  const debug = new DebugMenu({ root: o.hud, input, police, arsenal, life, player, hud, sky, advanceTime, getClock: clockStr });
+  const sessionXpOf = () => Math.floor(stats.played * 0.4 + stats.foot * 0.08 + stats.drive * 0.03 + stats.downed * 28 + stats.headshots * 22 + stats.disables * 35 + stats.defuses * 40 + stats.stowed * 20 + stats.hijacks * 15 + stats.trips * 10 + Math.max(0, hud.cash - 4820) * 0.05);
+  const levelInfo = () => {
+    let baseXp = 0; try { baseXp = parseInt(localStorage.getItem("lowtide_xp_base") || "0", 10) || 0; } catch (e) {}
+    const totalXp = Math.max(0, baseXp + sessionXpOf());
+    let level = 1, need = 250, rem = totalXp;
+    while (rem >= need && level < 99) { rem -= need; level++; need = Math.round(250 + (level - 1) * 140); }
+    return { level, rem, need };
+  };
+  const setPlayerLevel = (lvl) => {
+    const target = Math.max(1, Math.min(99, Math.round(lvl)));
+    let needSum = 0;
+    for (let l = 1; l < target; l++) needSum += Math.round(250 + (l - 1) * 140);
+    const baseXp = needSum - sessionXpOf();
+    try { localStorage.setItem("lowtide_xp_base", String(baseXp)); } catch (e) {}
+  };
+  const debug = new DebugMenu({ root: o.hud, input, police, arsenal, life, player, hud, sky, mental, advanceTime, getClock: clockStr, getLevel: () => levelInfo().level, setLevel: setPlayerLevel });
   // five stars: the drones (loudspeakers with your description, a citywide siren, strike drones that dive at you)
   const PA = { female: true, pitch: 0.82, age: 45 };
   const drones = new Drones({ scene, world, player, police, vehicles, life, hud, sfx: o.sfx || {}, rig, root: o.hud, low: lowLoad,
@@ -678,6 +697,7 @@ export async function start(o) {
     rig.update(dt, input, player); interiors.watchCam(camera, dt); homeLife.cam(camera, dt);
     syncAtmosphere(dt, indoors);
     feel.update(dt);
+    mental.update(dt, { indoors, paused: !input.locked || life.down || menuNow || homeLife.active || interiors.watching || interiors.grabbing, inCar });
     hud.update(player, rig.yaw);
     { const m = Math.hypot(player.pos.x - px0, player.pos.z - pz0); if (m < 20) stats[inCar ? "drive" : "foot"] += m; }
     draw(); work.ms += performance.now() - w0; work.n++;
@@ -716,11 +736,7 @@ export async function start(o) {
     },
     profile() {
       // XP & Level derived genuinely from session + saved lifetime XP
-      let baseXp = 0; try { baseXp = parseInt(localStorage.getItem("lowtide_xp_base") || "0", 10) || 0; } catch (e) {}
-      const sessionXp = Math.floor(stats.played * 0.4 + stats.foot * 0.08 + stats.drive * 0.03 + stats.downed * 28 + stats.headshots * 22 + stats.disables * 35 + stats.defuses * 40 + stats.stowed * 20 + stats.hijacks * 15 + stats.trips * 10 + Math.max(0, hud.cash - 4820) * 0.05);
-      const totalXp = baseXp + sessionXp;
-      let level = 1, need = 250, rem = totalXp;
-      while (rem >= need && level < 99) { rem -= need; level++; need = Math.round(250 + (level - 1) * 140); }
+      const { level, rem, need } = levelInfo();
       const ms = mental.getState();
       const stamina = Math.min(100, Math.round(28 + Math.min(72, stats.foot / 35 + stats.played / 45)));
       const marksman = Math.min(100, Math.round(20 + Math.min(80, stats.headshots * 6 + stats.shots * 0.4)));

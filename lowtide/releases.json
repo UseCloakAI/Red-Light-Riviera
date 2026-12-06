@@ -7,6 +7,17 @@
   },
   "releases": [
     {
+      "version": "0.3.2-alpha",
+      "date": "2026-12-06",
+      "title": "Dynamic mental state, hallucinations & debug controls",
+      "notes": [
+        "Mental State killing sprees: killing innocent or unprovoked pedestrians, executing helpless targets, and vehicular slaughter now dynamically ding Mental State with escalating severity from single kills up to Massacre and Rampage tiers.",
+        "Harder, deeper psychological progression: stronger extremity resistance keeps deep insanity genuinely hard to reach, with persistent crime memory, temporary agitation after violence, and slow passive steadying during calm stretches.",
+        "Hallucinations & creepy voices: at deep Frayed, Unstable, and Fractured states, stereo-panned distorted voices whisper lines referencing your actual crimes alongside peripheral visual dread, chromatic glitch pulses, and 3D shadow apparitions that watch from your periphery and vanish when you look at them.",
+        "Debug menu: added Player Level (Lv 1–99) and Mental State controls."
+      ]
+    },
+    {
       "version": "0.3.1-alpha",
       "date": "2026-12-06",
       "title": "Mental HUD polish & house foundations",

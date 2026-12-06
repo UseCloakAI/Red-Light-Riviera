@@ -842,6 +842,38 @@
         [t - 0.12, t + dur + 0.05].forEach(function (at) { var sq = noise("white", at, 0.09), sb = F("bandpass", 1900, 1.2), sg = G(0); perc(sg, at, 0.004, 0.09, 0.07); chain(sq, sb, sg, B.vox); });
         duck(dur + 0.3, 0.55); src.start(t, startOff); return true;
       }
+      // psychological hallucination voice: eerie pitched-down whisper + detuned shadow double across stereo field + dark reverb
+      if (opt && opt.hallucination) {
+        var dep = Math.max(0, Math.min(1, opt.depth || 0.5));
+        var hPan = Math.max(-0.92, Math.min(0.92, pan || 0));
+        var baseRate = slowRate * (0.92 - dep * 0.14 + (rnd() - 0.5) * 0.06);
+        src.playbackRate.value = Math.max(0.52, baseRate);
+        var hDur = (buf.duration - startOff) / Math.max(0.45, src.playbackRate.value);
+        // Main ghostly voice: hollow formant bandpass + eerie reverb tail
+        var hHp = F("highpass", 260, 0.8), hBp = F("bandpass", 1250 - dep * 260, 1.35), hLp = F("lowpass", 3100, 0.8);
+        var hG = G((0.46 + dep * 0.32) * (gain || 1.0)), hP = P(hPan);
+        chain(src, hHp, hBp, hLp, hG, hP, B.vox);
+        send(hG, hall, 0.72 + dep * 0.22);
+        // Slapback echo drifting into the other ear
+        var hEc = ctx.createDelay(1.0); hEc.delayTime.value = 0.29 + rnd() * 0.14;
+        var hEg = G(0.24 + dep * 0.14), hEp = P(-hPan * 0.7);
+        chain(hG, hEc, hEg, hEp, B.vox); send(hEg, hall, 0.65);
+        // Detuned shadow double: slightly delayed, lower pitch (or unsettling higher harmonic at deep fracture)
+        var src2 = ctx.createBufferSource(); src2.buffer = buf;
+        var shift2 = (dep > 0.72 && rnd() < 0.35) ? (1.13 + rnd() * 0.06) : (0.84 - dep * 0.07);
+        src2.playbackRate.value = Math.max(0.46, src.playbackRate.value * shift2);
+        var g2 = G((0.24 + dep * 0.24) * (gain || 1.0)), lp2 = F("lowpass", 1900, 1.1), p2 = P(-hPan * 0.82);
+        chain(src2, lp2, g2, p2, B.vox); send(g2, hall, 0.82);
+        // Breathy whisper air bed underneath
+        var air = noise("pink", t, hDur + 0.45), abp = F("bandpass", 1600, 2.4), ag = G(0);
+        ag.gain.setValueAtTime(0.0001, t);
+        ag.gain.linearRampToValueAtTime(0.018 + dep * 0.022, t + 0.18);
+        ag.gain.exponentialRampToValueAtTime(0.0001, t + hDur + 0.42);
+        chain(air, abp, ag, P(hPan * 0.5), B.vox);
+        src.start(t, startOff);
+        src2.start(t + 0.055 + rnd() * 0.05, startOff);
+        return true;
+      }
       if (t < paUntil) return false;
 
       // Clean up expired scream slots
@@ -1661,6 +1693,33 @@
           chain(hb, hbg, B.sfx); hb.start(t + off); hb.stop(t + off + 0.26);
         });
       }
+    },
+    // eerie sting when a 3D hallucination figure glitches and vanishes as you look at it
+    hallucinationSting: function (intensity, pan) {
+      if (!ctx) return;
+      var t = now(), k = Math.max(0.25, Math.min(1, intensity || 0.6)), p = P(Math.max(-0.9, Math.min(0.9, pan || 0)));
+      // Reverse-feel breath swell + high glassy scrape
+      var n = noise("pink", t, 0.42), bp = F("bandpass", 1900, 4.2), ng = G(0);
+      bp.frequency.exponentialRampToValueAtTime(3400, t + 0.28);
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.exponentialRampToValueAtTime(0.08 * k, t + 0.24);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+      chain(n, bp, ng, p, B.sfx); send(ng, hall, 0.6);
+      // Thin dissonant harmonic bow flicker
+      [1318.5, 1396.9].forEach(function (f, i) {
+        var o = O("sawtooth", f, t), fbp = F("bandpass", 2400, 4.5), og = G(0);
+        o.frequency.exponentialRampToValueAtTime(f * (i ? 0.91 : 1.07), t + 0.48);
+        og.gain.setValueAtTime(0.0001, t);
+        og.gain.linearRampToValueAtTime(0.038 * k, t + 0.04);
+        og.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+        chain(o, fbp, og, p, B.sfx); send(og, hall, 0.68);
+        o.start(t); o.stop(t + 0.52);
+      });
+      // Soft sub drop
+      var s = O("sine", 54, t), sg = G(0);
+      s.frequency.exponentialRampToValueAtTime(27, t + 0.36);
+      perc(sg, t, 0.01, 0.14 * k, 0.34);
+      chain(s, sg, B.sfx); s.start(t); s.stop(t + 0.4);
     }
   };
 

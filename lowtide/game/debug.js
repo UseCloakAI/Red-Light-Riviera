@@ -11,6 +11,8 @@ export class DebugMenu {
     if (this.life) { const d0 = this.life.damage.bind(this.life); this.life.damage = (a, h) => (this.flags.god ? undefined : d0(a, h)); }
     this.items = [
       { label: "Wanted level", value: () => "★".repeat(this.police.level) + "☆".repeat(Math.max(0, 5 - this.police.level)), left: () => this.want(-1), right: () => this.want(1), enter: () => this.want(1, true) },
+      { label: "Player level", value: () => (this.getLevel ? "Lv " + this.getLevel() : "—"), left: () => this.stepLevel(-1), right: () => this.stepLevel(1), enter: () => this.stepLevel(5, true) },
+      { label: "Mental state", value: () => { if (!this.mental) return "—"; const s = this.mental.getState(); return `${s.label} (${s.score > 0 ? "+" : ""}${s.score})`; }, left: () => this.stepMental(-10), right: () => this.stepMental(10), enter: () => this.stepMental(0, true) },
       { label: "Weather", value: () => (this.sky ? this.sky.weatherName : "—"), left: () => this.stepWeather(-1), right: () => this.stepWeather(1), enter: () => this.stepWeather(1) },
       { label: "Time of day", value: () => (this.getClock ? this.getClock() : "—"), left: () => this.advanceTime && this.advanceTime(-120), right: () => this.advanceTime && this.advanceTime(120), enter: () => this.advanceTime && this.advanceTime(120) },
       { label: "Rapid fire (pistol)", value: () => (this.flags.rapid ? "On" : "Off"), toggle: "rapid" },
@@ -46,6 +48,20 @@ export class DebugMenu {
     const W = ["sunny", "overcast", "fog", "rain", "storm"];
     const i = Math.max(0, W.indexOf(this.sky.weatherName));
     this.sky.setWeather(W[(i + d + W.length) % W.length], true);
+  }
+  stepLevel(d, wrap) {
+    if (!this.getLevel || !this.setLevel) return;
+    let n = this.getLevel() + d;
+    if (wrap && n > 99) n = 1;
+    this.setLevel(Math.max(1, Math.min(99, n)));
+  }
+  stepMental(d, reset) {
+    if (!this.mental) return;
+    const next = reset ? 0 : Math.max(-100, Math.min(100, Math.round(this.mental.score / 10) * 10 + d));
+    this.mental.score = next;
+    this.mental.shown = next;
+    this.mental._placePin(next);
+    this.mental._save();
   }
   show() {
     this.open = true; this.sel = 0; this.input.keys.clear(); this.wasActive = this.input.active; this.input.active = false;

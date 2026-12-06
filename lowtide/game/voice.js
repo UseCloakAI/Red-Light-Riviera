@@ -188,6 +188,26 @@ export function makeVoice(sfx) {
           const played = sfx.pcm(pcm, rate, 1.0, 0, 0, { hospitalPa: true });
           if (played && onPlay) onPlay();
         });
+    },
+    // Creepy psychological hallucination voice: slow, hollow/raspy eSpeak routed through the haunted whisper bus
+    speakHallucination(text, opt) {
+      const line = clean(text);
+      if (!line || !sfx || !sfx.pcm) return false;
+      const depth = Math.max(0, Math.min(1, (opt && opt.depth) || 0.5));
+      const pan = (opt && typeof opt.pan === "number") ? opt.pan : (R() * 1.4 - 0.7);
+      const onPlay = opt && typeof opt.onPlay === "function" ? opt.onPlay : null;
+      const ghostlyFemale = R() < 0.44;
+      const variant = ghostlyFemale ? pick(["f2", "f4", "klatt"]) : pick(["croak", "m1", "m3", "klatt2"]);
+      const pitch = ghostlyFemale ? clamp(66 + R() * 18 - depth * 8, 10, 95) : clamp(12 + R() * 20 - depth * 6, 4, 55);
+      const speed = clamp(118 - depth * 22 + (R() - 0.5) * 18, 82, 138);
+      enqueue("speech", line,
+        { variant, pitch, speed, amplitude: 115, wordgap: 3 + ((R() * 3) | 0) },
+        1, 0,
+        (pcm, rate) => {
+          const played = sfx.pcm(pcm, rate, 0.92, 0, pan, { hallucination: true, depth });
+          if (played && onPlay) onPlay();
+        });
+      return true;
     }
   };
 }
