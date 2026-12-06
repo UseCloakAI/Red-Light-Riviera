@@ -420,6 +420,7 @@ export class Heist {
       }
     }
     this.showTimer(clock, clock ? clock.bankAlert : 0);
+    this.copsAtDoors(dt);
     // the vault's time lock / the swing
     const V = R.vault;
     if (V.state === "timelock" && (V.t -= dt) <= 0) this.openVault();
@@ -434,6 +435,29 @@ export class Heist {
     else this.showUI(null);
     this.panic = !!(J && (J.seen || J.loud || ppl.some((pd) => pd.surrender)));
     return this.panic;
+  }
+  // the breach team at a locked interior door (the staff door): one of them puts it in. A shout, a couple of
+  // seconds of kicking, then it bursts open (from either side: you can't lock yourself in the back)
+  copsAtDoors(dt) {
+    const R = this.room, D = R && R.door; if (!D || D.state !== "locked") return;
+    const cops = (this.interiors.breachCops || []).filter((c) => !c.dead && !c.incap && !(c.down > 0));
+    const at = cops.find((c) => { const g = c.h.group.position; return Math.hypot(g.x - D.out.x, g.z - D.out.z) < 1.3 || Math.hypot(g.x - D.inn.x, g.z - D.inn.z) < 1.3; });
+    if (!at) { if (D.kickT > 0) D.kickT = Math.max(0, D.kickT - dt); return; }
+    if (!D.kickT) { D.kickT = 0.001; D.kicks = 0; if (this.say) this.say(pick(["Locked door! Breaching!", "Door's locked, kick it in!", "Breaching the door!"]), at); }
+    D.kickT += dt;
+    const P = this.player.pos, dist = Math.hypot(P.x - D.out.x, P.z - D.out.z);
+    if (D.kickT > 0.5 + D.kicks * 0.6 && D.kicks < 3) {   // the kicks: a thud, the frame shaking
+      D.kicks++;
+      if (this.sfx.crash) this.sfx.crash(0.7);
+      D.g.rotation.y = -0.05; setTimeout(() => { if (D.g && D.state === "locked") D.g.rotation.y = 0; }, 90);
+      if (window.LT_PAD && window.LT_PAD.tap && dist < 10) try { window.LT_PAD.tap({ f: 45, a: 0.5 * (1 - dist / 10), dur: 0.12, type: "noise" }); } catch (e) { /* */ }
+    }
+    if (D.kickT >= 2.3) {
+      this.openDoor(false);
+      D.open = 0.6;   // it slams open rather than swings
+      if (this.sfx.crash) this.sfx.crash(1);
+      this.hud.subtitle("MKPD: Door's down! Moving!", { priority: true });
+    }
   }
   alertHall(g) {
     this.startJob();

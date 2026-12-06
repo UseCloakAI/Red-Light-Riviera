@@ -2,7 +2,8 @@
   "name": "The Vela Keys",
   "unreleased": {
     "notes": [
-      "Bank: once the police are called, the response time is realistic and different every time (about 35 seconds to a minute and a half). The ETA comes over the radio and you hear the sirens closing in. Then the team stacks up, breaches the front door with a flashbang and comes through it one officer at a time."
+      "Bank: once the police are called, the response time is realistic and different every time (about 35 seconds to a minute and a half). The ETA comes over the radio and you hear the sirens closing in. Then the team stacks up, breaches the front door with a flashbang and comes through it one officer at a time.",
+      "Bank: the police kick in the locked staff door to get to you, so you can't hide in the back hallway."
     ]
   },
   "releases": [
