@@ -7,6 +7,14 @@
   },
   "releases": [
     {
+      "version": "0.3.5-alpha",
+      "date": "2026-12-06",
+      "title": "Critically damped fast-travel camera & lens",
+      "notes": [
+        "Fast travel feel: critically damped the lens distortion and camera roll springs and dialed back FOV pump and angular shake so every GTA V hard cut hits cleanly and settles monotonically with zero rubbery bounce."
+      ]
+    },
+    {
       "version": "0.3.4-alpha",
       "date": "2026-12-06",
       "title": "Fast-travel beat pacing polish",
