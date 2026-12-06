@@ -317,6 +317,7 @@ export class Gore {
     if (part === "head" ? pd.headless : part === "torso" ? pd.bisected : (pd.cuts[part] === "root" || pd.cuts[part] === at)) return false;
     if (pd.bisected && (part === "head" || part === "armL" || part === "armR")) return false;
     const B = pd.B, bone = spec.bone(B), fx = o.fx, dir = o.dir ? o.dir.clone() : new THREE.Vector3(0, 0.3, 1);
+    if (!bone) return false;
     pd.h.group.updateMatrixWorld(true);
     const cutAt = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld);
     // the piece, before anything on the body changes
@@ -361,6 +362,23 @@ export class Gore {
       this.splat(new THREE.Vector3(point.x + Math.cos(a) * r, g, point.z + Math.sin(a) * r), new THREE.Vector3(0, 1, 0), 0.35 + Math.random() * 0.38);
     }
     if (fx && !this.M.conf) fx.puff(point, d.clone().multiplyScalar(1.0), 0.6, 0.85, 0x5c0608, 0.8);
+  }
+
+  // repeated blunt beating (fists / bat) on a downed or dead body: heavy bruising, blood spray, pulp wounds, and flesh chunks
+  pulp(pd, bone, point, dir, fx, heavy = false) {
+    if (!pd || this.M.off) return;
+    pd.hackCount = (pd.hackCount || 0) + 1;
+    const d = dir ? dir.clone().normalize() : new THREE.Vector3(0, 0.4, 1);
+    this.hit(point, d, heavy ? 2.2 : 1.5, fx);
+    this.spawnGibs(point, d, heavy ? 7 : 4, "flesh");
+    if (bone) this.wound(pd, bone, point, d.clone().negate(), heavy ? "head" : "body");
+    const g = this.world.heightAt(point.x, point.z);
+    const n = heavy ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.28, r = 0.18 + Math.random() * 0.55;
+      this.splat(new THREE.Vector3(point.x + Math.cos(a) * r, g, point.z + Math.sin(a) * r), new THREE.Vector3(0, 1, 0), 0.3 + Math.random() * 0.34);
+    }
+    if (fx && !this.M.conf) fx.puff(point, d.clone().multiplyScalar(0.75), heavy ? 0.55 : 0.4, 0.75, 0x5c0608, 0.7);
   }
 
   stump(scale) {

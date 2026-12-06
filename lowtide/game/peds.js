@@ -879,8 +879,9 @@ export async function spawnPeds(scene, world, o = {}) {
             return res;
           }
         }
-        // waist / torso bisection on dead/downed/heavy lethal chops
-        if ((zone === "chest" || zone === "pelvis") && cut && !pd.bisected && (wasDead || (hit.heavy && pd.hp - hit.damage <= 0))) {
+        // waist / torso bisection: on heavy cleaves (or once arms & head are already severed), so normal chops slice limbs piece-by-piece first
+        const upperGone = pd.headless && pd.cuts && pd.cuts.armL === "root" && pd.cuts.armR === "root";
+        if ((zone === "chest" || zone === "pelvis") && cut && !pd.bisected && ((hit.heavy && (wasDead || pd.hp - hit.damage <= 0)) || (wasDead && upperGone))) {
           if (!wasDead) { pd.hp = 0; die(pd, { ...hit, zone: "chest", force: 3.2 }); if (sfx.rattle) setTimeout(() => sfx.rattle(pd.voice, distTo(pd)), 250); }
           else if (pd.rag) { pd.rag.impulse(hit.point, hit.dir, 3.2, "chest"); pd.rag.sleep = 0; }
           if (gore.sever(pd, "torso", "root", { dir: hit.dir, fx: this.fx, speed: 2.8 })) {
@@ -888,7 +889,7 @@ export async function spawnPeds(scene, world, o = {}) {
             return wasDead ? "body" : "dead";
           }
         }
-        // hacking a corpse repeatedly: auto-sever any remaining intact limb, or carve deep slash wounds & fling meat/bone gibs
+        // hacking a corpse repeatedly: auto-sever any remaining intact limb progressively, or carve deep slash wounds & fling meat/bone gibs
         if (wasDead && gore) {
           if (cut) {
             const cuts = pd.cuts || {};
@@ -896,7 +897,7 @@ export async function spawnPeds(scene, world, o = {}) {
             const nextPart = order.find((p) => p === "head" ? !pd.headless : p === "torso" ? !pd.bisected : cuts[p] !== "root");
             if (nextPart && gore.sever(pd, nextPart, nextPart === "head" || nextPart === "torso" ? "root" : "distal", { dir: hit.dir, fx: this.fx, speed: 2.5 })) {
               if (pd.rag) { pd.rag.impulse(hit.point, hit.dir, 2.8, zone); pd.rag.sleep = 0; }
-              if (hit.byPlayer && o.onGore) o.onGore(pd, nextPart === "torso" ? "torso_bisect" : "limb_sever", pd.hackCount || 1);
+              if (hit.byPlayer && o.onGore) o.onGore(pd, nextPart === "torso" ? "torso_bisect" : nextPart === "head" ? "blade_decap" : "limb_sever", pd.hackCount || 1);
               return "body";
             }
           }
@@ -908,11 +909,22 @@ export async function spawnPeds(scene, world, o = {}) {
         if (gore) gore.wound(pd, hit.bone || pd.B.chest, hit.point, nrm, "slash");
       }
 
-      // already dead: still react physically to shots, leave bullet holes, allow post-mortem decapitation & blast charring
+      // already dead: react physically to shots, blunt beating to a pulp, post-mortem decapitation/head-smash & blast charring
       if (pd.dead) {
         if (gore) {
           if (hit.blast) gore.charBody(pd, hit.from, hit.blastDist ?? 3, this.fx);
           else if (hit.decap && !pd.headless) { gore.decapitate(pd, hit.dir, hit.point, this.fx); if (hit.byPlayer && o.onGore) o.onGore(pd, "shotgun_decap", 1); }
+          else if (hit.melee && !hit.blade) {
+            const isBat = (hit.blunt || 0) >= 0.75;
+            if (isBat && (isHead || zone === "neck") && !pd.headless && !pd.bisected && gore.dismember && (hit.heavy || (pd.hackCount || 0) >= 2)) {
+              gore.decapitate(pd, hit.dir, hit.point, this.fx);
+              pd.hackCount = (pd.hackCount || 0) + 1;
+              if (hit.byPlayer && o.onGore) o.onGore(pd, "shotgun_decap", pd.hackCount || 1);
+            } else {
+              gore.pulp(pd, hit.bone || (isHead ? pd.B.head : pd.B.chest), hit.point, hit.dir, this.fx, !!(hit.heavy || isBat));
+              if (hit.byPlayer && o.onGore && (pd.hackCount || 0) >= 2) o.onGore(pd, "corpse_hack", pd.hackCount || 1);
+            }
+          }
           else if (!hit.melee && !hit.car && (hit.bone || pd.B)) gore.wound(pd, hit.bone || (isHead ? pd.B.head : pd.B.chest), hit.point, nrm, isHead ? "head" : "body");
         }
         if (pd.rag) {

@@ -641,20 +641,28 @@ export class Arsenal {
   }
   strike(a) {
     const P = this.player, yaw = P.aimYaw !== null && P.aimYaw !== undefined ? P.aimYaw : P.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw);
-    // a person in reach, in front (including downed/writhing/KO/dead targets)
+    // a person in reach, in front (or right at your feet if downed/writhing/KO/dead)
     let pd = null, bd = Infinity;
     if (this.peds) for (const q of this.peds.peds) {
-      if ((q.dead && !a.blade) || !q.h.group.visible || q.inCar || q.stowedIn) continue;
+      if (!q.h.group.visible || q.inCar || q.stowedIn) continue;
       const g = q.rag ? q.rag.p[0] : q.h.group.position, dx = g.x - P.pos.x, dz = g.z - P.pos.z, d = Math.hypot(dx, dz);
-      if (d > a.reach + 0.35 || (dx * fx + dz * fz) / (d || 1) < 0.32) continue;
-      if (d < bd) { bd = d; pd = q; }
+      const isLow = q.dead || !!q.incap || !!q.ko || q.down > 0;
+      const maxD = a.reach + (isLow ? 0.65 : 0.35);
+      const dot = (dx * fx + dz * fz) / (d || 1);
+      if (d > maxD || (isLow ? (d >= 1.45 && dot < 0.05) : dot < 0.32)) continue;
+      // prefer standing/living targets slightly over corpses when both are in reach
+      const sc = d + (q.dead ? 0.45 : 0);
+      if (sc < bd) { bd = sc; pd = q; }
     }
     const dir = new THREE.Vector3(fx, 0.12, fz).normalize();
-    // the machete goes where you're looking: whoever's under the reticle in reach, and the part of them you aimed at
+    // reticle aim override: whoever's directly under the crosshair in reach (works for machete, bat, and fists)
     let bz = null;
-    if (a.blade && this.peds) {
+    if (this.peds) {
       this.camera.getWorldDirection(_dir); const tr = this.trace(this.camera.position, _dir, 40, true);
-      if (tr.ped && !tr.ped.inCar && !tr.ped.stowedIn) { const g = tr.ped.rag ? tr.ped.rag.p[0] : tr.ped.h.group.position; if (Math.hypot(g.x - P.pos.x, g.z - P.pos.z) < a.reach + 0.7) pd = tr.ped; }
+      if (tr.ped && !tr.ped.inCar && !tr.ped.stowedIn) {
+        const g = tr.ped.rag ? tr.ped.rag.p[0] : tr.ped.h.group.position;
+        if (Math.hypot(g.x - P.pos.x, g.z - P.pos.z) < a.reach + 0.85) pd = tr.ped;
+      }
       if (pd) bz = this.bladeZone(pd);
     }
     if (pd && a.blade) {
@@ -674,14 +682,16 @@ export class Arsenal {
       if (this.onMelee) this.onMelee(pd, r);
       return;
     }
-    if (pd && pd.dead) pd = null;
     if (pd) {
-      const g = pd.rag ? pd.rag.p[0] : pd.h.group.position, low = pd.down > 0 || !!pd.incap || !!pd.ko, point = new THREE.Vector3(g.x, g.y + (low ? 0.25 : a.k === 3 ? 1.5 : 1.35), g.z);
+      const g = pd.rag ? pd.rag.p[0] : pd.h.group.position, low = pd.down > 0 || !!pd.incap || !!pd.ko || pd.dead;
+      const point = bz ? bz.point : new THREE.Vector3(g.x, g.y + (low ? 0.25 : a.k === 3 ? 1.5 : 1.35), g.z);
       const dmg = a.bat ? (a.heavy ? 64 : a.k === 3 ? 54 : 38) : (a.heavy ? 36 : a.k === 3 ? 28 : 16);
       const knock = a.heavy || (a.bat ? a.k === 3 || Math.random() < 0.7 : a.k === 3 && Math.random() < 0.85);
       // heavy fist/bat hits or 3rd combo can knock out non-lethally instead of killing
-      const ko = !pd.ko && (a.heavy || a.k === 3 || (a.bat && pd.hp - dmg <= 15));
-      const r = this.peds.damage(pd, { point, dir, damage: dmg, from: P.pos.clone(), byPlayer: true, melee: true, blunt: a.bat ? (a.heavy ? 1.15 : 0.8) : 0.28, knock, ko, force: a.bat ? (a.heavy ? 8.2 : 6.5) : a.heavy ? 6.2 : a.k === 3 ? 5.2 : 3.2 });
+      const ko = !pd.ko && !pd.dead && (a.heavy || a.k === 3 || (a.bat && pd.hp - dmg <= 15));
+      const r = this.peds.damage(pd, { point, dir, damage: dmg, from: P.pos.clone(), byPlayer: true, melee: true, heavy: a.heavy || a.k === 3,
+        zone: bz ? bz.zone : "chest", bone: bz ? bz.bone : null,
+        blunt: a.bat ? (a.heavy ? 1.15 : 0.8) : 0.35, knock, ko, force: a.bat ? (a.heavy ? 8.2 : 6.5) : a.heavy ? 6.2 : a.k === 3 ? 5.2 : 3.2 });
       if (this.sfx.punch) this.sfx.punch(a.bat ? "bat" : "fist", 0);
       this.rig.shake = Math.max(this.rig.shake, a.bat ? (a.heavy ? 0.58 : 0.45) : (a.heavy ? 0.36 : 0.22));
       this.hitStop = a.bat ? (a.heavy ? 0.11 : 0.085) : a.heavy ? 0.085 : a.k === 3 ? 0.07 : 0.045;
