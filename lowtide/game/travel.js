@@ -315,20 +315,19 @@ export class Travel {
     // reset previous-position tracker on hard teleport cuts so velocity motion blur doesn't spike from the instant jump
     if (sg && sg.cut) { this._hasPrev = false; F.bx = 0; F.by = 0; }
     const hop = (k, up, isLand) => {
-      // unmistakable GTA V cut flash + lens distortion snap + radial prism + brief satellite scan shimmer
-      F.flash = isLand ? 0.72 : 0.64;
-      F.ab = isLand ? 1.0 : 1.15;
-      F.fovK = isLand ? 0.95 : 1.05;
-      F.expo = isLand ? 1.05 : 1.18;
-      F.tear = isLand ? 0.8 : 1.05;
-      F.stat = isLand ? 0.85 : 1.05;
-      F.zoom = isLand ? 0.95 : 1.1;
-      F.streak = up ? 1.05 : -1.05;
-      // strong optical lens distortion spring kick (barrel bulge on ascent, pincushion snap on descent)
-      const lensKick = isLand ? -0.62 * 20 : (up ? (0.82 + k * 0.1) * 21 : -(0.72 + (2 - k) * 0.08) * 20);
-      F.lensV += lensKick;
-      F.rollV += (k % 2 ? -1 : 1) * (isLand ? 0.45 : 0.78) * shMul;
-      F.shake = (isLand ? 0.82 : 0.92) * shMul;
+      // unmistakable GTA V cut flash + crisp, critically-damped optical lens snap (no rubbery bounce)
+      F.flash = isLand ? 0.68 : 0.60;
+      F.ab = isLand ? 0.85 : 1.0;
+      F.fovK = isLand ? 0.68 : 0.72;
+      F.expo = isLand ? 0.95 : 1.1;
+      F.tear = isLand ? 0.7 : 0.95;
+      F.stat = isLand ? 0.78 : 0.98;
+      F.zoom = isLand ? 0.82 : 0.95;
+      F.streak = up ? 0.95 : -0.95;
+      // critically damped optical lens pulse: clean barrel/pincushion punch that glides monotonically back to rest
+      F.lensV = isLand ? -9.5 : (up ? 11.0 + k * 1.1 : -(9.8 + (2 - k) * 0.9));
+      F.rollV = (k % 2 ? -1 : 1) * (isLand ? 0.12 : 0.20) * shMul;
+      F.shake = (isLand ? 0.36 : 0.44) * shMul;
       F.pre = 0;
       if (this._policeTint) {
         this._tintTarget.copy(k === 1 ? TINT_COP_R : TINT_COP_B);
@@ -378,7 +377,7 @@ export class Travel {
     }
     const sg = this.segs[this.i], a = this.pose(sg.from), b = this.pose(sg.to);
     const u = Math.min(1, this.t / sg.dur), k = sg.ease ? sg.ease(u) : 1;
-    // fire tight pre-cut reversed air-suck & lens inhale at the tail of each shot right before the next hard cut
+    // fire tight pre-cut reversed air-suck & subtle lens inhale at the tail of each shot right before the next hard cut
     let riseP = 0;
     if (sg.rise > 0) {
       const rem = sg.dur - this.t;
@@ -398,15 +397,15 @@ export class Travel {
     let bankRoll = 0;
     if (sg.cue === "glide") {
       const arc = Math.sin(Math.PI * k);
-      dist *= 1 + 0.08 * arc;
-      pitch -= 0.055 * arc;
-      bankRoll = 0.02 * Math.sin(Math.PI * 2 * k);
+      dist *= 1 + 0.05 * arc;
+      pitch -= 0.04 * arc;
+      bankRoll = 0.012 * Math.sin(Math.PI * 2 * k);
     }
     // subtle continuous aerial drift (scales with height, zero on settle so it locks cleanly to CamRig)
     const isSettle = sg.cue === "settle";
     const hang = isSettle ? 0 : Math.max(0, Math.min(1, (dist - 22) / 180));
-    yaw += 0.018 * hang * Math.sin(this.clock * 0.45);
-    pitch += 0.006 * hang * Math.sin(this.clock * 0.63 + 1.2);
+    yaw += 0.012 * hang * Math.sin(this.clock * 0.42);
+    pitch += 0.004 * hang * Math.sin(this.clock * 0.58 + 1.2);
     const cp = Math.cos(pitch);
     const pos = this._pos.set(
       f.x + Math.sin(yaw) * cp * dist,
@@ -416,11 +415,10 @@ export class Travel {
     // altitude factor (0 at ground, 1 at satellite height)
     const alt = Math.max(0, Math.min(1, (pos.y - 12) / 170));
     this.alt = alt;
-    // optical lens distortion + camera roll springs (fixed 120 Hz substep for frame-rate independence)
-    // preserves subtle satellite wide-angle curvature at altitude + crisp inhale before cuts + punchy snap on every cut
-    const baseLens = isSettle ? 0 : 0.085 * alt * alt - 0.21 * riseP * riseP;
-    const lensK = isSettle ? 360 : 290, lensC = isSettle ? 30 : 17;
-    const rollK = isSettle ? 220 : 140, rollC = isSettle ? 24 : 13;
+    // critically damped optical lens distortion + camera roll springs (zeta >= 1.0: zero overshoot/bounce!)
+    const baseLens = isSettle ? 0 : 0.068 * alt * alt - 0.075 * riseP * riseP;
+    const lensK = isSettle ? 320 : 200, lensC = isSettle ? 38 : 29.5;
+    const rollK = isSettle ? 180 : 110, rollC = isSettle ? 28 : 22.5;
     this._acc = Math.min(0.1, (this._acc || 0) + dt);
     while (this._acc >= SPRING_H) {
       this._acc -= SPRING_H;
@@ -430,7 +428,7 @@ export class Travel {
       F.roll += F.rollV * SPRING_H;
     }
     // clamp lens spring inside edge-safe optical window
-    F.lens = Math.max(-0.44, Math.min(0.48, F.lens));
+    F.lens = Math.max(-0.38, Math.min(0.42, F.lens));
 
     const hadPrev = this._hasPrev;
     const prevX = hadPrev ? this._prevPos.x : pos.x;
@@ -441,12 +439,12 @@ export class Travel {
 
     cam.position.copy(pos);
     cam.lookAt(f);
-    const totalRoll = F.roll * 0.45 + bankRoll;
+    const totalRoll = F.roll * 0.4 + bankRoll;
     if (Math.abs(totalRoll) > 1e-4) cam.rotateZ(totalRoll);
     if (F.shake > 0.01 && !isSettle) {
-      const sh = F.shake * F.shake * 0.0065, c = this.clock;
-      cam.rotateX(sh * Math.sin(c * 31));
-      cam.rotateY(sh * Math.sin(c * 23 + 1.7));
+      const sh = F.shake * F.shake * 0.0045, c = this.clock;
+      cam.rotateX(sh * Math.sin(c * 29));
+      cam.rotateY(sh * Math.sin(c * 21 + 1.7));
     }
     this.clock += dt;
 
@@ -492,18 +490,18 @@ export class Travel {
 
     F.flash = Math.max(0, F.flash - dt * 5.2);
     F.ab = Math.max(0, F.ab - dt * 4.2);
-    F.fovK = Math.max(0, F.fovK - dt * 3.8);
-    F.fov += (F.fovK - F.fov) * decay(24, dt);
+    F.fovK = Math.max(0, F.fovK - dt * 4.4);
+    F.fov += (F.fovK - F.fov) * decay(22, dt);
     F.expo = Math.max(0, F.expo - dt * 6.0);
     F.tear = Math.max(0, F.tear - dt * 10.0);
     F.stat = Math.max(0, F.stat - dt * 7.8);
     F.zoom = Math.max(0, F.zoom - dt * 5.0);
     F.streak -= F.streak * decay(8.5, dt);
-    F.shake = Math.max(0, F.shake - dt * 4.4);
+    F.shake = Math.max(0, F.shake - dt * 5.0);
 
-    // crisp FOV punch on every cut + subtle aerial wide-angle feel at satellite height
+    // crisp, firm FOV punch (no rubbery zoom-bounce) + subtle aerial wide-angle feel at satellite height
     const baseFov = this.rig.baseFov || 70;
-    const fov = baseFov - 13 * F.fov * F.fov + (isSettle ? 0 : 5.0 * alt);
+    const fov = baseFov - 6.5 * F.fov * F.fov + (isSettle ? 0 : 4.2 * alt);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (this.setFog) this.setFog(alt);
     this.apply();
