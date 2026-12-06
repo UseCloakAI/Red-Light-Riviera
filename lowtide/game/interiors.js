@@ -11,6 +11,7 @@ import { flat } from "./ps1.js?v=dev";
 import { Nav, Routines } from "./routines.js?v=dev";
 import { Body, ss, SIT_DOWN, STAND_UP } from "./body.js?v=dev";
 import { shotgunModel } from "./weapons.js?v=dev";
+import { difficulty } from "./dispatch.js?v=dev";
 
 const CHANNELS = [
   { n: 2, name: "WMK 6", list: ["news", "cola"] },
@@ -510,10 +511,14 @@ export class Interiors {
     if (this.hud && this.hud.searching) this.hud.searching(false);
     if (!I.breachStarted) {
       I.breachStarted = true;
-      I.breachT = n >= 2 ? (14 + I.R() * 4) : (18 + I.R() * 4);
-      I.breachWave = 0;
+      I.breachT = this.responseTime(I, n);
+      I.breachWave = 0; I.breachT0 = I.breachT;
       const place = I.e.name || LABEL[I.kind] || "building";
-      if (this.hud) {
+      if (I.kind === "bank") {   // the bank: a real response, with the ETA on the radio and the sirens closing in
+        I.approach = this.sfx.siren ? this.sfx.siren() : null;
+        const eta = I.breachT > 75 ? "a minute and a half" : I.breachT > 50 ? "about a minute" : "under a minute";
+        if (this.hud) this.hud.subtitle(`MKPD Radio: ${wasWanted ? "Suspect inside" : "Robbery call at"} ${place}. Units responding, ETA ${eta}.`, { priority: true });
+      } else if (this.hud) {
         this.hud.subtitle(
           wasWanted
             ? `MKPD Radio: Suspect still inside ${place}. Breach squad en route!`
@@ -804,28 +809,74 @@ export class Interiors {
     }
   }
 
+  // how long until the breach team is at the door. Most places: 14-22 s. The bank: a real response that varies
+  // every time (difficulty, how hot the call is, and luck), from about 35 s to a minute and a half
+  responseTime(I, n) {
+    if (I.kind !== "bank") return n >= 2 ? (14 + I.R() * 4) : (18 + I.R() * 4);
+    const easy = difficulty().name === "Easy";
+    let t = easy ? 50 + Math.random() * 40 : 35 + Math.random() * 30;
+    if (n >= 3) t *= 0.8;
+    if (n >= 4) t *= 0.85;
+    if (Math.random() < 0.15) t *= 1.3;   // a unit tied up across town
+    return t;
+  }
+  // the front door goes in: a flashbang's bang and flash, the door thrown open, the doorway left gaping
+  breachDoor() {
+    const I = this.inside; if (!I || I.doorBreached) return;
+    I.doorBreached = true;
+    const DX = I.doorX, ox = I.ox, oz = I.oz, g = new THREE.Group();
+    const hole = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 2.22), new THREE.MeshBasicMaterial({ color: 0x46546a, toneMapped: false, ...flat() }));
+    hole.position.set(ox + DX, 1.11, oz + 0.13);   // in front of the baked door, its window and push bar g.add(hole);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.18, 0.05).translate(0.6, 1.09, 0), new THREE.MeshLambertMaterial({ color: 0x6a5a48 }));
+    slab.position.set(ox + DX - 0.62, 0, oz + 0.08); slab.rotation.y = -1.75; g.add(slab);
+    this.group.add(g);
+    const P = this.player.pos, d = Math.hypot(P.x - (ox + DX), P.z - (oz + 0.5));
+    if (this.sfx.explosion) this.sfx.explosion(d * 1.5 + 6);
+    if (this.sfx.crash) this.sfx.crash(1);
+    const LOS = this.world.grid.hit(new THREE.Vector3(ox + DX, 1.4, oz + 0.6), new THREE.Vector3(P.x, 1.5, P.z)).t >= 0.95;
+    if (d < 16 && LOS) this.flashbang(1 - d / 16);
+    if (window.LT_PAD && window.LT_PAD.tap) try { window.LT_PAD.tap({ f: 40, f1: 25, a: Math.max(0.3, 1 - d / 20), dur: 0.4, type: "noise" }); } catch (e) { /* */ }
+  }
+  flashbang(k) {
+    const el = this.fbEl || (this.fbEl = Object.assign(document.createElement("div"), { style: "position:fixed;inset:0;background:#fff;pointer-events:none;z-index:25;opacity:0" }));
+    if (!el.parentNode) (this.hud.root || document.body).appendChild(el);
+    el.getAnimations().forEach((a) => a.cancel());
+    el.animate([{ opacity: 0.35 + 0.65 * k }, { opacity: 0.35 + 0.65 * k, offset: 0.15 }, { opacity: 0 }], { duration: 1200 + 2600 * k, easing: "ease-out" });
+  }
   spawnBreachSquad() {
     const I = this.inside; if (!I || !this.police || !this.police.cops) return;
     const want = this.police.level >= 3 ? 3 : 2;
     const avail = this.police.cops.filter((c) => !c.dead && !c.breachCop).slice(0, want);
     if (!avail.length) return;
     I.breachWave = (I.breachWave || 0) + 1;
+    if (I.approach) { I.approach.stop(); I.approach = null; }
+    // the bank: the door gets breached and they come through it one after another
+    if (I.kind === "bank") {
+      const first = !I.doorBreached;
+      if (first) this.breachDoor(); else if (this.sfx.door) this.sfx.door();
+      if (this.hud) this.hud.subtitle(first ? "MKPD: Breach, breach, breach! Police! Hands up!" : "MKPD: Second team coming in!", { priority: true });
+      I.breachQueue = avail.map((cop, idx) => ({ cop, idx, t: (first ? 0.7 : 0.2) + idx * (0.45 + Math.random() * 0.3) }));
+      for (const c of avail) c.breachCop = true;   // spoken for while they wait at the door
+      return;
+    }
     if (this.sfx.door) this.sfx.door();
     if (this.hud) this.hud.subtitle("MKPD: Police! Hands up! Drop the weapon!", { priority: true });
-    avail.forEach((cop, idx) => {
-      cop.breachCop = true; cop.inUse = true; cop.indoors = true;
-      cop.hp = this.police.level >= 4 ? 150 : 110;
-      cop.dead = false; cop.incap = false; cop.down = 0;
-      cop.fireT = 0.75 + idx * 0.4;
-      cop.breachPath = null; cop.breachPi = 0; cop.breachRepathT = 0;
-      const off = idx === 0 ? -0.55 : idx === 1 ? 0.55 : 0;
-      cop.h.group.position.set(I.exit.x + off, 0, I.exit.z + 0.85 + (idx === 2 ? 0.5 : 0));
-      cop.h.group.rotation.y = 0;
-      cop.h.group.visible = true;
-      if (idx === 0 && this.say) this.say("MKPD! Police! Drop the weapon!", cop);
-      this.breachCops.push(cop);
-      this.people.push(cop);
-    });
+    avail.forEach((cop, idx) => this.enterBreachCop(cop, idx, false));
+  }
+  enterBreachCop(cop, idx, inDoor) {
+    const I = this.inside; if (!I) return;
+    cop.breachCop = true; cop.inUse = true; cop.indoors = true;
+    cop.hp = this.police.level >= 4 ? 150 : 110;
+    cop.dead = false; cop.incap = false; cop.down = 0;
+    cop.fireT = 0.75 + idx * 0.4;
+    cop.breachPath = null; cop.breachPi = 0; cop.breachRepathT = 0;
+    const off = inDoor ? (idx % 2 ? 0.3 : -0.3) : idx === 0 ? -0.55 : idx === 1 ? 0.55 : 0;
+    cop.h.group.position.set(I.exit.x + off, 0, inDoor ? I.oz + 0.4 : I.exit.z + 0.85 + (idx === 2 ? 0.5 : 0));
+    cop.h.group.rotation.y = 0;
+    cop.h.group.visible = true;
+    if (idx === 0 && this.say) this.say("MKPD! Police! Drop the weapon!", cop);
+    this.breachCops.push(cop);
+    this.people.push(cop);
   }
 
   /* ---------------- convenience-store hold-ups (phase 2) ----------------
@@ -1214,6 +1265,8 @@ export class Interiors {
     if (this.tone) { this.tone.stop(); this.tone = null; }
     if (this.inside && this.inside.bell) { this.inside.bell.stop(); this.inside.bell = null; }
     if (this.inside && this.inside.alarmSfx) { this.inside.alarmSfx.stop(); this.inside.alarmSfx = null; }
+    if (this.inside && this.inside.approach) { this.inside.approach.stop(); this.inside.approach = null; }
+    if (this.inside && this.inside.breachQueue) { for (const q of this.inside.breachQueue) q.cop.breachCop = false; this.inside.breachQueue = null; }
     if (this.sfx && this.sfx.stopHospitalPa) this.sfx.stopHospitalPa();
     this.rm = null; this.clerkGun = null; this.grab = null;
     if (this.heist) this.heist.clearRoom();
@@ -1424,11 +1477,19 @@ export class Interiors {
     }
 
     // Countdown for MKPD Breach Squad (plus backup wave if all breach cops are downed while still wanted)
+    if (I.breachQueue && I.breachQueue.length) {   // the bank's team, through the breached door one at a time
+      for (let i = I.breachQueue.length - 1; i >= 0; i--) { const q = I.breachQueue[i]; if ((q.t -= dt) <= 0) { I.breachQueue.splice(i, 1); this.enterBreachCop(q.cop, q.idx, true); } }
+    }
+    if (I.approach && I.breachT0) {   // the sirens close in over the last 40 s
+      const k = Math.max(0, Math.min(1, 1 - I.breachT / Math.min(40, I.breachT0)));
+      I.approach.set(30 + (1 - k) * 600, I.breachT < 40 || k > 0);
+      if (!I.stackSaid && I.breachT < 6 && I.breachT > 0) { I.stackSaid = true; if (this.hud) this.hud.subtitle("MKPD Radio: On scene. Stacking up on the front door.", { priority: true }); }
+    }
     if (I.breachStarted && this.police && this.police.level > 0) {
-      const liveBreach = this.breachCops.some((c) => !c.dead && !c.incap && !(c.down > 0));
+      const liveBreach = this.breachCops.some((c) => !c.dead && !c.incap && !(c.down > 0)) || !!(I.breachQueue && I.breachQueue.length);
       if (!liveBreach) {
         if (I.breachT <= 0 && this.breachCops.length > 0 && (I.breachWave || 0) < 3) {
-          I.breachT = 18;
+          I.breachT = I.kind === "bank" ? 20 + Math.random() * 20 : 18;
           if (this.hud) this.hud.subtitle("MKPD Radio: Officers down inside! Backup breach team en route!", { priority: true });
         }
         I.breachT -= dt;
