@@ -1,11 +1,17 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": [
-      "Bank overhaul: Keys Federal has a locked staff hallway (snap gun mini-game) with the vault across from it and a security office, a vault drill mini-game, tellers who phone the police when they see you, a hallway guard with a two-second alarm clock over his head, a real alarm with sirens, cash grab animations and a visible bag. Delete the camera footage on the office PC, or the bank's automated line reads your description over the police radio. New icons under the stars show when police have your description or you're on camera. Cutting the power is gone."
-    ]
+    "notes": []
   },
   "releases": [
+    {
+      "version": "0.3.0-alpha",
+      "date": "2026-12-06",
+      "title": "Bank overhaul",
+      "notes": [
+        "Bank overhaul: Keys Federal has a locked staff hallway (snap gun mini-game) with the vault across from it and a security office, a vault drill mini-game, tellers who phone the police when they see you, a hallway guard with a two-second alarm clock over his head, a real alarm with sirens, cash grab animations and a visible bag. Delete the camera footage on the office PC, or the bank's automated line reads your description over the police radio. New icons under the stars show when police have your description or you're on camera. Cutting the power is gone."
+      ]
+    },
     {
       "version": "0.2.0-alpha",
       "date": "2026-12-04",
