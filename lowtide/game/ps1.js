@@ -272,20 +272,20 @@ export function makeBlit() {
           // night from altitude: open the exposure up and lift the floor so the island grid reads
           float lm = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
           c.rgb = c.rgb * (1.0 + uLift * mix(1.25, 0.05, smoothstep(0.04, 0.4, lm))) + vec3(0.007, 0.012, 0.019) * uLift;
-          // GTA V cut exposure bloom + luminous brand-tinted flash wash (never a flat white card)
+          // GTA V cut exposure bloom + unmistakable Offshore-tinted flash wash
           float rFall = 1.0 - smoothstep(0.0, 0.95, dot(dc, dc) * 2.1);
-          c.rgb *= 1.0 + uExpo * 1.65;
-          c.rgb += mix(vec3(0.92, 0.97, 1.0), uSwitchTint, 0.52) * uExpo * (0.09 + 0.16 * rFall);
-          // crisp 90ms satellite switch scan-shimmer & static pulse on cut frames only
+          c.rgb *= 1.0 + uExpo * 1.85;
+          c.rgb += mix(vec3(0.92, 0.97, 1.0), uSwitchTint, 0.62) * uExpo * (0.15 + 0.24 * rFall);
+          // crisp 120ms satellite switch scan-shimmer & static pulse on cut frames only
           if (uStatic > 0.001) {
-            float scan = 0.5 + 0.5 * sin(gl_FragCoord.y * 1.65 + uTime * 90.0);
-            float n = grain(gl_FragCoord.xy * 0.5, uTime * 3.0);
-            c.rgb *= 1.0 - uStatic * 0.14 * scan;
-            c.rgb += mix(vec3(0.85, 0.95, 1.0), uSwitchTint, 0.45) * (n * uStatic * 0.22);
+            float scan = 0.5 + 0.5 * sin(gl_FragCoord.y * 1.45 + uTime * 95.0);
+            float n = grain(gl_FragCoord.xy * 0.45, uTime * 3.0);
+            c.rgb *= 1.0 - uStatic * 0.20 * scan;
+            c.rgb += mix(vec3(0.85, 0.96, 1.0), uSwitchTint, 0.55) * (n * uStatic * 0.34);
           }
         }
-        vec3 flashCol = uTravel > 0.5 ? mix(vec3(0.96, 0.99, 1.0), uSwitchTint, 0.36) * 1.18 : vec3(1.0, 0.97, 0.93) * 1.15;
-        c.rgb = mix(c.rgb, flashCol, uFlash * 0.75);
+        vec3 flashCol = uTravel > 0.5 ? mix(vec3(0.94, 0.99, 1.0), uSwitchTint, 0.46) * 1.25 : vec3(1.0, 0.97, 0.93) * 1.15;
+        c.rgb = mix(c.rgb, flashCol, clamp(uFlash * 0.72, 0.0, 0.68));
         gl_FragColor = vec4(c.rgb, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

@@ -1351,41 +1351,41 @@
        tension going up (D2 -> F2 -> A2) and resolves back home on descent. */
     switchHop: function (up, k) {
       if (!ctx) return; var t = now(), idx = Math.max(0, Math.min(2, k || 0));
-      var lvl = [0.88, 0.96, 1.06][idx], bus = G(lvl), sh = ctx.createWaveShaper(); sh.curve = SAT2;
-      chain(bus, sh, B.sfx); send(bus, hall, 0.34); send(bus, street(), up ? 0.14 * (1 - idx * 0.3) : 0.22);
-      // 1. crisp shutter-gate + brief satellite static snap (clean, never sci-fi)
-      var snap = noise("white", t, 0.045), sb = F("bandpass", up ? 2700 + idx * 350 : 2400 - idx * 200, 1.5), sg = G(0);
-      perc(sg, t, 0.0005, 0.52, 0.022); chain(snap, sb, sg, bus);
-      var tick = noise("white", t, 0.025), th = F("highpass", 6200, 0.7), tg = G(0);
-      perc(tg, t + 0.004, 0.0004, 0.18, 0.014); chain(tick, th, tg, bus);
-      // 2. iconic GTA V deep pitch-dropping sub thump (tight 0.44s body so the 3 beats groove cleanly)
-      var f0 = up ? 116 - idx * 8 : 94 + idx * 8, f1 = up ? 42 - idx * 3 : 36 - (2 - idx) * 2;
-      var o = O("sine", f0, t), o2 = O("triangle", f0 * 2, t), og = G(0), od = ctx.createWaveShaper(); od.curve = SAT2;
-      o.frequency.exponentialRampToValueAtTime(f1, t + 0.34);
-      o2.frequency.exponentialRampToValueAtTime(f1 * 2, t + 0.18);
-      var o2g = G(0.28); chain(o2, o2g, od); chain(o, od, og, bus); perc(og, t, 0.0025, 1.18, 0.46); send(og, mverb, 0.2);
-      o.start(t); o.stop(t + 0.56); o2.start(t); o2.stop(t + 0.3);
-      var bn = noise("brown", t, 0.42), bl = F("lowpass", 480, 0.85), bg = G(0);
-      bl.frequency.exponentialRampToValueAtTime(92, t + 0.34); perc(bg, t, 0.0025, 0.65, 0.34); chain(bn, bl, bg, bus);
-      // 3. wide stereo camera-zoom air whoosh: opens higher as you climb into the clouds, closes down on descent
-      [-0.65, 0.65].forEach(function (pan, j) {
-        var n = noise("pink", t, 0.65), bp = F("bandpass", up ? 280 + idx * 90 + j * 110 : 3400 + idx * 450 - j * 450, 1.35), g = G(0);
-        bp.frequency.exponentialRampToValueAtTime(up ? 2300 + idx * 950 + j * 420 : 210 + j * 55, t + 0.38);
-        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.38, t + 0.055); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.52);
-        var p = P(pan * (up ? 1 : -1)); p.pan.linearRampToValueAtTime(-pan * 0.35, t + 0.48); chain(n, bp, p, g, bus);
+      var lvl = [0.94, 1.02, 1.12][idx], bus = G(lvl), sh = ctx.createWaveShaper(); sh.curve = SAT2;
+      chain(bus, sh, B.sfx); send(bus, hall, 0.36); send(bus, street(), up ? 0.16 * (1 - idx * 0.3) : 0.24);
+      // 1. iconic GTA V "KSHH" shutter + crisp broadband static snap (clearly audible on all speakers)
+      var snap = noise("white", t, 0.095), sb = F("bandpass", up ? 2400 + idx * 420 : 2100 - idx * 200, 1.05), sg = G(0);
+      perc(sg, t, 0.0005, 0.72, 0.068); chain(snap, sb, sg, bus);
+      var tick = noise("white", t, 0.032), th = F("highpass", 5600, 0.7), tg = G(0);
+      perc(tg, t + 0.003, 0.0004, 0.26, 0.018); chain(tick, th, tg, bus);
+      // 2. iconic GTA V "THOOM" chest-thump: sub sine + speaker-punchy mid-bass body (185->76 Hz)
+      var f0 = up ? 124 - idx * 8 : 98 + idx * 8, f1 = up ? 44 - idx * 3 : 38 - (2 - idx) * 2;
+      var o = O("sine", f0, t), o2 = O("triangle", f0 * 1.85, t), og = G(0), od = ctx.createWaveShaper(); od.curve = SAT2;
+      o.frequency.exponentialRampToValueAtTime(f1, t + 0.32);
+      o2.frequency.exponentialRampToValueAtTime(f1 * 1.85, t + 0.16);
+      var o2g = G(0.46); chain(o2, o2g, od); chain(o, od, og, bus); perc(og, t, 0.002, 1.24, 0.44); send(og, mverb, 0.22);
+      o.start(t); o.stop(t + 0.54); o2.start(t); o2.stop(t + 0.26);
+      var bn = noise("brown", t, 0.40), bl = F("lowpass", 560, 0.85), bg = G(0);
+      bl.frequency.exponentialRampToValueAtTime(105, t + 0.32); perc(bg, t, 0.002, 0.76, 0.32); chain(bn, bl, bg, bus);
+      // 3. wide stereo camera-zoom air whoosh: sweeps up into the clouds, plunges down on descent
+      [-0.68, 0.68].forEach(function (pan, j) {
+        var n = noise("pink", t, 0.58), bp = F("bandpass", up ? 320 + idx * 100 + j * 110 : 3500 + idx * 450 - j * 450, 1.25), g = G(0);
+        bp.frequency.exponentialRampToValueAtTime(up ? 2500 + idx * 950 + j * 420 : 220 + j * 55, t + 0.35);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.42, t + 0.04); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+        var p = P(pan * (up ? 1 : -1)); p.pan.linearRampToValueAtTime(-pan * 0.35, t + 0.44); chain(n, bp, p, g, bus);
       });
-      var air = noise("white", t, 0.42), ah = F("highpass", 4800, 0.7), ag = G(0);
-      ag.gain.setValueAtTime(0.0001, t); ag.gain.exponentialRampToValueAtTime(0.065 + idx * 0.025, t + 0.035); ag.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+      var air = noise("white", t, 0.38), ah = F("highpass", 4600, 0.7), ag = G(0);
+      ag.gain.setValueAtTime(0.0001, t); ag.gain.exponentialRampToValueAtTime(0.085 + idx * 0.03, t + 0.025); ag.gain.exponentialRampToValueAtTime(0.0001, t + 0.30);
       chain(air, ah, ag, bus);
-      // 4. understated D-minor tonal tension pulse (climbs D2 -> F2 -> A2 going up, drops back on descent)
+      // 4. unmistakable D-minor cinematic switch pulse (climbs D2 -> F2 -> A2 going up, drops back on descent)
       var notes = [38, 41, 45], root = notes[idx];
-      var sl = F("lowpass", 880 + idx * 140, 1.1), stg = G(0);
-      sl.frequency.exponentialRampToValueAtTime(210, t + 0.55);
-      [0, 7, 12].forEach(function (iv, m) {
-        var so = O(m === 2 ? "triangle" : "sawtooth", mtof(root + iv), t);
-        so.detune.value = (rnd() - 0.5) * 12; chain(so, sl); so.start(t); so.stop(t + 0.62);
+      var sl = F("lowpass", 1050 + idx * 180, 1.15), stg = G(0);
+      sl.frequency.exponentialRampToValueAtTime(240, t + 0.52);
+      [0, 7, 12, 15].forEach(function (iv, m) {
+        var so = O(m >= 2 ? "triangle" : "sawtooth", mtof(root + iv), t);
+        so.detune.value = (rnd() - 0.5) * 12; chain(so, sl); so.start(t); so.stop(t + 0.58);
       });
-      perc(stg, t, 0.008, 0.095, 0.52); chain(sl, stg, bus); send(stg, mverb, 0.42);
+      perc(stg, t, 0.006, 0.135, 0.48); chain(sl, stg, bus); send(stg, mverb, 0.45);
     },
     // tight pre-cut reversed air inhale: swells cleanly and gates dead 8 ms before the beat lands
     switchRise: function (dur, up) {
