@@ -410,12 +410,14 @@ export class Gore {
     // a raw end on the piece where it came away
     const cap = this.stump(spec.stump * 0.9); cap.rotation.x = Math.PI; cap.position.y = -0.008; kept.add(cap);
     c.updateMatrixWorld(true);
+    // kept shifted toward root when root.scale shrank to 0.001; center c on kept's actual world position so the piece sits exactly on P.a
+    const keptAt = new THREE.Vector3().setFromMatrixPosition(kept.matrixWorld);
     // two points: the cut, and the far end (the fingertips, the toes, the crown)
     const a = cutAt.clone(), b = new THREE.Vector3();
     if (spec.end) b.setFromMatrixPosition(spec.end(pd.B).matrixWorld);
     else { const nk = new THREE.Vector3().setFromMatrixPosition(pd.B.neck.matrixWorld); b.copy(a).addScaledVector(a.clone().sub(nk).normalize(), 0.22); }
     if (b.distanceToSquared(a) < 1e-4) b.copy(a).add(new THREE.Vector3(0, 0.2, 0));
-    const holder = new THREE.Group(); holder.position.copy(a); c.position.sub(a); holder.add(c); this.scene.add(holder);
+    const holder = new THREE.Group(); holder.position.copy(a); c.position.sub(keptAt); holder.add(c); this.scene.add(holder);
     const v = (o.vel ? o.vel.clone() : new THREE.Vector3()).addScaledVector(dir.clone().setY(Math.max(0.25, dir.y)).normalize(), o.speed ?? 3.2);
     const P = { holder, clone: c, pd, part: o.part || (spec.end ? "limb" : "head"), a, b, oa: a.clone().addScaledVector(v, -PH), ob: b.clone().addScaledVector(v, -PH).add(new THREE.Vector3((Math.random() - 0.5) * 0.04, -0.02, (Math.random() - 0.5) * 0.04)),
       L: a.distanceTo(b), axis: b.clone().sub(a).normalize(), roll: (Math.random() - 0.5) * 14, life: 120, drip: 0, splat: false, head: !spec.end, torso: o.part === "torso", acc: 0, stowedIn: null };

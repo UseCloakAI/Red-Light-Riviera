@@ -889,13 +889,23 @@ export async function spawnPeds(scene, world, o = {}) {
             return wasDead ? "body" : "dead";
           }
         }
-        // hacking a corpse repeatedly: auto-sever any remaining intact limb progressively, or carve deep slash wounds & fling meat/bone gibs
+        // lethal machete strike to torso/pelvis: take an arm off on the killing blow
+        if (!wasDead && cut && pd.hp - hit.damage <= 0 && (zone === "chest" || zone === "pelvis")) {
+          pd.hp = 0; die(pd, { ...hit, zone, force: 2.8 });
+          if (Math.random() < 0.8) scream(pd, true);
+          const arm = R() < 0.5 ? "armL" : "armR";
+          if (gore.sever(pd, arm, "root", { dir: hit.dir, fx: this.fx, speed: 2.8 })) {
+            if (hit.byPlayer && o.onGore) o.onGore(pd, "limb_sever", pd.hackCount || 1);
+          }
+          return "dead";
+        }
+        // hacking a corpse repeatedly: cleanly sever the next intact limb/head/torso on every chop, then carve deep slash wounds & gibs
         if (wasDead && gore) {
           if (cut) {
             const cuts = pd.cuts || {};
             const order = pd.bisected ? ["legL", "legR"] : ["armL", "armR", "legL", "legR", "head", "torso"];
             const nextPart = order.find((p) => p === "head" ? !pd.headless : p === "torso" ? !pd.bisected : cuts[p] !== "root");
-            if (nextPart && gore.sever(pd, nextPart, nextPart === "head" || nextPart === "torso" ? "root" : "distal", { dir: hit.dir, fx: this.fx, speed: 2.5 })) {
+            if (nextPart && gore.sever(pd, nextPart, "root", { dir: hit.dir, fx: this.fx, speed: 2.8 })) {
               if (pd.rag) { pd.rag.impulse(hit.point, hit.dir, 2.8, zone); pd.rag.sleep = 0; }
               if (hit.byPlayer && o.onGore) o.onGore(pd, nextPart === "torso" ? "torso_bisect" : nextPart === "head" ? "blade_decap" : "limb_sever", pd.hackCount || 1);
               return "body";
