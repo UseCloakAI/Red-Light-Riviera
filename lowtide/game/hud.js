@@ -471,6 +471,17 @@ export class Hud {
     el.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none", offset: 0.12 }, { opacity: 1, transform: "none", offset: 0.8 }, { opacity: 0, transform: "none" }],
       { duration: 4200, easing: "cubic-bezier(.16,1,.3,1)", fill: "forwards" });
   }
+  // under the stars: the police have your description (person) / the bank's cameras have you (camera)
+  wantedFlags(desc, cam) {
+    const r = this.flagsEl || (this.flagsEl = this.root.querySelector(".wflags")); if (!r) return;
+    const k = (desc ? 1 : 0) | (cam ? 2 : 0); if (k === this._flags) return;
+    const was = this._flags || 0; this._flags = k;
+    for (const [cls, bit] of [["wf-desc", 1], ["wf-cam", 2]]) {
+      const el = r.querySelector("." + cls); if (!el) continue;
+      el.hidden = !(k & bit);
+      if ((k & bit) && !(was & bit)) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
+    }
+  }
   // wanted: the stars flash while they've lost sight of you; the search area on the radar; cop blips
   searching(on) { this.starsEl.classList.toggle("search", !!on); }
   searchArea(a) { this.search = a; }
