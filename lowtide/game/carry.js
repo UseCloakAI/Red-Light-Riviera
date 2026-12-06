@@ -52,51 +52,174 @@ export class Carry {
   // free: on foot and nothing else has the controls (not driving, talking, in a menu, down)
   update(dt, input, free) {
     this.tickFlying(dt);
+    this.syncStowed();
     const H0 = this.held;
-    if (H0 && H0.kind === "body" && !(H0.pd.dead && H0.pd.rag && H0.pd.h.group.visible)) this.release(true);
+    if (H0 && H0.kind === "body" && !((H0.pd.dead || H0.pd.ko || H0.pd.incap) && H0.pd.rag && H0.pd.h.group.visible)) this.release(true);
     if (H0 && H0.kind === "part" && !(this.gore.parts || []).includes(H0.P)) { this.held = null; this.player.burden = 0; }
     if (!free) { if (this.held) this.drop(); this.showPrompt(null); return false; }
     const h = this.held;
     if (h) {
-      this.showPrompt(null);
+      // animated stowing into a car trunk (body or severed part)
+      if (h.stow) {
+        this.showPrompt(null);
+        const st = h.stow; st.t += dt;
+        const tp = this.trunkPos(st.car);
+        this.player.aimYaw = Math.atan2(tp.x - this.player.pos.x, tp.z - this.player.pos.z);
+        input.keys.delete("Mouse0");
+        if (st.t >= st.dur) this.finishStow();
+        return true;
+      }
       // face where you're throwing during the wind-up; otherwise walk where you like
       if (this.throwT > 0) { this.camera.getWorldDirection(_d); this.player.aimYaw = Math.atan2(_d.x, _d.z); } else this.player.aimYaw = null;
+      // near a car trunk with space? offer [E] Stow in trunk
+      const tr = this.nearTrunk(h.kind === "body" ? "body" : "part");
       if (h.kind === "part") {
-        if (this.throwT > 0) { this.throwT += dt; if (this.throwT >= 0.2) this.throwPart(); return true; }
+        if (this.throwT > 0) { this.showPrompt(null); this.throwT += dt; if (this.throwT >= 0.2) this.throwPart(); return true; }
+        if (tr) {
+          this.showPrompt({ kind: "stow", at: tr.at, label: "Stow in trunk" });
+          if (input.hit("KeyE")) { h.stow = { car: tr.car, t: 0, dur: 0.4 }; return true; }
+          if (input.hit("Mouse0")) { this.throwT = 1e-4; if (this.sfx.swing) this.sfx.swing("bat", 0); return true; }
+          return true;
+        }
+        this.showPrompt(null);
         if (input.hit("Mouse0") || input.hit("KeyE")) { this.throwT = 1e-4; if (this.sfx.swing) this.sfx.swing("bat", 0); }
         return true;
       }
-      // a body: E sets them down (slowly), nothing else
-      if (h.lower) { h.lower += dt; if (h.lower >= 0.55) this.release(false); return true; }
-      if (input.hit("KeyE")) h.lower = 1e-4;
+      // a body: E stows in trunk if near one, else sets them down slowly
+      if (h.lower) { this.showPrompt(null); h.lower += dt; if (h.lower >= 0.55) this.release(false); return true; }
+      if (tr) {
+        this.showPrompt({ kind: "stow", at: tr.at, label: "Stow in trunk" });
+        if (input.hit("KeyE")) { h.stow = { car: tr.car, t: 0, dur: 0.62 }; return true; }
+      } else {
+        this.showPrompt(null);
+        if (input.hit("KeyE")) h.lower = 1e-4;
+      }
       input.keys.delete("Mouse0");
       return true;
     }
-    // what's in reach
+    // what's in reach (parts, dead/KO/incap bodies, or a car trunk with stowed contents)
     const t = this.find();
     this.offer = t; this.showPrompt(t);
     if (t && input.hit("KeyE")) { this.pick(t); return true; }
     return false;
   }
 
+  // world position of a car's rear trunk lip
+  trunkPos(c) {
+    const hl = (c.S ? c.S.hl : (c.m ? c.m.L / 2 : 2.15)) + 0.12;
+    const belt = c.m && c.m.cab ? c.m.cab.belt : 0.85;
+    const sn = Math.sin(c.a), cs = Math.cos(c.a);
+    return new THREE.Vector3(c.x - sn * hl, (c.y || 0) + belt - 0.08, c.z - cs * hl);
+  }
+  nearTrunk(mode) {
+    if (!this.vehicles) return null;
+    const P = this.player.pos; let best = null, bd = 2.45;
+    for (const c of this.vehicles.all()) {
+      if (c.wreck || c.hidden || !c.m || Math.abs(c.speed || 0) > 2.5 || (c.cop && c.ai)) continue;
+      if (Math.abs(c.x - P.x) > 6 || Math.abs(c.z - P.z) > 6) continue;
+      const tr = c.trunk;
+      if (mode === "body" && tr && tr.bodies.length >= 2) continue;
+      if (mode === "part" && tr && tr.parts.length >= 6) continue;
+      if (mode === "unload" && !(tr && (tr.bodies.length > 0 || tr.parts.length > 0))) continue;
+      const at = this.trunkPos(c), d = Math.hypot(at.x - P.x, at.z - P.z);
+      if (d < bd) { bd = d; best = { car: c, at, d }; }
+    }
+    return best;
+  }
+  finishStow() {
+    const h = this.held; if (!h || !h.stow) return;
+    const car = h.stow.car;
+    car.trunk = car.trunk || { bodies: [], parts: [] };
+    this.held = null; this.player.burden = 0; this.player.aimYaw = null;
+    if (h.kind === "body") {
+      const pd = h.pd;
+      pd.carried = false; pd.stowedIn = car; pd.h.group.visible = false;
+      if (pd.rag) pd.rag.sleep = 10;
+      car.trunk.bodies.push(pd);
+      if (this.sfx.trunk) this.sfx.trunk(); else if (this.sfx.door) this.sfx.door();
+      if (this.on) this.on("stow:body", { pd, car });
+    } else if (h.kind === "part") {
+      const P = h.P;
+      this.gore.stowPiece(P, car);
+      car.trunk.parts.push(P);
+      if (this.sfx.trunk) this.sfx.trunk(); else if (this.sfx.door) this.sfx.door();
+      if (this.on) this.on("stow:part", { P, car });
+    }
+  }
+  // keep stowed bodies synced with their car's location so they never drift or get culled
+  syncStowed() {
+    if (!this.vehicles) return;
+    for (const c of this.vehicles.all()) {
+      const tr = c.trunk; if (!tr) continue;
+      if (c.wreck) { this.ejectTrunk(c); continue; }
+      for (const pd of tr.bodies) {
+        pd.h.group.position.set(c.x, c.y || 0, c.z);
+        if (pd.rag) pd.rag.p[0].set(c.x, (c.y || 0) + 0.5, c.z);
+      }
+    }
+  }
+  // if a car with stowed bodies/parts explodes, eject them cleanly
+  ejectTrunk(c) {
+    const tr = c.trunk; if (!tr) return;
+    c.trunk = null;
+    const tp = this.trunkPos(c);
+    for (const pd of tr.bodies) {
+      pd.stowedIn = null; pd.h.group.visible = true;
+      const out = new THREE.Vector3(Math.random() - 0.5, 0.9, Math.random() - 0.5).normalize();
+      if (pd.rag) {
+        const off = tp.clone().sub(pd.rag.p[0]);
+        for (let i = 0; i < pd.rag.p.length; i++) { pd.rag.p[i].add(off); pd.rag.o[i].copy(pd.rag.p[i]); }
+        pd.rag.sleep = 0;
+      }
+      if (this.peds) this.peds.damage(pd, { point: tp.clone(), dir: out, damage: 9999, from: { x: c.x, z: c.z }, force: 10, blast: true, blastDist: 1.5 });
+    }
+    for (const P of tr.parts) {
+      this.gore.unstowPiece(P, tp.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.3, (Math.random() - 0.5) * 0.4)));
+      this.gore.throwPiece(P, new THREE.Vector3((Math.random() - 0.5) * 6, 4 + Math.random() * 3, (Math.random() - 0.5) * 6), 6);
+    }
+  }
+
   find() {
     const P = this.player.pos; let best = null, bd = Infinity;
     if (this.gore.parts) for (const q of this.gore.parts) {
-      if (q.held) continue;
+      if (q.held || q.stowedIn) continue;
       const mx = (q.a.x + q.b.x) / 2, mz = (q.a.z + q.b.z) / 2, d = Math.hypot(mx - P.x, mz - P.z);
       if (d < REACH_PART && Math.abs(q.a.y - P.y) < 1.6 && d < bd) { bd = d; best = { kind: "part", P: q, at: _v.set(mx, (q.a.y + q.b.y) / 2, mz).clone() }; }
     }
     if (this.peds) for (const pd of this.peds.peds) {
-      if (!pd.dead || !pd.rag || pd.inCar || pd.carried || !pd.h.group.visible) continue;
+      if (!(pd.dead || pd.ko || pd.incap) || !pd.rag || pd.inCar || pd.carried || pd.stowedIn || !pd.h.group.visible) continue;
       // the closest point of the body: hips, chest or knees
       let d = Infinity, at = null;
       for (const i of [RAG.hips, RAG.chest, RAG.knL, RAG.knR]) { const p = pd.rag.p[i], k = Math.hypot(p.x - P.x, p.z - P.z); if (k < d) { d = k; at = p; } }
       if (d < REACH_BODY && Math.abs(pd.rag.p[0].y - P.y) < 1.4 && d + 0.25 < bd) { bd = d + 0.25; best = { kind: "body", pd, at: at.clone() }; }
     }
+    if (!best) {
+      const tr = this.nearTrunk("unload");
+      if (tr) {
+        const nB = tr.car.trunk.bodies.length, nP = tr.car.trunk.parts.length;
+        best = { kind: "unload", car: tr.car, at: tr.at, label: nB > 0 ? "Unload body" : nP > 1 ? "Unload part (" + nP + ")" : "Unload part" };
+      }
+    }
     return best;
   }
 
   pick(t) {
+    if (t.kind === "unload") {
+      const tr = t.car.trunk; if (!tr) return;
+      if (tr.bodies.length > 0) {
+        const pd = tr.bodies.pop();
+        pd.stowedIn = null; pd.carried = true; pd.h.group.visible = true;
+        if (pd.rag) { pd.rag.beh = null; pd.rag.sleep = 0; }
+        this.held = { kind: "body", pd, t: 0, lower: 0 }; this.player.burden = 1;
+        if (this.sfx.trunk) this.sfx.trunk();
+      } else if (tr.parts.length > 0) {
+        const P = tr.parts.pop();
+        this.gore.unstowPiece(P, this.trunkPos(t.car));
+        P.held = true; this.held = { kind: "part", P }; this.throwT = 0;
+        if (this.sfx.trunk) this.sfx.trunk();
+      }
+      return;
+    }
     if (t.kind === "part") {
       t.P.held = true; this.held = { kind: "part", P: t.P }; this.throwT = 0;
       this.flying = this.flying.filter((f) => f.P !== t.P);
@@ -112,6 +235,7 @@ export class Carry {
   // let go (a part just drops; a body slumps off)
   drop() {
     const h = this.held; if (!h) return;
+    if (h.stow) { h.stow = null; this.player.aimYaw = null; }
     if (h.kind === "part") { this.gore.throwPiece(h.P, _v.copy(this.player.vel).multiplyScalar(0.5), 1); this.held = null; this.throwT = 0; }
     else this.release(true);
   }
@@ -136,11 +260,11 @@ export class Carry {
   tickFlying(dt) {
     for (let i = this.flying.length - 1; i >= 0; i--) {
       const f = this.flying[i], P = f.P; f.t += dt;
-      if (f.t > 2.5 || P.held || !(this.gore.parts || []).includes(P)) { this.flying.splice(i, 1); continue; }
+      if (f.t > 2.5 || P.held || P.stowedIn || !(this.gore.parts || []).includes(P)) { this.flying.splice(i, 1); continue; }
       const vx = (P.a.x - P.oa.x) * 60, vy = (P.a.y - P.oa.y) * 60, vz = (P.a.z - P.oa.z) * 60, sp = Math.hypot(vx, vy, vz);
       if (sp < 4.5 || !this.peds) continue;
       for (const pd of this.peds.peds) {
-        if (pd.dead || pd.inCar || pd.carried || f.hit.has(pd) || !pd.h.group.visible) continue;
+        if (pd.dead || pd.inCar || pd.carried || pd.stowedIn || f.hit.has(pd) || !pd.h.group.visible) continue;
         const g = pd.rag ? pd.rag.p[0] : pd.h.group.position;
         let near = false;
         for (const q of [P.a, P.b]) if (Math.hypot(q.x - g.x, q.z - g.z) < 0.5 && q.y > g.y - 0.1 && q.y < g.y + 1.9) near = true;
@@ -163,6 +287,15 @@ export class Carry {
     const pl = this.player, yaw = pl.yaw, f = _f.set(Math.sin(yaw), 0, Math.cos(yaw)), r = _r.set(-f.z, 0, f.x), up = _u;
     const chest = wpos(B.chest, _c);
     if (h.kind === "part") {
+      if (h.stow) {
+        const k = Math.min(1, h.stow.t / h.stow.dur), e = k * k * (3 - 2 * k);
+        const tp = this.trunkPos(h.stow.car);
+        const hand = _t.copy(chest).addScaledVector(r, 0.24 * (1 - e)).addScaledVector(f, 0.18 + 0.35 * e).addScaledVector(up, -0.32).lerp(tp, e * 0.85);
+        ik(B.armR, hand, _p.set(0, -1, 0).addScaledVector(r, 0.8).addScaledVector(f, -0.3));
+        const grip = wpos(B.armR[2], _a), P = h.P, L = P.L;
+        this.gore.placePiece(P, grip, _b.copy(grip).addScaledVector(f, L * 0.7).addScaledVector(up, -L * 0.5));
+        return;
+      }
       // right hand: out to the side and a little forward, or cocked back over the shoulder for a throw
       const k = this.throwT > 0 ? Math.min(1, this.throwT / 0.2) : 0;
       const hand = _t.copy(chest).addScaledVector(r, 0.24 - 0.05 * k).addScaledVector(f, 0.18 - 0.55 * k).addScaledVector(up, -0.32 + 0.72 * k);
@@ -174,27 +307,41 @@ export class Carry {
       else { const dn = _d.copy(up).multiplyScalar(-0.92).addScaledVector(f, 0.3 + k * -0.8).addScaledVector(up, k * 1.6).normalize(); this.gore.placePiece(P, grip, _b.copy(grip).addScaledVector(dn, L)); }
       return;
     }
-    // a body over the shoulder
+    // a body over the shoulder (lowering to ground or stowing into a trunk)
     const pd = h.pd, R = pd.rag; if (!R) return;
     h.t += dt;
     const base = pl.pos;
     const sway = Math.sin(h.t * 5.5) * Math.min(1, pl.speed / 2) * 0.04, bob = Math.abs(Math.sin(h.t * 5.5)) * Math.min(1, pl.speed / 2) * 0.03;
+    const stowK = h.stow ? Math.min(1, h.stow.t / h.stow.dur) : 0;
+    const stowE = stowK * stowK * (3 - 2 * stowK);
+    const tp = h.stow ? this.trunkPos(h.stow.car) : null;
     const k = h.lower ? Math.min(1, h.lower / 0.55) : 0, e = k * k * (3 - 2 * k);
     for (const [name, i] of Object.entries(RAG)) {
       if (R.gone[i]) continue;
       const s = SHOULDER[name], l = LAID[name];
       const ax = base.x + r.x * s[0] + f.x * s[2] + r.x * sway, ay = base.y + s[1] - bob, az = base.z + r.z * s[0] + f.z * s[2] + r.z * sway;
-      const lx = base.x + r.x * l[0] + f.x * l[2], lz = base.z + r.z * l[0] + f.z * l[2], ly = this.world.heightAt(lx, lz) + l[1];
-      const p = R.p[i];
-      p.set(ax + (lx - ax) * e, ay + (ly - ay) * e, az + (lz - az) * e);
-      R.o[i].copy(p).addScaledVector(pl.vel, -H * (1 - k));
+      if (tp) {
+        // slide body smoothly from shoulder into trunk bay
+        const tx = tp.x + r.x * (l[0] * 0.45), ty = tp.y - 0.12, tz = tp.z + r.z * (l[0] * 0.45);
+        R.p[i].set(ax + (tx - ax) * stowE, ay + (ty - ay) * stowE, az + (tz - az) * stowE);
+        R.o[i].copy(R.p[i]);
+      } else {
+        const lx = base.x + r.x * l[0] + f.x * l[2], lz = base.z + r.z * l[0] + f.z * l[2], ly = this.world.heightAt(lx, lz) + l[1];
+        const p = R.p[i];
+        p.set(ax + (lx - ax) * e, ay + (ly - ay) * e, az + (lz - az) * e);
+        R.o[i].copy(p).addScaledVector(pl.vel, -H * (1 - k));
+      }
     }
     for (const [g, pv] of R.pin) { R.p[g].copy(R.p[pv]); R.o[g].copy(R.o[pv]); }
     R.pose(!!pd.headless);
-    // arms: the right wrapped over the backs of their legs, the left steadying their thighs (bending down to set them down)
-    const kn = _t.copy(base).addScaledVector(r, 0.17).addScaledVector(f, 0.2).setY(base.y + 1.38 - 1.0 * e);
+    // arms: wrapped over legs, lowering to ground, or pushing into trunk
+    const kn = tp
+      ? _t.copy(base).addScaledVector(r, 0.17).addScaledVector(f, 0.2 + 0.45 * stowE).setY(base.y + 1.38 - 0.48 * stowE)
+      : _t.copy(base).addScaledVector(r, 0.17).addScaledVector(f, 0.2).setY(base.y + 1.38 - 1.0 * e);
     ik(B.armR, kn, _p.set(0, -1, 0).addScaledVector(r, 0.9));
-    const th = _a.copy(base).addScaledVector(r, 0.02).addScaledVector(f, 0.24).setY(base.y + 1.2 - 0.9 * e);
+    const th = tp
+      ? _a.copy(base).addScaledVector(r, -0.08 * stowE).addScaledVector(f, 0.24 + 0.42 * stowE).setY(base.y + 1.2 - 0.38 * stowE)
+      : _a.copy(base).addScaledVector(r, 0.02).addScaledVector(f, 0.24).setY(base.y + 1.2 - 0.9 * e);
     ik(B.armL, th, _p.set(0, -1, 0).addScaledVector(r, -0.9));
   }
 
@@ -204,8 +351,8 @@ export class Carry {
     _p.set(t.at.x, t.at.y + 0.45, t.at.z).project(this.camera);
     if (_p.z > 1) { el.classList.remove("on"); this.pOn = false; return; }
     el.style.transform = `translate(${((_p.x + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - _p.y) / 2 * innerHeight).toFixed(0)}px)`;
-    const txt = t.kind === "body" ? "Pick up" : t.P.head ? "Pick up head" : "Pick up";
+    const txt = t.label ? t.label : t.kind === "body" ? (t.pd && t.pd.ko ? "Pick up knocked out" : "Pick up") : t.P.head ? "Pick up head" : "Pick up";
     if (this.label.textContent !== txt) this.label.textContent = txt;
-    if (!this.pOn) { el.classList.add("on"); this.pOn = true; if (this.on) this.on("near-" + t.kind); }
+    if (!this.pOn) { el.classList.add("on"); this.pOn = true; if (this.on && (t.kind === "body" || t.kind === "part")) this.on("near-" + t.kind); }
   }
 }

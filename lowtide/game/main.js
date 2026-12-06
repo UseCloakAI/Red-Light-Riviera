@@ -32,6 +32,7 @@ import { NIGHT } from "./nightlights.js?v=dev";
 import { PS1, configure, setPs1Grit, applyPS1, makeBlit, crunch } from "./ps1.js?v=dev";
 import { ROOMS_ON } from "./city/build.js?v=dev";
 import { Heist } from "./heist.js?v=dev";
+import { MentalState } from "./mental.js?v=dev";
 
 // the player: custom low-poly PS1 character (game/human.js); Mixamo fallback only if something unexpected fails
 async function loadCharacter(params) {
@@ -143,6 +144,8 @@ export async function start(o) {
   const vehicles = new Vehicles({ world, player, rig, camera, hud, peds, sfx: o.sfx, prompt: o.hud.querySelector(".prompt"), scene, fx: arsenal.fx, traffic, low: lowLoad });
   // your health; cars and blasts take it
   const life = new Life({ player, world, rig, hud, root: o.hud, blit, sfx: o.sfx, vehicles });
+  const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig });
+  carry.vehicles = vehicles;
   arsenal.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "scared", { pan: panOf(pd) }); };
   // fights: a shove back, a punch landing on you, whether you're down
   arsenal.vehicles = vehicles; arsenal.traffic = traffic;
@@ -184,7 +187,9 @@ export async function start(o) {
     if (vehicles.damage) vehicles.damage.shotAt(hit.point.x, hit.point.z);
   };
   /* ---- what the pause menu shows: stats, the brief (everything said and shown), the clock ---- */
-  const stats = { played: 0, foot: 0, drive: 0, shots: 0, downed: 0, deaths: 0, bills: 0, wrecks: 0, lamps: 0, hydrants: 0, trips: 0, hijacks: 0, maxWanted: 0, busted: 0, copsDowned: 0, headshots: 0 };
+  const stats = { played: 0, foot: 0, drive: 0, shots: 0, downed: 0, deaths: 0, bills: 0, wrecks: 0, lamps: 0, hydrants: 0, trips: 0, hijacks: 0, maxWanted: 0, busted: 0, copsDowned: 0, headshots: 0, disables: 0, defuses: 0, stowed: 0, dismembers: 0 };
+  pedHooks.onDisable = (pd, kind) => { stats.disables++; mental.recordDisable(pd, kind); };
+  pedHooks.onGore = (pd, kind, hackCount) => { stats.dismembers++; mental.recordGore(pd, kind, hackCount); };
   const wrap = (obj, name, fn) => { if (!obj || !obj[name]) return; const f = obj[name].bind(obj); obj[name] = (...a) => { const r = f(...a); fn(...a); return r; }; };
   let interiors = null;
   const shot0 = arsenal.onShot;
@@ -244,6 +249,7 @@ export async function start(o) {
   let heads = 0, nextCine = 1;
   arsenal.onHeadshot = (hit, dir, muzzle, apply) => {
     heads++; stats.headshots++;
+    mental.recordHeadshot(hit.ped);
     if (heads < nextCine || bulletcam.active || travel.active || life.down || vehicles.driving || interiors.inside) return false;
     nextCine = heads + 3 + ((Math.random() * 3) | 0);
     const pd = hit.ped;
@@ -286,22 +292,26 @@ export async function start(o) {
     aim: "Lock-on finds nearby targets when you aim. Nudge up for headshots, aim at limbs to disable, or press {Z} / {C} to switch targets. Adjust targeting in Settings.",
     empty: "Out of rounds. {R} reloads.",
     "near-car": "{E} gets in. Every car on the island is unlocked, apparently.",
-    melee: "Unarmed, click or {F} throws punches. Land three in a row for a knockout. {4} or the wheel gets the bat, {5} the machete.",
-    "equip:melee": "The bat swings wide and hits hard. Click or {F}.",
-    "near-part": "{E} picks it up. Click or {E} again throws it where you're looking.",
-    "near-body": "{E} hoists the body over your shoulder.",
-    "carry:body": "Heavy going: no running, no weapons. {E} sets them down.",
-    "equip:machete": "Put the reticle on the neck and swing to take the head off. Arms and legs come off too, easiest once they're down.",
+    melee: "Unarmed, click or {F} combos punches; right-click throws a heavy knockout blow. {4} gets the bat, {5} the machete.",
+    "equip:melee": "Click or {F} for a 3-hit bat combo; right-click for a heavy knockout swing.",
+    "near-part": "{E} picks it up. Click or {E} throws it, or carry it to a car trunk and press {E} to stow.",
+    "near-body": "{E} hoists the body over your shoulder. Walk to a car trunk to stow them.",
+    "carry:body": "Heavy going: no running, no weapons. {E} sets them down, or stows them in a nearby car trunk.",
+    "stow:body": "Stowed in the trunk. Walk behind the trunk with empty hands and press {E} to unload.",
+    "equip:machete": "Click or {F} to slash, right-click for an overhead cleave. Aim at limbs, neck, or waist to dismember.",
     wanted: "Wanted. Get out of the flashing area on the radar and stay out of sight to lose them. One star, unarmed and still: they'll arrest you.",
     "in-car": "{W} drives, {S} brakes and reverses, {A} {D} steer, {Space} is the handbrake. {E} gets out.",
-    "near-person": "Hold {G} to talk to someone: the camera locks on them, then {Q} greets them and {E} taunts them."
+    "near-person": "Hold {G} to talk to someone: {Q} greets or defuses tense situations, {E} taunts."
   };
   vehicles.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); };
   // the street's small life: bins, litter, people sleeping rough, cats, and talking to people
   const HOLLIS = { female: true, pitch: 1.04, age: 30 };
-  const street = new StreetLife({ scene, world, player, rig, peds, vehicles, sfx: o.sfx || {}, root: o.hud, low: lowLoad, veryLow: veryLowLoad,
+  const street = new StreetLife({ scene, world, player, rig, peds, vehicles, armed: armedNow, sfx: o.sfx || {}, root: o.hud, low: lowLoad, veryLow: veryLowLoad,
     say: (t, pd, mood) => { voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood, { pan: panOf(pd), priority: true, onPlay: () => hud.subtitle(t) }); } });
-  street.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); };
+  street.on = (e, arg) => {
+    if (e === "defuse") { stats.defuses++; mental.recordDefuse(arg); return; }
+    if (TIPS[e]) hud.tipOnce(e, TIPS[e]);
+  };
   try { await street.load(); await street.makePeople(); } catch (e) { console.warn("Offshore: street life failed to load", e); }
   wrap(vehicles, "blast", (x, y, z) => street.blast(x, z));
   // the debug menu: hold 1 2 3 8 9 0 for three seconds
@@ -315,7 +325,11 @@ export async function start(o) {
     say: (t, dist, radio) => { const line = (radio ? "" : "Police drone: ") + t; voice.speak(t, PA, radio ? 0 : (dist || 0), "calm", radio ? { priority: true, onPlay: () => hud.subtitle(line) } : { pa: true, onPlay: () => hud.subtitle(line, { priority: true }) }); } });
   police.drones = drones;
   { const shot1 = arsenal.onShot; arsenal.onShot = (pos, hit) => { shot1(pos, hit); if (!interiors.inside) street.scare(pos.x, pos.z, 35); }; }
-  carry.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); };
+  carry.on = (e) => {
+    if (e === "stow:body") { stats.stowed++; mental.recordStow("body"); }
+    else if (e === "stow:part") { stats.stowed++; mental.recordStow("part"); }
+    if (TIPS[e]) hud.tipOnce(e, TIPS[e]);
+  };
   arsenal.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); if (e === "equip:shotgun") hud.tipOnce("equip:pistol", TIPS["equip:pistol"]); };
   let tipClock = 0;
   const startTips = (dt) => {
@@ -693,14 +707,47 @@ export async function start(o) {
     brief() { return brief; },
     stats() {
       const mi = (m) => (m / 1609.34).toFixed(1) + " mi", tm = (s) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? h + "h " + m + "m" : m + "m " + Math.floor(s % 60) + "s"; };
-      return [["Time on the island", tm(stats.played)], ["On foot", mi(stats.foot)], ["Driven", mi(stats.drive)], ["Fast trips", stats.trips],
-        ["Shots fired", stats.shots], ["People downed", stats.downed], ["Cars wrecked", stats.wrecks], ["Cars taken", stats.hijacks],
+      const ms = mental.getState();
+      return [["Mental state", ms.label + " (" + (ms.score > 0 ? "+" : "") + ms.score + ")"], ["Time on the island", tm(stats.played)], ["On foot", mi(stats.foot)], ["Driven", mi(stats.drive)], ["Fast trips", stats.trips],
+        ["Shots fired", stats.shots], ["People downed", stats.downed], ["Non-lethal disables", stats.disables], ["Pedestrians defused", stats.defuses],
+        ["Headshots", stats.headshots], ["Dismemberments", stats.dismembers], ["Stowed in trunks", stats.stowed], ["Cars wrecked", stats.wrecks], ["Cars taken", stats.hijacks],
         ["Lamp posts flattened", stats.lamps], ["Hydrants burst", stats.hydrants], ["Times dead", stats.deaths], ["Hospital bills", "$" + stats.bills.toLocaleString("en-US")],
-        ["Headshots", stats.headshots], ["Highest wanted", stats.maxWanted ? "\u2605".repeat(stats.maxWanted) : "None"], ["Times arrested", stats.busted], ["Officers downed", stats.copsDowned]];
+        ["Highest wanted", stats.maxWanted ? "\u2605".repeat(stats.maxWanted) : "None"], ["Times arrested", stats.busted], ["Officers downed", stats.copsDowned]];
+    },
+    profile() {
+      // XP & Level derived genuinely from session + saved lifetime XP
+      let baseXp = 0; try { baseXp = parseInt(localStorage.getItem("lowtide_xp_base") || "0", 10) || 0; } catch (e) {}
+      const sessionXp = Math.floor(stats.played * 0.4 + stats.foot * 0.08 + stats.drive * 0.03 + stats.downed * 28 + stats.headshots * 22 + stats.disables * 35 + stats.defuses * 40 + stats.stowed * 20 + stats.hijacks * 15 + stats.trips * 10 + Math.max(0, hud.cash - 4820) * 0.05);
+      const totalXp = baseXp + sessionXp;
+      let level = 1, need = 250, rem = totalXp;
+      while (rem >= need && level < 99) { rem -= need; level++; need = Math.round(250 + (level - 1) * 140); }
+      const ms = mental.getState();
+      const stamina = Math.min(100, Math.round(28 + Math.min(72, stats.foot / 35 + stats.played / 45)));
+      const marksman = Math.min(100, Math.round(20 + Math.min(80, stats.headshots * 6 + stats.shots * 0.4)));
+      const driving = Math.min(100, Math.round(24 + Math.min(76, stats.drive / 60 + stats.hijacks * 4)));
+      const brawling = Math.min(100, Math.round(22 + Math.min(78, stats.disables * 10 + stats.dismembers * 6 + stats.downed * 2)));
+      const composure = Math.max(0, Math.min(100, ms.pct));
+      return {
+        name: "Hollis Vane",
+        area: DISTRICT_NAMES[world.districtAt(player.pos.x, player.pos.z)] || "Vela Keys",
+        cash: "$" + hud.cash.toLocaleString("en-US"),
+        health: Math.round(life.hp ?? 100),
+        armor: Math.round(life.armor ?? 0),
+        level, xp: rem, xpNext: need, xpPct: Math.min(100, Math.round((rem / need) * 100)),
+        mental: ms,
+        attrs: [
+          ["Conditioning", stamina],
+          ["Marksmanship", marksman],
+          ["Driving", driving],
+          ["Close Combat", brawling],
+          ["Composure", composure, ms.color]
+        ],
+        character: (player.human && player.human.p) || o.character || null
+      };
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
     info() { return { calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage }; },
-    rig, world, arsenal, vehicles, traffic, life, gore, carry, homeLife, feel, get peds() { return peds; },
+    rig, world, arsenal, vehicles, traffic, life, gore, carry, mental, homeLife, feel, get peds() { return peds; },
     __gfx: { renderer, scene, camera, THREE },   // for tests and map shots
   };
   window.__offshore = window.__lowtide = api;   // __lowtide kept for older scripts   // handy in the console; tests drive the player through it

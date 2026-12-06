@@ -237,7 +237,7 @@ export class Police {
   crime(kind, at) {
     const P = this.player.pos, x = at ? at.x : P.x, z = at ? at.z : P.z;
     const byCop = this.copSees(x, z, 72, true);
-    const witness = byCop || this.peds.peds.some((pd, i) => !pd.cop && !pd.dead && !pd.incap && (i < this.peds.limit) && pd.h.group.visible && Math.hypot(pd.h.group.position.x - x, pd.h.group.position.z - z) < 45);
+    const witness = byCop || this.peds.peds.some((pd, i) => !pd.cop && !pd.dead && !pd.incap && !pd.ko && !pd.noPoliceCall && !pd.stowedIn && (i < this.peds.limit) && pd.h.group.visible && Math.hypot(pd.h.group.position.x - x, pd.h.group.position.z - z) < 45);
     if (kind === "murder") this.kills++;
     if (kind === "copkill") this.copKills++;
     this.crimeN = (this.crimeN || 0) + 1;
@@ -273,7 +273,7 @@ export class Police {
     let placed = false;
     for (const pd of ws.slice(0, 3)) {
       if (pd.calling || (pd.brave < 0.15 && pd.fear && Math.random() < 0.5)) continue;
-      if (this.peds.call(pd, placed ? null : line, 3.5 + Math.random() * 2.5, () => { if (!pd.dead && !pd.incap && !(pd.down > 0) && (this.level < n)) go(); })) placed = true;
+      if (this.peds.call(pd, placed ? null : line, 3.5 + Math.random() * 2.5, () => { if (!pd.dead && !pd.incap && !pd.ko && !pd.noPoliceCall && !(pd.down > 0) && (this.level < n)) go(); })) placed = true;
       if (placed && Math.random() < 0.6) break;
     }
     if (!placed) this.pending.push({ t: 2 + Math.random(), go });

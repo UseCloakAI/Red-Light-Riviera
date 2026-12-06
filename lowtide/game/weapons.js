@@ -576,33 +576,51 @@ export class Arsenal {
       } else this.hud.reticle(armed ? this.aim : 0, this.spread() * 900, !!this.over, { locked: !!this.lock, zone: hit.ped ? hit.zone : null });
     }
   }
-  /* ---- melee: fists (a jab, a cross, a hook that can put them down) and the bat ---- */
+  /* ---- melee: fists (3-hit combo + heavy haymaker), bat (3-hit combo + heavy knockout), machete (3-hit combo + heavy cleave / corpse hacking) ---- */
   meleeUpdate(dt, input) {
     const bat = !!(this.weapon && this.weapon.melee), P = this.player;
     this.guardT = Math.max(0, this.guardT - dt);
     const press = (input.hit("Mouse0") | input.hit("KeyF")) && !this.wheelOpen;
-    if (press) { if (!this.atk) this.swing(bat); else if (this.atk.t > this.atk.dur * 0.4) this.queued = true; }
+    const heavy = input.hit("Mouse2") && !this.wheelOpen;
+    if (press || heavy) {
+      if (!this.atk) this.swing(bat, heavy);
+      else if (this.atk.t > this.atk.dur * 0.36) this.queued = heavy ? "heavy" : "light";
+    }
     const a = this.atk; if (!a) return;
     a.t += dt;
     // face the target and close the gap during the wind-up
-    if (a.target && !a.target.dead && !a.target.incap && !(a.target.down > 0)) {
+    if (a.target && !a.target.dead && !a.target.incap && !a.target.ko && !(a.target.down > 0)) {
       const g = a.target.h.group.position, dx = g.x - P.pos.x, dz = g.z - P.pos.z, d = Math.hypot(dx, dz) || 1;
       P.aimYaw = Math.atan2(dx, dz);
-      if (a.t < a.dur * a.at && d > a.reach * 0.7) { const st = Math.min(d - a.reach * 0.65, 3.4 * dt); P.pos.x += dx / d * st; P.pos.z += dz / d * st; this.world.grid.resolve(P.pos, 0.32, P.pos.y + 0.35, 1.8); P.pos.y = this.world.heightAt(P.pos.x, P.pos.z); }
+      if (a.t < a.dur * a.at && d > a.reach * 0.68) { const st = Math.min(d - a.reach * 0.62, (a.heavy ? 4.2 : 3.6) * dt); P.pos.x += dx / d * st; P.pos.z += dz / d * st; this.world.grid.resolve(P.pos, 0.32, P.pos.y + 0.35, 1.8); P.pos.y = this.world.heightAt(P.pos.x, P.pos.z); }
     } else P.aimYaw = a.yaw;
     if (!a.done && a.t >= a.dur * a.at) { a.done = true; this.strike(a); }
     if (a.t >= a.dur) {
       this.atk = null; P.aimYaw = null; this.lastEnd = this.clock;
-      if (this.queued) { this.queued = false; this.swing(bat); }
+      if (this.queued) { const q = this.queued; this.queued = false; this.swing(bat, q === "heavy"); }
     }
   }
-  swing(bat) {
-    this.combo = !bat && this.clock - this.lastEnd < 0.45 ? (this.combo % 3) + 1 : 1;
-    const k = this.combo, target = this.meleeTarget(3.2);
+  swing(bat, heavy = false) {
+    this.combo = !heavy && this.clock - this.lastEnd < 0.52 ? (this.combo % 3) + 1 : (heavy ? 3 : 1);
+    const k = this.combo, target = this.meleeTarget(3.4);
     const blade = !!(this.weapon && this.weapon.blade);
-    this.atk = { t: 0, bat, blade, k, target, yaw: this.rig.yaw + Math.PI, done: false,
-      dur: bat ? 0.62 : k === 3 ? 0.5 : 0.34, at: bat ? 0.5 : k === 3 ? 0.48 : 0.42, reach: bat ? 1.95 : 1.4, hand: bat ? "bat" : k === 2 ? "L" : "R" };
-    this.guardT = 3; if (this.sfx.swing) setTimeout(() => { if (this.atk) this.sfx.swing(bat ? "bat" : "fist", 0); }, bat ? 260 : 90);
+    // detect if looking down at a downed/corpse target for downward cleave animation
+    let low = false;
+    if (!target && this.peds) {
+      const P = this.player.pos;
+      for (const q of this.peds.peds) {
+        if (!q.h.group.visible || q.inCar || q.stowedIn) continue;
+        if (!(q.dead || q.incap || q.ko || q.down > 0)) continue;
+        const g = q.rag ? q.rag.p[0] : q.h.group.position;
+        if (Math.hypot(g.x - P.x, g.z - P.z) < (bat ? 2.4 : 1.8)) { low = true; break; }
+      }
+    }
+    const dur = bat ? (heavy ? 0.66 : k === 3 ? 0.58 : blade ? 0.44 : 0.5) : (heavy ? 0.52 : k === 3 ? 0.46 : 0.32);
+    const at = bat ? (heavy ? 0.52 : 0.46) : (heavy ? 0.5 : k === 3 ? 0.46 : 0.4);
+    this.atk = { t: 0, bat, blade, heavy, low, k, target, yaw: this.rig.yaw + Math.PI, done: false,
+      dur, at, reach: bat ? (blade ? 2.15 : 2.05) : 1.5, hand: bat ? "bat" : k === 2 ? "L" : "R" };
+    this.guardT = 3.2;
+    if (this.sfx.swing) setTimeout(() => { if (this.atk) this.sfx.swing(bat ? "bat" : "fist", 0); }, Math.round(dur * at * 520));
     if (k === 1) this.emit(bat ? "swing:bat" : "swing:fist");
   }
   // who you'd swing at: the nearest person roughly where you're looking
@@ -612,7 +630,7 @@ export class Arsenal {
     const eye = new THREE.Vector3(P.x, P.y + 1.2, P.z), to = new THREE.Vector3();
     let best = null, bs = Infinity;
     for (const pd of this.peds.peds) {
-      if (pd.dead || pd.incap || pd.down > 0 || !pd.h.group.visible) continue;
+      if (pd.dead || pd.incap || pd.ko || pd.down > 0 || pd.stowedIn || !pd.h.group.visible) continue;
       const g = pd.h.group.position, dx = g.x - P.x, dz = g.z - P.z, d = Math.hypot(dx, dz);
       if (d > range || d < 1e-3) continue;
       const c = (dx * fx + dz * fz) / d; if (c < 0.35) continue;
@@ -623,12 +641,12 @@ export class Arsenal {
   }
   strike(a) {
     const P = this.player, yaw = P.aimYaw !== null && P.aimYaw !== undefined ? P.aimYaw : P.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw);
-    // a person in reach, in front (including downed/writhing targets)
+    // a person in reach, in front (including downed/writhing/KO/dead targets)
     let pd = null, bd = Infinity;
     if (this.peds) for (const q of this.peds.peds) {
-      if ((q.dead && !a.blade) || !q.h.group.visible || q.inCar) continue;
+      if ((q.dead && !a.blade) || !q.h.group.visible || q.inCar || q.stowedIn) continue;
       const g = q.rag ? q.rag.p[0] : q.h.group.position, dx = g.x - P.pos.x, dz = g.z - P.pos.z, d = Math.hypot(dx, dz);
-      if (d > a.reach + 0.25 || (dx * fx + dz * fz) / (d || 1) < 0.4) continue;
+      if (d > a.reach + 0.35 || (dx * fx + dz * fz) / (d || 1) < 0.32) continue;
       if (d < bd) { bd = d; pd = q; }
     }
     const dir = new THREE.Vector3(fx, 0.12, fz).normalize();
@@ -636,18 +654,21 @@ export class Arsenal {
     let bz = null;
     if (a.blade && this.peds) {
       this.camera.getWorldDirection(_dir); const tr = this.trace(this.camera.position, _dir, 40, true);
-      if (tr.ped && !tr.ped.inCar) { const g = tr.ped.rag ? tr.ped.rag.p[0] : tr.ped.h.group.position; if (Math.hypot(g.x - P.pos.x, g.z - P.pos.z) < a.reach + 0.6) pd = tr.ped; }
+      if (tr.ped && !tr.ped.inCar && !tr.ped.stowedIn) { const g = tr.ped.rag ? tr.ped.rag.p[0] : tr.ped.h.group.position; if (Math.hypot(g.x - P.pos.x, g.z - P.pos.z) < a.reach + 0.7) pd = tr.ped; }
       if (pd) bz = this.bladeZone(pd);
     }
     if (pd && a.blade) {
-      const g = pd.rag ? pd.rag.p[0] : pd.h.group.position, low = pd.down > 0 || !!pd.incap || pd.dead;
+      const g = pd.rag ? pd.rag.p[0] : pd.h.group.position, low = pd.down > 0 || !!pd.incap || !!pd.ko || pd.dead;
       const point = bz ? bz.point : new THREE.Vector3(g.x, g.y + (low ? 0.25 : 1.35), g.z);
-      const cut = new THREE.Vector3(-fz, -0.05, fx).multiplyScalar(Math.random() < 0.5 ? 1 : -1).addScaledVector(dir, 0.6).normalize();
-      const r = this.peds.damage(pd, { point, dir: cut, normal: dir.clone().negate(), damage: WEAPONS.machete.damage, from: P.pos.clone(), byPlayer: true, melee: true, blade: true,
-        zone: bz ? bz.zone : low ? "chest" : "chest", bone: bz ? bz.bone : null, blunt: 1.5, knock: false, force: 3 });
+      const sgn = a.k === 2 ? -1 : 1;
+      const cut = new THREE.Vector3(-fz * sgn, a.heavy || a.k === 3 ? -0.35 : -0.05, fx * sgn).addScaledVector(dir, 0.6).normalize();
+      const dmg = WEAPONS.machete.damage * (a.heavy ? 1.5 : a.k === 3 ? 1.25 : 1);
+      const r = this.peds.damage(pd, { point, dir: cut, normal: dir.clone().negate(), damage: dmg, from: P.pos.clone(), byPlayer: true, melee: true, blade: true, heavy: a.heavy || a.k === 3,
+        zone: bz ? bz.zone : "chest", bone: bz ? bz.bone : null, blunt: a.heavy ? 2.1 : 1.6, knock: false, force: a.heavy ? 4.8 : 3.4 });
       this.bloody = 1;
-      if (this.sfx.punch) this.sfx.punch("bat", 0);
-      this.rig.shake = Math.max(this.rig.shake, 0.35); this.hitStop = 0.08;
+      if (this.sfx.chop) this.sfx.chop(a.heavy || a.k === 3 || pd.dead, 0);
+      else if (this.sfx.punch) this.sfx.punch("bat", 0);
+      this.rig.shake = Math.max(this.rig.shake, a.heavy ? 0.5 : 0.35); this.hitStop = a.heavy ? 0.095 : 0.075;
       if (this.hud.hitmark && r !== "body") this.hud.hitmark(r === "dead", bz && (bz.zone === "head" || bz.zone === "neck"), r === "incap");
       this.peds.alarm(P.pos.x, P.pos.z, 20, true, "fight");
       if (this.onMelee) this.onMelee(pd, r);
@@ -655,13 +676,16 @@ export class Arsenal {
     }
     if (pd && pd.dead) pd = null;
     if (pd) {
-      const g = pd.rag ? pd.rag.p[0] : pd.h.group.position, low = pd.down > 0 || !!pd.incap, point = new THREE.Vector3(g.x, g.y + (low ? 0.25 : a.k === 3 ? 1.5 : 1.35), g.z);
-      const dmg = a.bat ? 48 : a.k === 3 ? 26 : 15;
-      const knock = a.bat ? Math.random() < 0.75 : a.k === 3 && Math.random() < 0.8;
-      const r = this.peds.damage(pd, { point, dir, damage: dmg, from: P.pos.clone(), byPlayer: true, melee: true, blunt: a.bat ? 0.8 : 0.25, knock, force: a.bat ? 6.5 : a.k === 3 ? 5 : 3 });
+      const g = pd.rag ? pd.rag.p[0] : pd.h.group.position, low = pd.down > 0 || !!pd.incap || !!pd.ko, point = new THREE.Vector3(g.x, g.y + (low ? 0.25 : a.k === 3 ? 1.5 : 1.35), g.z);
+      const dmg = a.bat ? (a.heavy ? 64 : a.k === 3 ? 54 : 38) : (a.heavy ? 36 : a.k === 3 ? 28 : 16);
+      const knock = a.heavy || (a.bat ? a.k === 3 || Math.random() < 0.7 : a.k === 3 && Math.random() < 0.85);
+      // heavy fist/bat hits or 3rd combo can knock out non-lethally instead of killing
+      const ko = !pd.ko && (a.heavy || a.k === 3 || (a.bat && pd.hp - dmg <= 15));
+      const r = this.peds.damage(pd, { point, dir, damage: dmg, from: P.pos.clone(), byPlayer: true, melee: true, blunt: a.bat ? (a.heavy ? 1.15 : 0.8) : 0.28, knock, ko, force: a.bat ? (a.heavy ? 8.2 : 6.5) : a.heavy ? 6.2 : a.k === 3 ? 5.2 : 3.2 });
       if (this.sfx.punch) this.sfx.punch(a.bat ? "bat" : "fist", 0);
-      this.rig.shake = Math.max(this.rig.shake, a.bat ? 0.45 : 0.22); this.hitStop = a.bat ? 0.09 : a.k === 3 ? 0.07 : 0.045;
-      if (this.hud.hitmark && r !== "body") this.hud.hitmark(r === "dead", false, r === "incap");
+      this.rig.shake = Math.max(this.rig.shake, a.bat ? (a.heavy ? 0.58 : 0.45) : (a.heavy ? 0.36 : 0.22));
+      this.hitStop = a.bat ? (a.heavy ? 0.11 : 0.085) : a.heavy ? 0.085 : a.k === 3 ? 0.07 : 0.045;
+      if (this.hud.hitmark && r !== "body") this.hud.hitmark(r === "dead", false, r === "incap" || r === "ko");
       this.peds.alarm(P.pos.x, P.pos.z, 16, true, "fight");
       if (this.onMelee) this.onMelee(pd, r);
       return;
@@ -672,7 +696,7 @@ export class Arsenal {
       const all = V.cars.concat(this.traffic ? this.traffic.cars.filter((c) => c.active) : []);
       const c = all.find((k) => !k.wreck && V.touching(k, hx, hz, 0.35));
       if (c) {
-        V.impactCar(c, hx, hz, fx, fz, a.bat ? 7.5 : 4); if (a.bat) V.hurt(c, 5);
+        V.impactCar(c, hx, hz, fx, fz, a.bat ? (a.heavy ? 9.5 : 7.5) : 4.5); if (a.bat) V.hurt(c, a.heavy ? 8 : 5);
         if (c.ai) { c.stun = Math.max(c.stun || 0, 1.5); }
         if (this.sfx.punch) this.sfx.punch("car", 0); this.rig.shake = Math.max(this.rig.shake, 0.3); this.hitStop = 0.05;
       }
@@ -682,18 +706,32 @@ export class Arsenal {
   bladeZone(pd) {
     const o = this.camera.position; this.camera.getWorldDirection(_dir);
     const t = tracePed(o, _dir, 40, pd);
-    if (t) return { zone: t.zone, bone: t.bone, point: o.clone().addScaledVector(_dir, t.t) };
+    if (t && !(t.zone === "head" && pd.headless) && !(pd.cuts && pd.cuts[t.zone] === "root")) {
+      return { zone: t.zone, bone: t.bone, point: o.clone().addScaledVector(_dir, t.t) };
+    }
     const B = pd.B || (pd.B = findBones(pd.h.group)); if (!B) return null;
-    const parts = [["head", B.head], ["neck", B.neck], ["chest", B.chest], ["pelvis", B.hips], ["armL", B.armL[1]], ["armR", B.armR[1]], ["legL", B.legL[1]], ["legR", B.legR[1]]];
-    let best = null, bd = 0.5;
+    const cuts = pd.cuts || {};
+    const parts = [
+      ["head", B.head], ["neck", B.neck],
+      ["armL", cuts.armL === "distal" ? B.armL[0] : B.armL[1]],
+      ["armR", cuts.armR === "distal" ? B.armR[0] : B.armR[1]],
+      ["legL", cuts.legL === "distal" ? B.legL[0] : B.legL[1]],
+      ["legR", cuts.legR === "distal" ? B.legR[0] : B.legR[1]],
+      ["chest", B.chest], ["pelvis", B.hips]
+    ];
+    let best = null, bd = 0.75;
     for (const [z, b] of parts) {
-      if (z === "head" && pd.headless) continue;
+      if (!b) continue;
+      if ((z === "head" || z === "neck") && (pd.headless || pd.bisected)) continue;
+      if ((z === "armL" || z === "armR") && (pd.bisected || cuts[z] === "root")) continue;
+      if ((z === "legL" || z === "legR") && cuts[z] === "root") continue;
+      if (z === "chest" && pd.bisected) continue;
       wpos(b, _pA); const s = _pB.copy(_pA).sub(o).dot(_dir); if (s < 0) continue;
       const d = _pB.copy(o).addScaledVector(_dir, s).distanceTo(_pA); if (d < bd) { bd = d; best = { zone: z, bone: b, point: _pA.clone() }; }
     }
     return best;
   }
-  // the body for melee: fists up while fighting (the punching hand drives out and back), or the bat
+  // the body for melee: fists up while fighting, or the bat/machete with 3-hit combos, overhead cleaves, and downward ground chops
   poseMelee(B, w, dt) {
     const a = this.atk, up = _up.set(0, 1, 0), yaw = this.player.yaw, fwd = _f.set(Math.sin(yaw), 0, Math.cos(yaw));
     this.gw += ((a || this.guardT > 0 ? 1 : 0) - this.gw) * Math.min(1, dt * 10);
@@ -701,28 +739,48 @@ export class Arsenal {
     const p = a ? a.t / a.dur : 0, ext = !a ? 0 : p < a.at ? Math.pow(p / a.at, 1.6) : Math.max(0, 1 - (p - a.at) / (1 - a.at));
     if (!w) {   // fists
       if (this.gw < 0.01) return;
-      if (a) { _q.setFromAxisAngle(up, (a.hand === "L" ? 0.28 : -0.28) * ext); turnWorld(B.chest, _q); }   // the shoulders turn into it
+      if (a) {
+        if (a.low) { _q.setFromAxisAngle(right, 0.35 * ext); turnWorld(B.chest, _q); }
+        _q.setFromAxisAngle(up, (a.hand === "L" ? 0.32 : a.heavy ? -0.48 : -0.32) * ext); turnWorld(B.chest, _q);
+      }
       for (const [arm, sgn, id] of [[B.armR, 1, "R"], [B.armL, -1, "L"]]) {
-        const e = a && a.hand === id ? ext : 0, hook = a && a.k === 3 && id === "R" ? 1 - ext : 0;
-        const T = _t.copy(chest).addScaledVector(fwd, 0.28 + e * 0.4).addScaledVector(up, 0.17 - e * 0.05).addScaledVector(right, sgn * (0.13 - e * 0.1 + hook * e * 0.25));
+        const e = a && a.hand === id ? ext : 0, hook = a && (a.k === 3 || a.heavy) && id === "R" ? 1 - ext : 0;
+        const drop = a && a.low ? -0.45 * e : 0;
+        const T = _t.copy(chest).addScaledVector(fwd, 0.28 + e * (a && a.heavy ? 0.48 : 0.42)).addScaledVector(up, 0.17 - e * 0.05 + drop).addScaledVector(right, sgn * (0.13 - e * 0.1 + hook * e * 0.28));
         ik(arm, T, _p.set(0, -1, 0).addScaledVector(right, sgn * 0.9), this.gw);
       }
       return;
     }
-    // the bat (or the machete, held and swung the same way)
+    // the bat or machete
     const bat = w.blade ? this.blade : this.bat;
-    if (!a) {   // carried in the right hand, barrel down and forward
+    if (!a) {   // carried in the right hand, barrel/blade down and forward
       const hand = wpos(B.armR[2], _h), fing = wpos(B.armR[3], _fg).sub(hand).normalize();
       const dir = _lb.copy(fing).multiplyScalar(0.7).addScaledVector(fwd, 0.35).addScaledVector(up, -0.2).normalize();
       gunQuat(bat.quaternion, dir, _gu.copy(fwd)); bat.position.copy(hand).addScaledVector(fing, 0.03).addScaledVector(dir, -0.08);
       return;
     }
-    // the swing: cocked back over the right shoulder, across the front, through to the left
-    const th = p < 0.38 ? THREE.MathUtils.lerp(0.5, 2.1, Math.sin(p / 0.38 * Math.PI / 2)) : p < 0.66 ? THREE.MathUtils.lerp(2.1, -1.5, (p - 0.38) / 0.28) : THREE.MathUtils.lerp(-1.5, -0.9, (p - 0.66) / 0.34);
+    const overhead = a.heavy || a.k === 3 || a.low;
+    if (overhead) {
+      // overhead cleave / downward hack: raise high above head, slam straight down through target
+      const pitch = p < 0.42 ? THREE.MathUtils.lerp(0.3, 1.75, Math.sin(p / 0.42 * Math.PI / 2))
+        : p < 0.7 ? THREE.MathUtils.lerp(1.75, a.low ? -1.15 : -0.65, (p - 0.42) / 0.28)
+        : THREE.MathUtils.lerp(a.low ? -1.15 : -0.65, -0.2, (p - 0.7) / 0.3);
+      const lean = p < 0.42 ? -0.18 * (p / 0.42) : p < 0.7 ? THREE.MathUtils.lerp(-0.18, a.low ? 0.52 : 0.3, (p - 0.42) / 0.28) : THREE.MathUtils.lerp(a.low ? 0.52 : 0.3, 0.08, (p - 0.7) / 0.3);
+      _q.setFromAxisAngle(right, lean); turnWorld(B.chest, _q);
+      const grip = _t.copy(chest).addScaledVector(fwd, 0.24 + Math.max(0, -pitch) * 0.14).addScaledVector(right, 0.08).addScaledVector(up, 0.1 + Math.sin(pitch) * 0.28 - (a.low ? 0.22 * Math.max(0, -pitch) : 0));
+      const batDir = _ab.copy(fwd).multiplyScalar(Math.cos(pitch)).addScaledVector(up, Math.sin(pitch)).normalize();
+      gunQuat(bat.quaternion, batDir, right); bat.position.copy(grip).addScaledVector(batDir, -0.04);
+      ik(B.armR, _tl.copy(grip).addScaledVector(batDir, 0.08), _p.set(0, -1, 0).addScaledVector(right, 0.8));
+      ik(B.armL, _m.copy(grip).addScaledVector(batDir, -0.02), _p.set(0, -1, 0).addScaledVector(right, -0.6));
+      return;
+    }
+    // horizontal slash/swing: combo 1 right-to-left, combo 2 left-to-right backhand
+    const rev = a.k === 2 ? -1 : 1;
+    const th = rev * (p < 0.38 ? THREE.MathUtils.lerp(0.5, 2.1, Math.sin(p / 0.38 * Math.PI / 2)) : p < 0.66 ? THREE.MathUtils.lerp(2.1, -1.5, (p - 0.38) / 0.28) : THREE.MathUtils.lerp(-1.5, -0.9, (p - 0.66) / 0.34));
     const lift = p < 0.38 ? 0.55 : p < 0.66 ? THREE.MathUtils.lerp(0.55, 0.05, (p - 0.38) / 0.28) : 0.1;
     const d = _v.copy(fwd).multiplyScalar(Math.cos(th)).addScaledVector(right, Math.sin(th)).normalize();
     _q.setFromAxisAngle(up, Math.max(-0.6, Math.min(0.6, -th * 0.3))); turnWorld(B.chest, _q);
-    const grip = _t.copy(chest).addScaledVector(fwd, 0.22).addScaledVector(right, 0.06).addScaledVector(up, -0.06 + lift * 0.3);
+    const grip = _t.copy(chest).addScaledVector(fwd, 0.22).addScaledVector(right, 0.06 * rev).addScaledVector(up, -0.06 + lift * 0.3);
     const batDir = _ab.copy(d).addScaledVector(up, lift).normalize();
     gunQuat(bat.quaternion, batDir, up); bat.position.copy(grip).addScaledVector(batDir, -0.04);
     ik(B.armR, _tl.copy(grip).addScaledVector(batDir, 0.08), _p.set(0, -1, 0).addScaledVector(right, 0.8));

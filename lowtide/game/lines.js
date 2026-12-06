@@ -19,3 +19,7 @@ export const BRAWL = ["Fight! Fight!", "Leave them alone!", "Somebody break it u
 export const STRUCK = ["Oh my God, they hit someone!", "Call an ambulance!", "Did you see that?", "Slow down, you maniac!", "Somebody help!", "He came out of nowhere."];
 // said with your gun in their face
 export const HELD = ["Okay. Okay. Easy.", "Take whatever you want.", "Please, I have kids.", "I'm going, I'm going."];
+// shouted by someone who just woke up from being knocked out (calling for bystanders, never police)
+export const WAKE_HELP = ["Help! Somebody help me!", "Hey! Over here—someone attacked me!", "Please! Somebody, help!", "Are you just gonna stand there?! Help me!", "Help! They knocked me out!"];
+// nearby pedestrians reacting to a cry for help
+export const HELP_RESPOND = ["Hey! What happened?!", "Are you alright?!", "Back off, psycho!", "Hey—leave them alone!", "Whoa, somebody's hurt!"];

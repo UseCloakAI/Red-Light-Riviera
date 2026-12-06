@@ -515,10 +515,13 @@
     tab = t; refresh(); setTab(t, true, true);
     clearInterval(pauseT); pauseT = setInterval(function () { if (state === "pause") { header(); if (tab === 0) ftInfo(); } }, 500);
   }
+  var pauseViewMod = null;
+  function stopPauseView() { if (pauseViewMod && pauseViewMod.hidePausePlayer) pauseViewMod.hidePausePlayer(); }
   // after: what happens once the menu is gone (default: back to the game, click to play)
   function closePause(after) {
     var toGame = base === "game";
     clearInterval(pauseT);
+    stopPauseView();
     state = toGame ? "game" : "menu"; if (!after) LT.ui.back(); LT.pause(false);
     var a = play(el.pause, [{ opacity: 1 }, { opacity: 0 }], 200, cueNow(), E.in, "forwards");
     pauseAnim = a;
@@ -549,6 +552,7 @@
   }
   function refresh() {
     header();
+    if (tab !== 2) stopPauseView();
     if (tab === 0) mapDraw();
     else if (tab === 1) renderBrief();
     else if (tab === 2) renderStats();
@@ -648,6 +652,37 @@
   function renderStats() {
     var box = $(".stats"), L = ingame() ? GAME.stats() : [];
     box.innerHTML = L.length ? L.map(function (r) { return "<div><b>" + esc(r[1]) + "</b><span>" + esc(r[0]) + "</span></div>"; }).join("") : '<div class="wide"><span>Start Story Mode to keep stats.</span></div>';
+    var prof = ingame() && GAME.profile ? GAME.profile() : null;
+    var pCard = $(".p-profile");
+    if (!pCard) return;
+    pCard.classList.toggle("empty", !prof);
+    if (prof) {
+      $(".p-prof-name").textContent = prof.name;
+      $(".p-lvl-num").textContent = prof.level;
+      $(".p-xp-txt").textContent = prof.xp + " / " + prof.xpNext + " XP";
+      $(".p-xp-fill").style.width = prof.xpPct + "%";
+      var mv = $(".p-m-val");
+      mv.textContent = prof.mental.label + " (" + (prof.mental.score > 0 ? "+" : "") + prof.mental.score + ")";
+      mv.style.color = prof.mental.color;
+      var md = $(".p-m-dot");
+      md.style.left = prof.mental.pct + "%";
+      md.style.background = prof.mental.color;
+      $(".p-attrs").innerHTML = prof.attrs.map(function (a) {
+        return '<div class="p-attr"><span>' + esc(a[0]) + '<em>' + a[1] + '</em></span><div class="p-abar"><i style="width:' + a[1] + '%;' + (a[2] ? "background:" + a[2] : "") + '"></i></div></div>';
+      }).join("");
+    }
+    var mount = $(".p-char3d");
+    var charP = prof ? prof.character : null;
+    if (mount) {
+      if (pauseViewMod && pauseViewMod.showPausePlayer) {
+        pauseViewMod.showPausePlayer(mount, charP);
+      } else {
+        import(new URL("game/pauseview.js?v=dev", document.baseURI).href).then(function (m) {
+          pauseViewMod = m;
+          if (state === "pause" && tab === 2) m.showPausePlayer(mount, charP);
+        }).catch(function (e) { console.warn("Pause 3D view failed", e); });
+      }
+    }
   }
 
   /* settings: everything here is live and saved */
