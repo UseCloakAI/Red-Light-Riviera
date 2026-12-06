@@ -22,7 +22,8 @@ const CUTS = {
           root: { bone: (B) => B.legL[0], end: (B) => B.legL[3], gone: ["knL", "anL", "toL"], pivot: "thL", stump: 1.35 } },
   legR: { distal: { bone: (B) => B.legR[1], end: (B) => B.legR[3], gone: ["anR", "toR"], pivot: "knR", stump: 0.85 },
           root: { bone: (B) => B.legR[0], end: (B) => B.legR[3], gone: ["knR", "anR", "toR"], pivot: "thR", stump: 1.35 } },
-  head: { root: { bone: (B) => B.head, end: null, gone: ["top"], pivot: "neck", stump: 1 } }
+  head: { root: { bone: (B) => B.head, end: null, gone: ["top"], pivot: "neck", stump: 1 } },
+  torso: { root: { bone: (B) => B.spine, end: (B) => B.neck, gone: ["spine", "chest", "neck", "top", "shL", "elL", "haL", "shR", "elR", "haR"], pivot: "hips", stump: 1.75 } }
 };
 const PH = 1 / 60;
 
@@ -59,6 +60,29 @@ function woundTex(isHead) {
   const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; return t;
 }
 
+function slashTex() {
+  const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
+  // wide blood stain around the gash
+  const grd = g.createRadialGradient(32, 32, 4, 32, 32, 30);
+  grd.addColorStop(0, "rgba(115,8,10,0.92)");
+  grd.addColorStop(0.55, "rgba(80,5,7,0.55)");
+  grd.addColorStop(1, "rgba(60,4,6,0)");
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+  // ragged diagonal crimson slash
+  g.save(); g.translate(32, 32); g.rotate(-0.42);
+  g.fillStyle = "rgba(130,10,14,0.96)";
+  g.beginPath(); g.moveTo(-26, 0); g.quadraticCurveTo(0, -7, 26, 0); g.quadraticCurveTo(0, 7, -26, 0); g.fill();
+  g.fillStyle = "rgba(18,1,2,1)";
+  g.beginPath(); g.moveTo(-22, 0); g.quadraticCurveTo(0, -3.5, 22, 0); g.quadraticCurveTo(0, 3.5, -22, 0); g.fill();
+  g.restore();
+  // blood runs dripping down
+  g.fillStyle = "rgba(95,6,8,0.75)";
+  for (const [x, w, l] of [[24, 2.5, 22], [33, 3, 27], [41, 2, 18]]) {
+    g.beginPath(); g.moveTo(x - w, 34); g.lineTo(x + w, 34); g.lineTo(x + w * 0.4, 34 + l); g.lineTo(x - w * 0.4, 34 + l); g.closePath(); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; return t;
+}
+
 /* how much gore (Settings > Gore). full: everything; medium: blood only, less of it, no gibs or dismemberment;
    low: wounds and a few droplets, barely any pooling; confetti: confetti sprays out of wounds and piles up instead
    of pooling (and the weapons turn into toys, weapons.js); none: nothing at all */
@@ -89,11 +113,11 @@ export class Gore {
   constructor(scene, world) {
     this.scene = scene; this.world = world;
     // airborne blood droplets
-    const N = 420, g = new THREE.BufferGeometry();
+    const N = 680, g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3).fill(-999), 3));
     g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(N * 3).fill(0.43), 3));
     this.drops = { N, k: 0, g, list: Array.from({ length: N }, () => ({ p: new THREE.Vector3(0, -999, 0), v: new THREE.Vector3(), life: 0, conf: false, ph: 0 })) };
-    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, vertexColors: true, size: 0.075, transparent: true, opacity: 0.95, depthWrite: false }));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, vertexColors: true, size: 0.082, transparent: true, opacity: 0.95, depthWrite: false }));
     pts.frustumCulled = false; scene.add(pts); this.pts = pts;
     // confetti mode: its own splats (flecks) and piles (instead of blood pools)
     this.confSplats = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ map: confettiTex(11, false), transparent: true, depthWrite: false, ...flat(-4) }), 110);
@@ -101,8 +125,8 @@ export class Gore {
     this.confPoolMat = new THREE.MeshLambertMaterial({ map: confettiTex(29, true), transparent: true, depthWrite: false, ...flat(-5) });
     this.M = GORE_MODES.full; this._mode = "full";
 
-    // physical bouncing gibs (skull shards, flesh chunks, exploded debris)
-    const GN = 72;
+    // physical bouncing gibs (skull shards, flesh chunks, bone splinters, exploded debris)
+    const GN = 128;
     this.gibMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.055, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), GN);
     this.gibMesh.count = GN; this.gibMesh.frustumCulled = false; this.gibMesh.castShadow = false;
     const zeroM = new THREE.Matrix4().makeScale(0, 0, 0), col = new THREE.Color(0x6a0a0c);
@@ -116,17 +140,19 @@ export class Gore {
     };
 
     // splats: instanced quads laid on walls and ground
-    this.splats = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ map: splatTex(7), transparent: true, depthWrite: false, ...flat(-4) }), 110);
+    this.maxSplats = 200;
+    this.splats = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ map: splatTex(7), transparent: true, depthWrite: false, ...flat(-4) }), this.maxSplats);
     this.splats.count = 0; this.si = 0; this.splats.frustumCulled = false; this.splats.renderOrder = 2; scene.add(this.splats);
     this.poolMat = new THREE.MeshLambertMaterial({ map: splatTex(31), transparent: true, depthWrite: false, ...flat(-5) });
     this.pools = [];
-    this.fountains = []; // active arterial neck spurts { pd, bone, t, cd }
+    this.fountains = []; // active arterial neck/limb/waist spurts { pd, bone, t, cd }
     this.smokers = [];   // smoking charred/exploded bodies { pd, t, cd }
 
     // shared wound & neck-stump geometries/materials (zero leaks on ped recycle)
     this.woundGeo = new THREE.PlaneGeometry(1, 1);
     this.headWoundMat = new THREE.MeshBasicMaterial({ map: woundTex(true), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     this.bodyWoundMat = new THREE.MeshBasicMaterial({ map: woundTex(false), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.slashWoundMat = new THREE.MeshBasicMaterial({ map: slashTex(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     this.stumpMat = new THREE.MeshLambertMaterial({ color: 0x5c080a, flatShading: true });
     this.meatMat = new THREE.MeshLambertMaterial({ color: 0x8a1014, flatShading: true });
     this.boneMat = new THREE.MeshLambertMaterial({ color: 0xded6c4, flatShading: true });
@@ -220,8 +246,8 @@ export class Gore {
     if (_lPos.length() > maxR) _lPos.setLength(maxR);
     _lPos.addScaledVector(_lNorm, kind === "head" ? 0.014 : 0.012);
 
-    const mesh = new THREE.Mesh(this.woundGeo, kind === "head" ? this.headWoundMat : this.bodyWoundMat);
-    const sz = kind === "head" ? 0.075 + Math.random() * 0.025 : 0.095 + Math.random() * 0.035;
+    const mesh = new THREE.Mesh(this.woundGeo, kind === "head" ? this.headWoundMat : kind === "slash" ? this.slashWoundMat : this.bodyWoundMat);
+    const sz = kind === "head" ? 0.075 + Math.random() * 0.025 : kind === "slash" ? 0.14 + Math.random() * 0.05 : 0.095 + Math.random() * 0.035;
     mesh.scale.set(sz, sz, 1);
     mesh.position.copy(_lPos);
     mesh.quaternion.setFromUnitVectors(_zAxis, _lNorm);
@@ -278,34 +304,65 @@ export class Gore {
   }
 
   /* ---- dismemberment ----
-     sever(pd, part, at): part "armL" | "armR" | "legL" | "legR" | "head"; at "distal" (below the elbow/knee) or "root".
+     sever(pd, part, at): part "armL" | "armR" | "legL" | "legR" | "head" | "torso"; at "distal" (below the elbow/knee) or "root".
      The real body part comes away: the person's own rig is cloned (clothes, skin, hair, the lot), everything but the
      part collapsed to nothing, and the piece tumbles as a two-point body. The body keeps a ragged stump that pumps. */
   sever(pd, part, at = "distal", o = {}) {
     if (!pd || !pd.B || !pd.h) return false;
     if (!this.M.dis) return false;
-    const spec = CUTS[part] && (CUTS[part][at] || CUTS[part].root); if (!spec) return false;
     pd.cuts = pd.cuts || {}; pd.cutBones = pd.cutBones || []; pd.stumps = pd.stumps || [];
-    if (part === "head" ? pd.headless : pd.cuts[part] === "root" || pd.cuts[part] === at) return false;
+    // progressive dismemberment: hacking an already-distal limb upgrades cleanly to root
+    if (part !== "head" && part !== "torso" && pd.cuts[part] === "distal") at = "root";
+    const spec = CUTS[part] && (CUTS[part][at] || CUTS[part].root); if (!spec) return false;
+    if (part === "head" ? pd.headless : part === "torso" ? pd.bisected : (pd.cuts[part] === "root" || pd.cuts[part] === at)) return false;
+    if (pd.bisected && (part === "head" || part === "armL" || part === "armR")) return false;
     const B = pd.B, bone = spec.bone(B), fx = o.fx, dir = o.dir ? o.dir.clone() : new THREE.Vector3(0, 0.3, 1);
     pd.h.group.updateMatrixWorld(true);
     const cutAt = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld);
     // the piece, before anything on the body changes
-    if (!o.noPiece) this.piece(pd, bone, spec, cutAt, dir, o);
-    if (part === "head") { this.decapitate(pd, dir, cutAt, fx, true); return true; }
+    if (!o.noPiece) this.piece(pd, bone, spec, cutAt, dir, Object.assign({ part }, o));
+    if (part === "head") { this.decapitate(pd, dir, cutAt, fx, true); pd.hackCount = (pd.hackCount || 0) + 1; return true; }
     pd.cuts[part] = at;
+    pd.hackCount = (pd.hackCount || 0) + 1;
+    if (part === "torso") {
+      pd.bisected = true;
+      // hide any head/upper accessories on the remaining lower half so nothing floats
+      if (pd.h && pd.h.parts) {
+        for (const slot of HEAD_SLOTS) if (pd.h.parts[slot] && pd.h.parts[slot].mesh) pd.h.parts[slot].mesh.visible = false;
+      }
+      if (pd.helmet) pd.helmet.visible = false;
+      if (pd.neckStump) pd.neckStump.visible = false;
+      this.fountains = this.fountains.filter((f) => f.pd !== pd);
+    }
     if (!pd.cutBones.includes(bone)) pd.cutBones.push(bone);
     bone.scale.setScalar(0.001);
     if (pd.rag) { pd.rag.cut(spec.gone, spec.pivot); pd.rag.cutBones = pd.cutBones; }
     // the stump: on the bone above, where the cut bone starts, facing out along the limb
     const st = this.stump(spec.stump); st.position.copy(bone.position); bone.parent.add(st); pd.stumps.push(st);
     if (pd.wounds) pd.wounds = pd.wounds.filter((w) => { let p = w.parent; while (p && p !== bone) p = p.parent; if (p === bone) { w.parent.remove(w); return false; } return true; });
-    this.hit(cutAt, dir, 2.2, fx);
-    this.spawnGibs(cutAt, dir, o.crush ? 9 : 4, "flesh");
-    if (fx) fx.puff(cutAt, dir.clone().multiplyScalar(0.9), 0.5, 0.8, 0x5c0608, 0.75);
-    this.fountains.push({ pd, bone: st, t: part.startsWith("leg") ? 3.4 : 2.6, cd: 0, fx, weak: at === "distal" });
+    this.hit(cutAt, dir, part === "torso" ? 3.8 : 2.5, fx);
+    this.spawnGibs(cutAt, dir, part === "torso" ? 16 : o.crush ? 10 : 6, part === "torso" ? "head" : "flesh");
+    if (fx) fx.puff(cutAt, dir.clone().multiplyScalar(0.9), part === "torso" ? 0.85 : 0.55, 0.9, 0x5c0608, 0.82);
+    this.fountains.push({ pd, bone: st, t: part === "torso" ? 5.0 : part.startsWith("leg") ? 3.8 : 2.8, cd: 0, fx, weak: at === "distal" });
     return true;
   }
+
+  // repeated hacking/chopping into a corpse or torso: sprays directional arterial blood, leaves slash gashes & flings meat/bone chunks
+  hack(pd, bone, point, dir, fx) {
+    if (!pd || this.M.off) return;
+    pd.hackCount = (pd.hackCount || 0) + 1;
+    const d = dir ? dir.clone().normalize() : new THREE.Vector3(0, 0.4, 1);
+    this.hit(point, d, 2.4, fx);
+    this.spawnGibs(point, d, 8, "flesh");
+    if (bone) this.wound(pd, bone, point, d.clone().negate(), "slash");
+    const g = this.world.heightAt(point.x, point.z);
+    for (let i = 0; i < 3; i++) {
+      const a = Math.random() * 6.28, r = 0.25 + Math.random() * 0.65;
+      this.splat(new THREE.Vector3(point.x + Math.cos(a) * r, g, point.z + Math.sin(a) * r), new THREE.Vector3(0, 1, 0), 0.35 + Math.random() * 0.38);
+    }
+    if (fx && !this.M.conf) fx.puff(point, d.clone().multiplyScalar(1.0), 0.6, 0.85, 0x5c0608, 0.8);
+  }
+
   stump(scale) {
     const st = new THREE.Group();
     const collar = new THREE.Mesh(this.stumpGeos.collar, this.stumpMat); collar.position.y = 0.012; st.add(collar);
@@ -342,11 +399,11 @@ export class Gore {
     if (b.distanceToSquared(a) < 1e-4) b.copy(a).add(new THREE.Vector3(0, 0.2, 0));
     const holder = new THREE.Group(); holder.position.copy(a); c.position.sub(a); holder.add(c); this.scene.add(holder);
     const v = (o.vel ? o.vel.clone() : new THREE.Vector3()).addScaledVector(dir.clone().setY(Math.max(0.25, dir.y)).normalize(), o.speed ?? 3.2);
-    const P = { holder, clone: c, pd, a, b, oa: a.clone().addScaledVector(v, -PH), ob: b.clone().addScaledVector(v, -PH).add(new THREE.Vector3((Math.random() - 0.5) * 0.04, -0.02, (Math.random() - 0.5) * 0.04)),
-      L: a.distanceTo(b), axis: b.clone().sub(a).normalize(), roll: (Math.random() - 0.5) * 14, life: 120, drip: 0, splat: false, head: !spec.end, acc: 0 };
+    const P = { holder, clone: c, pd, part: o.part || (spec.end ? "limb" : "head"), a, b, oa: a.clone().addScaledVector(v, -PH), ob: b.clone().addScaledVector(v, -PH).add(new THREE.Vector3((Math.random() - 0.5) * 0.04, -0.02, (Math.random() - 0.5) * 0.04)),
+      L: a.distanceTo(b), axis: b.clone().sub(a).normalize(), roll: (Math.random() - 0.5) * 14, life: 120, drip: 0, splat: false, head: !spec.end, torso: o.part === "torso", acc: 0, stowedIn: null };
     this.parts = this.parts || [];
     this.parts.push(P);
-    while (this.parts.length > 12) { const k = this.parts.findIndex((q) => !q.held); if (k < 0) break; this.dropPiece(this.parts.splice(k, 1)[0]); }
+    while (this.parts.length > 24) { const k = this.parts.findIndex((q) => !q.held && !q.stowedIn); if (k < 0) break; this.dropPiece(this.parts.splice(k, 1)[0]); }
   }
   // a piece in someone's hand: put its two ends exactly here (no physics while held)
   placePiece(P, a, b) {
@@ -357,10 +414,18 @@ export class Gore {
   }
   // let go of it at velocity v (and a tumble)
   throwPiece(P, v, spin = 3) {
-    P.held = false; P.rest = 0; P.splat = false; P.pooled = false; P.acc = 0;
+    P.held = false; P.stowedIn = null; P.holder.visible = true; P.rest = 0; P.splat = false; P.pooled = false; P.acc = 0;
     P.oa.copy(P.a).addScaledVector(v, -PH);
     P.ob.copy(P.b).addScaledVector(v, -PH).add(new THREE.Vector3((Math.random() - 0.5) * spin, Math.random() * spin, (Math.random() - 0.5) * spin).multiplyScalar(PH));
     P.roll = (Math.random() - 0.5) * 16;
+  }
+  stowPiece(P, car) {
+    P.held = false; P.stowedIn = car; P.holder.visible = false; P.rest = 10; P.life = 120;
+  }
+  unstowPiece(P, pos) {
+    P.stowedIn = null; P.holder.visible = true; P.rest = 0; P.life = 120; P.acc = 0;
+    const b = pos.clone().addScaledVector(P.axis, P.L);
+    this.placePiece(P, pos, b);
   }
   dropPiece(P) {
     this.scene.remove(P.holder);
@@ -470,8 +535,8 @@ export class Gore {
     if (pd.cutBones) { for (const b of pd.cutBones) b.scale.set(1, 1, 1); pd.cutBones.length = 0; }
     if (pd.squashed) { for (const b of pd.squashed) b.scale.set(1, 1, 1); pd.squashed.length = 0; }
     if (pd.stumps) { for (const s of pd.stumps) if (s.parent) s.parent.remove(s); pd.stumps.length = 0; }
-    pd.cuts = null; pd.mangled = null; pd.torsoCrushed = false;
-    if (this.parts) this.parts = this.parts.filter((P) => { if (P.pd === pd) { if (P.held) { P.pd = null; return true; } this.dropPiece(P); return false; } return true; });
+    pd.cuts = null; pd.mangled = null; pd.torsoCrushed = false; pd.bisected = false; pd.hackCount = 0;
+    if (this.parts) this.parts = this.parts.filter((P) => { if (P.pd === pd) { if (P.held || P.stowedIn) { P.pd = null; return true; } this.dropPiece(P); return false; } return true; });
     pd.headless = false; pd.exploded = false;
     this.fountains = this.fountains.filter((f) => f.pd !== pd);
     this.smokers = this.smokers.filter((s) => s.pd !== pd);
@@ -485,10 +550,11 @@ export class Gore {
       m.compose(p.clone().addScaledVector(n, 0.02), q, new THREE.Vector3(size * 1.2, size * 1.2, size * 1.2));
       this.confSplats.setMatrixAt(this.csi % 110, m); this.csi++; this.confSplats.count = Math.min(110, this.csi); this.confSplats.instanceMatrix.needsUpdate = true; return;
     }
+    const maxS = this.maxSplats || 110;
     const m = this._m, q = this._q.setFromUnitVectors(this._z, n.lengthSq() ? n.normalize() : n.set(0, 1, 0));
     q.multiply(new THREE.Quaternion().setFromAxisAngle(this._z, Math.random() * 6.28));
     m.compose(p.clone().addScaledVector(n, 0.02), q, new THREE.Vector3(size, size, size));
-    this.splats.setMatrixAt(this.si % 110, m); this.si++; this.splats.count = Math.min(110, this.si); this.splats.instanceMatrix.needsUpdate = true;
+    this.splats.setMatrixAt(this.si % maxS, m); this.si++; this.splats.count = Math.min(maxS, this.si); this.splats.instanceMatrix.needsUpdate = true;
   }
 
   pool(at) {
@@ -510,8 +576,9 @@ export class Gore {
   }
 
   restore(snap) {
-    for (const m of snap.splats) { this.splats.setMatrixAt(this.si % 110, m); this.si++; }
-    this.splats.count = Math.min(110, this.si); this.splats.instanceMatrix.needsUpdate = true;
+    const maxS = this.maxSplats || 110;
+    for (const m of snap.splats) { this.splats.setMatrixAt(this.si % maxS, m); this.si++; }
+    this.splats.count = Math.min(maxS, this.si); this.splats.instanceMatrix.needsUpdate = true;
     for (const q of snap.pools) {
       const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2), this.poolMat); mesh.position.set(q.x, q.y, q.z); mesh.scale.setScalar(q.s); mesh.renderOrder = 2; this.scene.add(mesh); this.pools.push({ mesh, at: null, t: 99, size: q.s });
       while (this.pools.length > 24) { const o = this.pools.shift(); this.scene.remove(o.mesh); o.mesh.geometry.dispose(); }
@@ -536,7 +603,7 @@ export class Gore {
   update(dt) {
     // 1. airborne blood droplets (only upload GPU buffer when active)
     let dropDirty = false;
-    const D = this.drops, pa = D.g.attributes.position;
+    const D = this.drops, pa = D.g.attributes.position, ca = D.g.attributes.color;
     for (let i = 0; i < D.N; i++) {
       const q = D.list[i];
       if (q.life > 0) {
@@ -579,11 +646,12 @@ export class Gore {
     }
     if (gibDirty) this.gibMesh.instanceMatrix.needsUpdate = true;
 
-    // 3. arterial neck fountains on decapitated bodies (pulsing spurt!)
+    // 3. arterial neck/limb/waist fountains on severed bodies (pulsing spurt!)
+    let colDirty = false;
     for (let i = this.fountains.length - 1; i >= 0; i--) {
       const f = this.fountains[i];
       f.t -= dt; f.cd -= dt;
-      if (f.t <= 0 || !f.pd || !f.pd.h || !f.pd.h.group.visible || !f.bone || !f.bone.parent) { this.fountains.splice(i, 1); continue; }
+      if (f.t <= 0 || !f.pd || !f.pd.h || !f.pd.h.group.visible || f.pd.stowedIn || !f.bone || !f.bone.parent) { this.fountains.splice(i, 1); continue; }
       if (f.cd <= 0) {
         f.cd = 0.06;
         const pulse = 0.55 + 0.45 * Math.sin(f.t * 14);
@@ -593,20 +661,22 @@ export class Gore {
         const upDir = _lNorm.set(0, 1, 0).applyQuaternion(_wQuat).normalize();
         const cnt = Math.max(1, Math.round((f.weak ? 2 : 3) * pulse * Math.min(1, f.t / 1.2)));
         for (let k = 0; k < cnt; k++) {
-          const q = D.list[D.k++ % D.N];
-          q.p.copy(_wPos);
+          const idx = D.k++ % D.N, q = D.list[idx];
+          q.p.copy(_wPos); q.conf = false;
+          ca.setXYZ(idx, 0.42 + Math.random() * 0.1, 0.025, 0.035); colDirty = true;
           const sp = (1.6 + Math.random() * 2.2) * pulse * Math.min(1, f.t / 1.5);
           q.v.set(upDir.x * sp + (Math.random() - 0.5) * 0.9, Math.abs(upDir.y) * sp + 0.9 + Math.random() * 1.1, upDir.z * sp + (Math.random() - 0.5) * 0.9);
           q.life = 1.2;
         }
       }
     }
+    if (colDirty) ca.needsUpdate = true;
 
     // 4. rising smoke from charred/exploded bodies
     for (let i = this.smokers.length - 1; i >= 0; i--) {
       const s = this.smokers[i];
       s.t -= dt; s.cd -= dt;
-      if (s.t <= 0 || !s.pd || !s.pd.h || !s.pd.h.group.visible) { this.smokers.splice(i, 1); continue; }
+      if (s.t <= 0 || !s.pd || !s.pd.h || !s.pd.h.group.visible || s.pd.stowedIn) { this.smokers.splice(i, 1); continue; }
       if (s.cd <= 0 && s.fx) {
         s.cd = 0.22 + Math.random() * 0.16;
         const pos = s.pd.rag ? s.pd.rag.p[0].clone() : s.pd.h.group.position.clone().setY(s.pd.h.group.position.y + 0.5);
@@ -617,7 +687,7 @@ export class Gore {
     // 5. severed parts: a two-point body each, tumbling, bleeding from the cut end, then still
     if (this.parts) for (let i = this.parts.length - 1; i >= 0; i--) {
       const P = this.parts[i];
-      if (P.held) continue;
+      if (P.held || P.stowedIn) continue;
       if ((P.life -= dt) <= 0) { this.dropPiece(P); this.parts.splice(i, 1); continue; }
       if (P.rest > 3) continue;
       P.acc = Math.min(P.acc + dt, 0.1); let moving = 0;
@@ -626,7 +696,7 @@ export class Gore {
         for (const [p, o] of [[P.a, P.oa], [P.b, P.ob]]) { const vx = (p.x - o.x) * 0.995, vy = (p.y - o.y) * 0.995, vz = (p.z - o.z) * 0.995; o.copy(p); p.x += vx; p.y += vy - 9.8 * PH * PH; p.z += vz; moving += vx * vx + vy * vy + vz * vz; }
         for (let it = 0; it < 3; it++) {
           const d = _tmpS.copy(P.b).sub(P.a), l = d.length() || 1e-6, k = (l - P.L) / l * 0.5; P.a.addScaledVector(d, k); P.b.addScaledVector(d, -k);
-          for (const [p, o, r] of [[P.a, P.oa, P.head ? 0.08 : 0.05], [P.b, P.ob, P.head ? 0.09 : 0.045]]) {
+          for (const [p, o, r] of [[P.a, P.oa, P.head ? 0.08 : P.torso ? 0.11 : 0.05], [P.b, P.ob, P.head ? 0.09 : P.torso ? 0.1 : 0.045]]) {
             const gy = this.world.heightAt(p.x, p.z) + r;
             if (p.y < gy) {
               const vy = p.y - o.y; p.y = gy; o.y = p.y + vy * 0.35;   // bounce a little
@@ -648,7 +718,9 @@ export class Gore {
       // the cut end bleeds for a while
       if (P.life > 108 && (P.drip -= dt) <= 0) {
         P.drip = 0.07;
-        const q = D.list[D.k++ % D.N]; q.p.copy(P.a); q.v.set((Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8).addScaledVector(ax, -1.2); q.life = 1.2;
+        const idx = D.k++ % D.N, q = D.list[idx]; q.p.copy(P.a); q.conf = false;
+        ca.setXYZ(idx, 0.4, 0.025, 0.035); ca.needsUpdate = true;
+        q.v.set((Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8).addScaledVector(ax, -1.2); q.life = 1.2;
         if (onG && Math.random() < 0.3) this.splat(new THREE.Vector3(P.a.x, this.world.heightAt(P.a.x, P.a.z), P.a.z), new THREE.Vector3(0, 1, 0), 0.2 + Math.random() * 0.2);
       }
       if (P.rest > 0.4 && !P.pooled) { P.pooled = true; const at = P.a.clone(); this.pool(() => at); }

@@ -74,7 +74,15 @@ const L = {
   tauntScared: ["Okay, okay, I'm going!", "Leave me alone!", "Jesus, lady.", "I don't want any trouble!"],
   beg: ["Spare some change?", "Got a dollar, sweetheart?", "Anything helps.", "God bless.", "Spare a smoke?", "Cold one tonight, huh?", "I'm not drinking it, I swear."],
   homelessGreet: ["Bless you, sweetheart.", "Evening, darling.", "You got a dollar?", "Hey there. Stay safe out here."],
-  homelessTaunt: ["Screw you too!", "Yeah, real tough. Walk away.", "I've been called worse by better.", "Go on, get out of here!"]
+  homelessTaunt: ["Screw you too!", "Yeah, real tough. Walk away.", "I've been called worse by better.", "Go on, get out of here!"],
+  defuseFight: ["Whoa, easy! I don't want trouble.", "Hey, calm down—I'm backing off.", "My bad, alright? Just walk away.", "Take a breath. Nobody needs to get hurt."],
+  defuseWitness: ["Put the phone away. You didn't see anything.", "Hey, hang it up and walk away. We're good.", "Easy—don't make that call. Just leave.", "No need for cops. Just keep walking."],
+  defuseScared: ["Hey, you're fine. Just keep walking.", "Relax, it's over. Go home.", "Easy—nobody's chasing you. Just leave.", "Calm down and walk away. We're done."],
+  defuseOkFight: ["Yeah... alright. Watch yourself.", "Fine. I'm walking away.", "You're lucky I'm in a hurry.", "Whatever. Stay out of my way."],
+  defuseOkWitness: ["Alright, alright—I didn't see a thing.", "Fine... I'm out of here.", "Okay! Phone's away. I'm leaving.", "I don't want any trouble. I'm gone."],
+  defuseOkScared: ["Okay... okay, I'm leaving.", "Just let me go, alright?", "I'm walking away. Don't follow me.", "Alright... I'm going home."],
+  defusePartial: ["You better back off...", "I'm warning you—stay back.", "Don't push your luck...", "Why should I trust you?!"],
+  defuseFail: ["Save it! I'm not buying that!", "Too late for sorry!", "Forget it—get away from me!", "Yeah right! Psycho!"]
 };
 const pick = (a) => a[(Math.random() * a.length) | 0];
 
@@ -852,7 +860,11 @@ export class StreetLife {
     if (this.cool <= 0) { if (input.hit("KeyQ")) this.speak(pd, "greet"); else if (input.hit("KeyE")) this.speak(pd, "taunt"); }
     return true;
   }
-  valid(pd) { return pd && !pd.dead && !(pd.down > 0) && !pd.inCar && pd.h.group.visible && !pd.cop && (!pd.npc || pd.indoors); }
+  valid(pd) { return pd && !pd.dead && !pd.ko && !pd.incap && !(pd.down > 0) && !pd.inCar && !pd.stowedIn && pd.h.group.visible && !pd.cop && (!pd.npc || pd.indoors); }
+  canDefuse(pd) {
+    if (!pd || pd.npc) return false;
+    return !!(pd.calling || (pd.free && pd.free.mode === "fight") || (pd.anger || 0) > 0.6 || pd.fear || pd.hands > 0 || (pd.helpCallT || 0) > 0);
+  }
   // whoever's nearest the middle of the view, within talking distance
   target() {
     const P = this.player.pos, cam = this.rig.cam, f = cam.getWorldDirection(new THREE.Vector3()); f.y = 0; f.normalize();
@@ -867,12 +879,51 @@ export class StreetLife {
   prompt(pd) {
     const el = this.el; if (!el) return;
     if (!pd) { if (this.pOn) { el.classList.remove("on"); this.pOn = false; } return; }
+    const def = this.canDefuse(pd);
+    if (this._pDef !== def) {
+      this._pDef = def;
+      const sp = el.querySelector("span");
+      if (sp) sp.textContent = def ? "Defuse" : "Greet";
+    }
     _p.copy(pd.h.group.position); _p.y += 2.05; _p.project(this.rig.cam);
     el.style.transform = `translate(${((_p.x + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - _p.y) / 2 * innerHeight).toFixed(0)}px)`;
     if (!this.pOn) { el.classList.add("on"); this.pOn = true; }
   }
+  // defuse an agitated, hostile, panicked, or witness pedestrian with balanced chance & scenario voice lines
+  defuse(pd) {
+    this.cool = 2.2; this.gest = { kind: "defuse", t: 0 };
+    const scenario = pd.calling ? "witness" : ((pd.free && pd.free.mode === "fight") || (pd.anger || 0) > 0.6) ? "fight" : "scared";
+    const linePool = scenario === "witness" ? L.defuseWitness : scenario === "fight" ? L.defuseFight : L.defuseScared;
+    this.say(pick(linePool), null, "calm");
+    const armed = !!(this.armed && this.armed());
+    const tries = (pd.defuseTries || 0) + 1; pd.defuseTries = tries;
+    let chance = scenario === "witness" ? (armed ? 0.24 : 0.48)
+      : scenario === "fight" ? (armed ? 0.26 : 0.52) - Math.min(0.22, Math.max(0, (pd.anger || 0) - 1) * 0.1)
+      : (armed ? 0.3 : 0.62);
+    if (tries >= 2) chance += 0.22;
+    chance = Math.max(0.15, Math.min(0.85, chance));
+    setTimeout(() => {
+      if (!this.valid(pd)) return;
+      const roll = Math.random();
+      if (roll < chance) {
+        if (this.peds.defuseLeave) this.peds.defuseLeave(pd, this.player.pos.x, this.player.pos.z);
+        this.peds.react(pd, "agree", 1.2);
+        const okPool = scenario === "witness" ? L.defuseOkWitness : scenario === "fight" ? L.defuseOkFight : L.defuseOkScared;
+        this.say(pick(okPool), pd, "calm");
+        if (this.on) this.on("defuse", pd);
+      } else if (tries === 1 && roll < chance + 0.28) {
+        pd.anger = Math.max(0.7, (pd.anger || 0) - 1.1);
+        this.peds.react(pd, "headShake", 1.5);
+        this.say(pick(L.defusePartial), pd, scenario === "scared" ? "scared" : "angry");
+      } else {
+        this.peds.react(pd, "headShake", 1.4);
+        this.say(pick(L.defuseFail), pd, scenario === "scared" ? "scared" : "angry");
+      }
+    }, 700);
+  }
   // you say it; they answer (a beat later)
   speak(pd, kind) {
+    if (kind === "greet" && this.canDefuse(pd)) return this.defuse(pd);
     this.cool = 2.2; this.gest = { kind, t: 0 };
     this.say(pick(L[kind]), null, kind === "taunt" ? "angry" : "calm");
     const homeless = !!pd.homeless;
@@ -894,7 +945,7 @@ export class StreetLife {
       }
     }, 700);
   }
-  // after the clips: your wave, taunt, or leaning down to pet a cat
+  // after the clips: your wave, calming defuse palms, taunt, or leaning down to pet a cat
   afterPlayer(dt) {
     const G = this.gest; if (!G) return; G.t += dt;
     const m = this.player.model, B = m && Body.of(m); if (!B || !B.ok) { this.gest = null; return; }
@@ -908,6 +959,10 @@ export class StreetLife {
     } else if (G.kind === "greet") {   // a hand up, waving
       const hand = sh.clone().addScaledVector(f, 0.18).addScaledVector(r, 0.22 + Math.sin(G.t * 12) * 0.08).add(new THREE.Vector3(0, 0.42, 0));
       B.arm("R", hand, r.clone().add(new THREE.Vector3(0, -1, 0)), k);
+    } else if (G.kind === "defuse") {  // both hands raised gently palms-forward: easy, calm down
+      const sway = Math.sin(G.t * 5.5) * 0.04;
+      B.arm("R", sh.clone().addScaledVector(f, 0.34).addScaledVector(r, 0.12).add(new THREE.Vector3(0, 0.08 + sway, 0)), r.clone().add(new THREE.Vector3(0, -1, 0)), k);
+      B.arm("L", shL.clone().addScaledVector(f, 0.34).addScaledVector(r, -0.12).add(new THREE.Vector3(0, 0.08 - sway, 0)), r.clone().multiplyScalar(-1).add(new THREE.Vector3(0, -1, 0)), k);
     } else {   // arms out, chest up: come on, then
       const s2 = Math.sin(G.t * 5) * 0.05;
       B.arm("R", sh.clone().addScaledVector(r, 0.45).addScaledVector(f, 0.25).add(new THREE.Vector3(0, -0.05 + s2, 0)), new THREE.Vector3(0, -1, 0), k);

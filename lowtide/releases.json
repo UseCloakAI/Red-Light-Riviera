@@ -1,11 +1,23 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": [
-      "Bank: once the police are called, the response time is realistic and different every time (about 35 seconds to a minute and a half). The ETA comes over the radio and you hear the sirens closing in. Then the team stacks up, breaches the front door with a flashbang and comes through it one officer at a time."
-    ]
+    "notes": []
   },
   "releases": [
+    {
+      "version": "0.3.0-alpha",
+      "date": "2026-12-06",
+      "title": "Gore, melee, trunks & mental state",
+      "notes": [
+        "Gore & melee overhaul: 3-hit bat and machete combos, right-click heavy cleaves and knockout blows, downward ground hacking, progressive limb dismemberment, torso bisection, slash lacerations, and visceral chop SFX.",
+        "Car trunks: pick up knocked-out, incapacitated, or dead people — as well as severed body parts — and press E behind a car to stow or unload them from the trunk.",
+        "Knocked-out wake-ups: people you knock out eventually wake up unable to call the police, shouting for nearby pedestrians and NPCs to help instead.",
+        "Pedestrian defusal: hold G on tense, fighting, scared, or 911-calling pedestrians and press Q to defuse with scenario voice lines and a balanced chance they calm down and leave.",
+        "Mental State system: a spring-animated bottom HUD meter and subtle tips tracking composure from Lucid to Fractured, with escalating horror and violin screech SFX on severe acts.",
+        "Pause menu 3D player view: the Stats tab now features an interactive drag-to-rotate 3D preview of your character alongside your Player Level, XP progress, Mental State, and attributes.",
+        "Bank: once the police are called, the response time is realistic and different every time (about 35 seconds to a minute and a half). The ETA comes over the radio and you hear the sirens closing in. Then the team stacks up, breaches the front door with a flashbang and comes through it one officer at a time."
+      ]
+    },
     {
       "version": "0.2.2-alpha",
       "date": "2026-12-06",
