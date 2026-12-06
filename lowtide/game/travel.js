@@ -108,17 +108,17 @@ class CloudDeck {
           float nearFade = smoothstep(8.0, 56.0, dy);
           float distXZ = length(vWorld.xz - cameraPosition.xz);
           float farFade = 1.0 - smoothstep(460.0, 1450.0, distXZ);
-          // keep a gentle semi-clear eye directly beneath the satellite so Vela Keys reads crisply
-          float centerWin = mix(0.62, 1.0, smoothstep(40.0, 260.0, distXZ));
-          vec2 p = vWorld.xz * (vLayer < 0.5 ? 0.0032 : 0.0022) + vec2(uTime * (0.022 + vLayer * 0.013), uTime * 0.008 + vLayer * 13.7);
+          // keep a semi-clear eye directly beneath the satellite so Vela Keys reads crisply while clouds billow around it
+          float centerWin = mix(0.68, 1.0, smoothstep(35.0, 230.0, distXZ));
+          vec2 p = vWorld.xz * (vLayer < 0.5 ? 0.0030 : 0.0020) + vec2(uTime * (0.026 + vLayer * 0.015), uTime * 0.009 + vLayer * 13.7);
           float n = vn(p) * 0.58 + vn(p * 2.15 + vec2(4.2, -3.1)) * 0.28;
           if (uFast < 0.5) n += vn(p * 4.4 + vec2(-7.3, 5.9)) * 0.14;
           else n += 0.07;
-          float thr = mix(0.50, 0.30, uCov);
-          float wisp = smoothstep(thr, thr + 0.28, n);
-          float a = wisp * uAlpha * nearFade * farFade * centerWin * (vLayer < 0.5 ? 0.58 : 0.44);
+          float thr = mix(0.44, 0.26, uCov);
+          float wisp = smoothstep(thr, thr + 0.26, n);
+          float a = wisp * uAlpha * nearFade * farFade * centerWin * (vLayer < 0.5 ? 0.70 : 0.52);
           if (a < 0.004) discard;
-          vec3 col = mix(uCol, uRim, smoothstep(0.42, 0.84, n) * 0.42);
+          vec3 col = mix(uCol, uRim, smoothstep(0.40, 0.84, n) * 0.45);
           gl_FragColor = vec4(col, a);
         }`,
       transparent: true,
@@ -137,7 +137,7 @@ class CloudDeck {
   set(k, t, sky, fast) {
     if (!this.mesh && k > 0.01) this.build();
     if (!this.mesh) return;
-    this.alpha += (k - this.alpha) * 0.22;
+    this.alpha += (k - this.alpha) * 0.28;
     const u = this.mesh.material.uniforms;
     u.uAlpha.value = this.alpha;
     u.uTime.value = t;
@@ -145,20 +145,20 @@ class CloudDeck {
     if (sky) {
       const n = sky.nightFactor || 0;
       const cov = typeof sky.cloudCov === "number" ? sky.cloudCov : 0.45;
-      u.uCov.value = Math.max(0.28, Math.min(0.85, cov));
+      u.uCov.value = Math.max(0.38, Math.min(0.88, cov));
       // day: crisp coastal white; dusk: warm Riviera peach/lavender; night: moody silver-blue (subtle so CityLights pop)
       const dusk = Math.max(0, 1 - Math.abs(n - 0.42) * 2.6);
       u.uCol.value.setRGB(
-        0.92 * (1 - n * 0.56) + dusk * 0.08,
-        0.95 * (1 - n * 0.50) - dusk * 0.05,
-        1.00 * (1 - n * 0.40) - dusk * 0.04
+        0.94 * (1 - n * 0.52) + dusk * 0.08,
+        0.96 * (1 - n * 0.46) - dusk * 0.04,
+        1.00 * (1 - n * 0.36) - dusk * 0.03
       );
       u.uRim.value.setRGB(
-        1.00 * (1 - n * 0.55) + dusk * 0.14,
-        0.88 * (1 - n * 0.52) - dusk * 0.08,
-        0.82 * (1 - n * 0.36) - dusk * 0.06
+        1.00 * (1 - n * 0.52) + dusk * 0.14,
+        0.90 * (1 - n * 0.48) - dusk * 0.06,
+        0.84 * (1 - n * 0.34) - dusk * 0.05
       );
-      u.uAlpha.value = this.alpha * (1 - n * 0.45);
+      u.uAlpha.value = this.alpha * (1 - n * 0.38);
     }
     this.mesh.visible = u.uAlpha.value > 0.008;
   }
@@ -242,45 +242,40 @@ export class Travel {
     const back = heading + Math.PI;
     const y0 = P.pos.y, yd = this.world.heightAt(d.x, d.z);
     const k0 = fromCam(cam.position, this._dir, new V(s.x, y0 + 1.2, s.z));
-    // turn smoothly to align with the trip during the three blurred step-cuts so holds stay rock-solid
+    // align smoothly to trip direction across the 3 hard-cut shots so every aerial frame stays rock-steady
     const yTop = k0.yaw + wrap(back - k0.yaw), sw = (f) => k0.yaw + (yTop - k0.yaw) * f;
     const s1 = new V(s.x, y0 + 1, s.z), s0 = new V(s.x, y0, s.z), d0 = new V(d.x, yd, d.z);
-    // GTA V 3-tier satellite altitudes: street/roof (~35m) -> district (~135m) -> satellite above clouds (~375m)
-    // Each hold gently floats upward so the frame feels alive and airborne, never frozen
-    const u1a = boom(s1, sw(0.32), 1.12, 34),  u1b = boom(s1, sw(0.34), 1.15, 40);
-    const u2a = boom(s0, sw(0.68), 1.34, 132), u2b = boom(s0, sw(0.70), 1.37, 146);
-    const u3a = boom(s0, yTop,     1.47, 368), u3b = boom(s0, yTop,     1.47, 384);
-    const g1a = boom(d0, yTop,     1.47, 384), g1b = boom(d0, yTop,     1.47, 372);
-    const glideDur = Math.min(2.3, Math.max(0.75, 0.55 + far / 340));
-    const seg = (from, to, dur, ease, cue, rise) => this.segs.push({ from, to, dur, ease, cue, rise: rise || 0, risen: false });
+    // True GTA V hard-cut 3-tier satellite altitudes:
+    // Shot 1 (Street/Roof, 42m -> 52m, 80°), Shot 2 (District, 152m -> 174m, 86°), Shot 3 (Satellite above clouds, 415m -> 432m, 88.5° top-down)
+    const u1a = boom(s1, sw(0.35), 1.38, 42),  u1b = boom(s1, sw(0.35), 1.40, 52);
+    const u2a = boom(s0, sw(0.72), 1.49, 152), u2b = boom(s0, sw(0.72), 1.50, 174);
+    const u3a = boom(s0, yTop,     1.54, 415), u3b = boom(s0, yTop,     1.54, 432);
+    const g1a = boom(d0, yTop,     1.54, 432), g1b = boom(d0, yTop,     1.54, 416);
+    const glideDur = Math.min(2.15, Math.max(0.72, 0.50 + far / 360));
+    const seg = (from, to, dur, ease, cue, rise, cut) => this.segs.push({ from, to, dur, ease, cue, rise: rise || 0, risen: false, cut: !!cut });
     this.segs = []; this.t = 0; this.i = -1; this.done = done; this.spot = spot; this.heading = heading;
     this._hasPrev = false; this._acc = 0;
     this._policeTint = spot.tint === "police";
     this._tint.copy(this._policeTint ? TINT_COP_B : TINT_TIDE);
     this._tintTarget.copy(this._tint);
-    // 0: quick inhale -> 3 rhythmic ascending step-cuts (~0.53s cadence) -> sky glide -> 3 descending cuts -> settle
-    seg(k0,  k0,  0.13, null,     "pre",   0.13);
-    seg(k0,  u1a, 0.14, snapOut,  "up0",   0);
-    seg(u1a, u1b, 0.38, linear,   "hold",  0.14);
-    seg(u1b, u2a, 0.15, snapOut,  "up1",   0);
-    seg(u2a, u2b, 0.38, linear,   "hold",  0.14);
-    seg(u2b, u3a, 0.16, snapOut,  "up2",   0);
-    seg(u3a, u3b, 0.26, linear,   "sky",   0);
-    seg(u3b, g1a, glideDur, smoother, "glide", 0);
-    seg(g1a, g1b, 0.20, linear,   "arrive", 0.14);
-    seg(g1b, "d2a", 0.15, snapOut, "down0", 0);
-    seg("d2a", "d2b", 0.36, linear, "hold", 0.14);
-    seg("d2b", "d1a", 0.14, snapOut, "down1", 0);
-    seg("d1a", "d1b", 0.34, linear, "hold", 0.14);
-    seg("d1b", "end", 0.19, snapOut, "land", 0);
-    seg("end", "end", 0.18, null,   "settle", 0);
+    // Exact GTA V sequence: brief freeze inhale -> 3 hard-cut ascending shots (0.52s cadence) -> satellite glide -> 2 hard-cut descending shots -> crisp shoulder dive-in -> settle
+    seg(k0,  k0,  0.12, null,     "pre",   0.12, false);
+    seg(u1a, u1b, 0.52, linear,   "up0",   0.13, true);
+    seg(u2a, u2b, 0.52, linear,   "up1",   0.13, true);
+    seg(u3a, u3b, 0.42, linear,   "up2",   0,    true);
+    seg(u3b, g1a, glideDur, smoother, "glide", 0, false);
+    seg(g1a, g1b, 0.22, linear,   "arrive", 0.13, false);
+    seg("d2a", "d2b", 0.50, linear, "down0", 0.13, true);
+    seg("d1a", "d1b", 0.48, linear, "down1", 0.13, true);
+    seg("d0",  "end", 0.30, snapOut, "land",  0,   true);
+    seg("end", "end", 0.16, null,   "settle", 0,   false);
     this.active = true; this.from = k0;
-    // ensure Low/Very Low far plane & sky dome never clip Vela Keys from 385m altitude
+    // ensure Low/Very Low far plane & sky dome never clip Vela Keys from 432m satellite altitude
     this._savedFar = cam.far;
-    if (cam.far < 1850) { cam.far = 1850; cam.updateProjectionMatrix(); }
+    if (cam.far < 1950) { cam.far = 1950; cam.updateProjectionMatrix(); }
     if (this.sky && this.sky.sky) {
       this._savedSkyScale = this.sky.sky.scale.x;
-      if (this._savedSkyScale < 0.78) this.sky.sky.scale.setScalar(0.78);
+      if (this._savedSkyScale < 0.80) this.sky.sky.scale.setScalar(0.80);
     }
     if (this.blit) {
       this.blit.mat.uniforms.uTravel.value = 1;
@@ -290,7 +285,7 @@ export class Travel {
     if (this.hud && this.hud.root) this.hud.root.classList.add("travel");
     return true;
   }
-  // move the player out of sight below and precompute the three exact descent tiers into the follow rig
+  // move the player out of sight below and precompute the exact GTA V descent shots into the follow rig
   arrive() {
     const P = this.player, sp = this.spot;
     P.pos.set(sp.x, this.world.heightAt(sp.x, sp.z), sp.z);
@@ -308,30 +303,33 @@ export class Travel {
     end.yaw = g.yaw + wrap(end.yaw - g.yaw);   // unwrap so the drop turns the short way
     const sw = (f) => g.yaw + (end.yaw - g.yaw) * f;
     this.keys = {
-      d2a: boom(c,  sw(0.30), 1.36, 146), d2b: boom(c,  sw(0.32), 1.33, 132),
-      d1a: boom(c1, sw(0.68), 1.15, 40),  d1b: boom(c1, sw(0.70), 1.11, 34),
+      d2a: boom(c,  sw(0.32), 1.50, 174), d2b: boom(c,  sw(0.32), 1.48, 152),
+      d1a: boom(c1, sw(0.68), 1.40, 52),  d1b: boom(c1, sw(0.68), 1.36, 42),
+      d0:  boom(c1, sw(0.92), 0.82, 16),  // GTA V final dive-in: hard-cuts just above the block then swoops behind the shoulder
       end
     };
     if (this.life) this.life.iframes = Math.max(this.life.iframes, 3);
   }
   cue(name, sg) {
     const S = this.sfx || {}, F = this.fx, shMul = this.rig ? (this.rig.shakeMul ?? 1) : 1;
+    // reset previous-position tracker on hard teleport cuts so velocity motion blur doesn't spike from the instant jump
+    if (sg && sg.cut) { this._hasPrev = false; F.bx = 0; F.by = 0; }
     const hop = (k, up, isLand) => {
-      F.flash = isLand ? 0.42 : 0.34;
-      F.ab = isLand ? 0.92 : 1.0;
-      F.fovK = isLand ? 0.85 : 1.0;
-      F.expo = isLand ? 0.92 : 1.0;
-      F.tear = isLand ? 0.65 : 0.95;
-      F.stat = isLand ? 0.55 : 0.92;
-      F.zoom = isLand ? 0.85 : 1.0;
-      F.streak = up ? 1 : -1;
-      // kick the optical lens distortion spring (barrel on ascent, pincushion on descent)
-      const lensKick = isLand ? -0.52 * 18 : (up ? (0.72 + k * 0.1) * 20 : -(0.62 + (2 - k) * 0.08) * 19);
+      // unmistakable GTA V cut flash + lens distortion snap + radial prism + brief satellite scan shimmer
+      F.flash = isLand ? 0.72 : 0.64;
+      F.ab = isLand ? 1.0 : 1.15;
+      F.fovK = isLand ? 0.95 : 1.05;
+      F.expo = isLand ? 1.05 : 1.18;
+      F.tear = isLand ? 0.8 : 1.05;
+      F.stat = isLand ? 0.85 : 1.05;
+      F.zoom = isLand ? 0.95 : 1.1;
+      F.streak = up ? 1.05 : -1.05;
+      // strong optical lens distortion spring kick (barrel bulge on ascent, pincushion snap on descent)
+      const lensKick = isLand ? -0.62 * 20 : (up ? (0.82 + k * 0.1) * 21 : -(0.72 + (2 - k) * 0.08) * 20);
       F.lensV += lensKick;
-      F.rollV += (k % 2 ? -1 : 1) * (isLand ? 0.45 : 0.72) * shMul;
-      F.shake = (isLand ? 0.75 : 0.88) * shMul;
+      F.rollV += (k % 2 ? -1 : 1) * (isLand ? 0.45 : 0.78) * shMul;
+      F.shake = (isLand ? 0.82 : 0.92) * shMul;
       F.pre = 0;
-      // GTA V stepped satellite grade + brand tint per beat
       if (this._policeTint) {
         this._tintTarget.copy(k === 1 ? TINT_COP_R : TINT_COP_B);
       } else {
@@ -340,17 +338,20 @@ export class Travel {
       if (S.switchHop) S.switchHop(up, k);
     };
     if (name === "pre") {
-      F.gradeT = 0.14; F.desatT = 0.10; F.vigT = 0.14;
+      F.gradeT = 0.18; F.desatT = 0.12; F.vigT = 0.16;
       return;
     }
-    if (name === "up0") { F.gradeT = 0.42; F.desatT = 0.24; F.vigT = 0.24; hop(0, true, false); }
-    else if (name === "up1") { F.gradeT = 0.78; F.desatT = 0.42; F.vigT = 0.34; hop(1, true, false); }
-    else if (name === "up2") { F.gradeT = 1.00; F.desatT = 0.54; F.vigT = 0.42; hop(2, true, false); }
-    else if (name === "sky") { F.pre = 0; this.bed = S.skyBed ? S.skyBed() : null; }
-    else if (name === "glide") { F.zoom = 0.28; if (S.glideWhoosh) S.glideWhoosh(sg.dur); }
+    if (name === "up0") { F.gradeT = 0.48; F.desatT = 0.28; F.vigT = 0.26; hop(0, true, false); }
+    else if (name === "up1") { F.gradeT = 0.82; F.desatT = 0.46; F.vigT = 0.36; hop(1, true, false); }
+    else if (name === "up2") {
+      F.gradeT = 1.00; F.desatT = 0.56; F.vigT = 0.44;
+      hop(2, true, false);
+      this.bed = S.skyBed ? S.skyBed() : null;
+    }
+    else if (name === "glide") { F.zoom = 0.22; if (S.glideWhoosh) S.glideWhoosh(sg.dur); }
     else if (name === "arrive") this.arrive();
     else if (name === "down0") {
-      F.gradeT = 0.72; F.desatT = 0.36; F.vigT = 0.32;
+      F.gradeT = 0.72; F.desatT = 0.38; F.vigT = 0.32;
       hop(2, false, false);
       if (this.bed) { this.bed.stop(); this.bed = null; }
     }
@@ -377,7 +378,7 @@ export class Travel {
     }
     const sg = this.segs[this.i], a = this.pose(sg.from), b = this.pose(sg.to);
     const u = Math.min(1, this.t / sg.dur), k = sg.ease ? sg.ease(u) : 1;
-    // fire tight pre-cut reversed air-suck & lens inhale at the tail of each hold right before the next beat
+    // fire tight pre-cut reversed air-suck & lens inhale at the tail of each shot right before the next hard cut
     let riseP = 0;
     if (sg.rise > 0) {
       const rem = sg.dur - this.t;
@@ -397,15 +398,15 @@ export class Travel {
     let bankRoll = 0;
     if (sg.cue === "glide") {
       const arc = Math.sin(Math.PI * k);
-      dist *= 1 + 0.085 * arc;
-      pitch -= 0.065 * arc;
-      bankRoll = 0.022 * Math.sin(Math.PI * 2 * k);
+      dist *= 1 + 0.08 * arc;
+      pitch -= 0.055 * arc;
+      bankRoll = 0.02 * Math.sin(Math.PI * 2 * k);
     }
     // subtle continuous aerial drift (scales with height, zero on settle so it locks cleanly to CamRig)
     const isSettle = sg.cue === "settle";
-    const hang = isSettle ? 0 : Math.max(0, Math.min(1, (dist - 22) / 170));
-    yaw += 0.022 * hang * Math.sin(this.clock * 0.45);
-    pitch += 0.009 * hang * Math.sin(this.clock * 0.63 + 1.2);
+    const hang = isSettle ? 0 : Math.max(0, Math.min(1, (dist - 22) / 180));
+    yaw += 0.018 * hang * Math.sin(this.clock * 0.45);
+    pitch += 0.006 * hang * Math.sin(this.clock * 0.63 + 1.2);
     const cp = Math.cos(pitch);
     const pos = this._pos.set(
       f.x + Math.sin(yaw) * cp * dist,
@@ -413,12 +414,12 @@ export class Travel {
       f.z + Math.cos(yaw) * cp * dist
     );
     // altitude factor (0 at ground, 1 at satellite height)
-    const alt = Math.max(0, Math.min(1, (pos.y - 12) / 160));
+    const alt = Math.max(0, Math.min(1, (pos.y - 12) / 170));
     this.alt = alt;
     // optical lens distortion + camera roll springs (fixed 120 Hz substep for frame-rate independence)
-    // preserves subtle satellite wide-angle curvature at altitude + crisp inhale before cuts + bouncy snap on every cut
-    const baseLens = isSettle ? 0 : 0.072 * alt * alt - 0.19 * riseP * riseP;
-    const lensK = isSettle ? 340 : 280, lensC = isSettle ? 28 : 18;
+    // preserves subtle satellite wide-angle curvature at altitude + crisp inhale before cuts + punchy snap on every cut
+    const baseLens = isSettle ? 0 : 0.085 * alt * alt - 0.21 * riseP * riseP;
+    const lensK = isSettle ? 360 : 290, lensC = isSettle ? 30 : 17;
     const rollK = isSettle ? 220 : 140, rollC = isSettle ? 24 : 13;
     this._acc = Math.min(0.1, (this._acc || 0) + dt);
     while (this._acc >= SPRING_H) {
@@ -429,11 +430,12 @@ export class Travel {
       F.roll += F.rollV * SPRING_H;
     }
     // clamp lens spring inside edge-safe optical window
-    F.lens = Math.max(-0.42, Math.min(0.46, F.lens));
+    F.lens = Math.max(-0.44, Math.min(0.48, F.lens));
 
-    const prevX = this._hasPrev ? this._prevPos.x : pos.x;
-    const prevY = this._hasPrev ? this._prevPos.y : pos.y;
-    const prevZ = this._hasPrev ? this._prevPos.z : pos.z;
+    const hadPrev = this._hasPrev;
+    const prevX = hadPrev ? this._prevPos.x : pos.x;
+    const prevY = hadPrev ? this._prevPos.y : pos.y;
+    const prevZ = hadPrev ? this._prevPos.z : pos.z;
     this._prevPos.copy(pos);
     this._hasPrev = true;
 
@@ -442,14 +444,14 @@ export class Travel {
     const totalRoll = F.roll * 0.45 + bankRoll;
     if (Math.abs(totalRoll) > 1e-4) cam.rotateZ(totalRoll);
     if (F.shake > 0.01 && !isSettle) {
-      const sh = F.shake * F.shake * 0.006, c = this.clock;
+      const sh = F.shake * F.shake * 0.0065, c = this.clock;
       cam.rotateX(sh * Math.sin(c * 31));
       cam.rotateY(sh * Math.sin(c * 23 + 1.7));
     }
     this.clock += dt;
 
-    // true screen-space motion blur from live camera velocity (silky smooth across glides & cuts)
-    if (dt > 1e-4 && !isSettle) {
+    // true screen-space motion blur from live camera velocity (skipped on the exact hard-cut teleport frame)
+    if (dt > 1e-4 && hadPrev && !isSettle) {
       const vx = (pos.x - prevX) / dt, vy = (pos.y - prevY) / dt, vz = (pos.z - prevZ) / dt;
       cam.updateMatrixWorld();
       const m = cam.matrixWorld.elements;
@@ -457,14 +459,14 @@ export class Travel {
       const sx = (vx * m[0] + vy * m[1] + vz * m[2]) / dLook;
       const sy = (vx * m[4] + vy * m[5] + vz * m[6]) / dLook;
       const sz = (vx * m[8] + vy * m[9] + vz * m[10]) / dLook;
-      const maxMb = sg.cue === "glide" ? 0.014 : 0.024;
-      const mbScale = sg.cue === "glide" ? 0.018 : 0.026;
+      const maxMb = sg.cue === "glide" ? 0.014 : 0.022;
+      const mbScale = sg.cue === "glide" ? 0.018 : 0.024;
       const tx = Math.max(-maxMb, Math.min(maxMb, -sx * mbScale));
       const ty = Math.max(-maxMb, Math.min(maxMb, -sy * mbScale));
       const sm = decay(20, dt);
       F.bx = F.bx + (tx - F.bx) * sm;
       F.by = F.by + (ty - F.by) * sm;
-      const zVel = Math.min(0.45, Math.abs(sz) * 0.14);
+      const zVel = Math.min(0.42, Math.abs(sz) * 0.13);
       if (zVel > F.zoom) F.zoom = zVel;
     } else if (isSettle) {
       const sm = decay(26, dt);
@@ -475,33 +477,33 @@ export class Travel {
     const night = this.sky ? Math.max(0, Math.min(1, (this.sky.nightFactor - 0.12) / 0.5)) : 0;
     if (this.lights) this.lights.set(night * Math.min(1, alt * 1.65), this.clock, this.blit && this.blit.mat.uniforms.res.value.y);
     if (this.clouds) {
-      const cloudAmt = Math.max(0, Math.min(1, (pos.y - 75) / 145));
+      const cloudAmt = Math.max(0, Math.min(1, (pos.y - 80) / 140));
       this.clouds.set(cloudAmt, this.clock, this.sky, this.isFast ? this.isFast() : false);
     }
     F.lift = night * alt;
 
-    // stepped GTA V grade & rapid cut FX decays (crisp ~100-180ms cuts -> razor-sharp holds)
-    const gRate = isSettle ? 18 : 11;
+    // stepped GTA V grade & crisp cut FX decays (~120-180ms punchy flash -> razor-sharp holds)
+    const gRate = isSettle ? 20 : 16;
     F.desat += (F.desatT * (1 - 0.65 * night) - F.desat) * decay(gRate, dt);
     F.vig += (F.vigT - F.vig) * decay(gRate, dt);
     F.grade += (F.gradeT - F.grade) * decay(gRate, dt);
-    F.tilt += ((isSettle ? 0 : alt * alt * 0.85) - F.tilt) * decay(6, dt);
-    this._tint.lerp(this._tintTarget, decay(10, dt));
+    F.tilt += ((isSettle ? 0 : alt * alt * 0.85) - F.tilt) * decay(7, dt);
+    this._tint.lerp(this._tintTarget, decay(12, dt));
 
-    F.flash = Math.max(0, F.flash - dt * 5.8);
-    F.ab = Math.max(0, F.ab - dt * 4.4);
+    F.flash = Math.max(0, F.flash - dt * 5.2);
+    F.ab = Math.max(0, F.ab - dt * 4.2);
     F.fovK = Math.max(0, F.fovK - dt * 3.8);
     F.fov += (F.fovK - F.fov) * decay(24, dt);
-    F.expo = Math.max(0, F.expo - dt * 6.8);
-    F.tear = Math.max(0, F.tear - dt * 11.5);
-    F.stat = Math.max(0, F.stat - dt * 10.5);
-    F.zoom = Math.max(0, F.zoom - dt * 5.2);
+    F.expo = Math.max(0, F.expo - dt * 6.0);
+    F.tear = Math.max(0, F.tear - dt * 10.0);
+    F.stat = Math.max(0, F.stat - dt * 7.8);
+    F.zoom = Math.max(0, F.zoom - dt * 5.0);
     F.streak -= F.streak * decay(8.5, dt);
-    F.shake = Math.max(0, F.shake - dt * 4.2);
+    F.shake = Math.max(0, F.shake - dt * 4.4);
 
     // crisp FOV punch on every cut + subtle aerial wide-angle feel at satellite height
     const baseFov = this.rig.baseFov || 70;
-    const fov = baseFov - 12 * F.fov * F.fov + (isSettle ? 0 : 4.5 * alt);
+    const fov = baseFov - 13 * F.fov * F.fov + (isSettle ? 0 : 5.0 * alt);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (this.setFog) this.setFog(alt);
     this.apply();

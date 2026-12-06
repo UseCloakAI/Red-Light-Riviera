@@ -7,6 +7,16 @@
   },
   "releases": [
     {
+      "version": "0.3.3-alpha",
+      "date": "2026-12-06",
+      "title": "GTA V satellite fast-travel switch",
+      "notes": [
+        "Fast travel overhaul: authentic GTA V 3-step hard-cut satellite zoom-out and drop-in (~0.52 s beat cadence), near-nadir top-down aerial framing, a 3D high-altitude cloud deck, and a crisp final dive behind your shoulders.",
+        "Switch optics & performance: kept and upgraded spring-driven Brown-Conrady pincushion/barrel lens distortion with Offshore Tide/Gold brand-tinted cut flashes, brief satellite scan shimmer, pre-warmed aerial geometry, and an adaptive shader (3–21 taps vs 36).",
+        "Switch SFX & haptics: rebuilt WebAudio sound design in Offshore's D-minor key (punchy shutter/static snaps, tight chest-thump beats, stereo cloud-pan swoosh, and street ambience rushing back on touchdown) plus DualSense HD haptics and rumble."
+      ]
+    },
+    {
       "version": "0.3.2-alpha",
       "date": "2026-12-06",
       "title": "Dynamic mental state, hallucinations & debug controls",
