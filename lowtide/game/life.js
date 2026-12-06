@@ -153,7 +153,7 @@ export class Life {
     if (P.model) P.model.visible = true;
 
     // when arrested, animate from the arrest spot to the police station using the fast-travel switch!
-    if (jail && this.travel && this.travel.start({ ok: true, x: H.x, z: H.z, name: STATION.name }, () => {
+    if (jail && this.travel && this.travel.start({ ok: true, x: H.x, z: H.z, name: STATION.name, tint: "police" }, () => {
       if (this.hud) {
         this.hud.addCash(-BAIL);
         if (this.hud.notify) this.hud.notify(STATION.name + " — Bail deducted: -$" + BAIL, 4500);

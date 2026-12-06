@@ -1,14 +1,14 @@
-/* Fast travel. Pick a spot on the pause map; you can land on a street, a
-   pavement, the beach, the pier or open ground, never inside a building or in
-   the sea (a pick on a roof or a wall snaps to the nearest street). Then the
-   switch: the camera leaves you in three whip cuts (each one still at both ends,
-   turning a third of the way to face the trip, so it's lined up before the top),
-   up and up until the island is a map under you, drained of colour, glides across the sky to the spot, and
-   drops back down in three cuts to land behind you. Every cut is the switch:
-   a sucked-in riser, then a lens that snaps (pincushion, overshooting into a
-   barrel bulge on a spring), a zoom-and-streak smear along the cut, radial
-   chroma split, an exposure bloom, a frame tear, a camera roll kick and a boom.
-   Up top the island goes tilt-shift and steel-graded. One trip, then it recharges. */
+/* Fast travel — GTA V satellite switch, voiced & graded for Offshore (Vela Keys).
+   Pick a spot on the pause map (snaps to the nearest clear street if you pick a
+   roof or wall). The switch runs in GTA V's exact rhythmic cadence: three crisp
+   ascending step-cuts (street -> district -> satellite above a 3D cloud deck),
+   a silky high-altitude pan across the island, and three descending step-cuts
+   slamming back behind your shoulders with a clean elastic settle. Every beat
+   keeps the signature optical lens distortion (spring-driven Brown-Conrady
+   pincushion <-> barrel), radial chromatic prism split, zoom/streak smear,
+   Offshore Tide-tinted exposure bloom, brief satellite scan shimmer, and
+   tightly synced D-minor WebAudio SFX. Zero per-frame allocations and pre-warmed
+   cloud/city-light geometry for locked 60 FPS across all quality tiers. */
 import * as THREE from "three";
 import { inPoly } from "./city/roads.js?v=dev";
 import { CityLights } from "./citylights.js?v=dev";
@@ -16,26 +16,177 @@ import { lanePoint, beachY, promenade, SEA, PIER, DISTRICT_NAMES, inMarina, brid
 
 export const COOLDOWN = 30;   // seconds between trips
 const V = THREE.Vector3;
-// a whip: still at both ends, peaks fast at 20% then a long settle (Beta(2,5) CDF), so cuts punch without a velocity snap
-const whip = (t) => (t >= 1 ? 1 : 1 - Math.pow(1 - t, 5) * (1 + 5 * t));
-const smoother = (t) => t * t * t * (t * (6 * t - 15) + 10);   // C2 in-out for the glide
+// crisp GTA V step-cut snap: rockets out immediately and eases smoothly into the floating hold
+const snapOut = (t) => (t >= 1 ? 1 : 1 - Math.pow(1 - t, 4.2));
+const linear = (t) => (t >= 1 ? 1 : t <= 0 ? 0 : t);
+const smoother = (t) => t * t * t * (t * (6 * t - 15) + 10);   // C2 quintic in-out for the satellite glide
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const decay = (k, dt) => 1 - Math.exp(-k * dt);   // frame-rate independent approach
 const SPRING_H = 1 / 120;
-// the camera is a boom: a focus point, an orbit yaw/pitch and a distance. Every shot blends in that
-// space (distance in log space so each climb reads at the same pace), so there's no lookAt flip and no swing
+
+// Offshore brand switch tints (GTA V character-color flash, Offshore edition)
+const TINT_TIDE = new THREE.Color(0.18, 0.88, 0.82);   // Offshore Tide (#19C3B1 luminous)
+const TINT_GOLD = new THREE.Color(0.96, 0.84, 0.52);   // Riviera Gold touchdown kiss
+const TINT_COP_B = new THREE.Color(0.24, 0.54, 1.0);   // Precinct Blue (arrested switch)
+const TINT_COP_R = new THREE.Color(0.95, 0.26, 0.30);  // Siren Coral-Red (arrested switch)
+
+// camera boom: focus point, orbit yaw/pitch, and distance (log-interpolated so altitude steps feel uniform)
 const boom = (f, yaw, pitch, dist) => ({ f, yaw, pitch, dist });
 function fromCam(pos, dir, focus) {
   const t = Math.max(2, Math.min(30, new V().subVectors(focus, pos).dot(dir)));
-  return boom(pos.clone().addScaledVector(dir, t), Math.atan2(-dir.x, -dir.z), Math.asin(Math.max(-1, Math.min(1, -dir.y))), t);
+  return boom(
+    pos.clone().addScaledVector(dir, t),
+    Math.atan2(-dir.x, -dir.z),
+    Math.asin(Math.max(-1, Math.min(1, -dir.y))),
+    t
+  );
+}
+
+/* Single-draw-call 3D high-altitude cloud deck (2 stacked horizontal quads, 4 tris).
+   The camera punches right through both layers on Beat 2 -> 3 and Drop 1, with
+   smooth vertical proximity fade so there is zero clipping pop and full 3D parallax. */
+class CloudDeck {
+  constructor(scene) {
+    this.scene = scene;
+    this.mesh = null;
+    this.alpha = 0;
+  }
+  build() {
+    if (this.mesh) return;
+    const S = 1750, ys = [172, 244];
+    const pos = [], layer = [], idx = [];
+    ys.forEach((y, li) => {
+      const b = li * 4;
+      pos.push(-S, y, -S, S, y, -S, S, y, S, -S, y, S);
+      layer.push(li, li, li, li);
+      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("aLayer", new THREE.Float32BufferAttribute(layer, 1));
+    geo.setIndex(idx);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uAlpha: { value: 0 },
+        uCov: { value: 0.45 },
+        uFast: { value: 0 },
+        uCol: { value: new THREE.Color(0.92, 0.95, 1.0) },
+        uRim: { value: new THREE.Color(1.0, 0.78, 0.68) }
+      },
+      vertexShader: `
+        attribute float aLayer;
+        varying vec3 vWorld;
+        varying float vLayer;
+        void main(){
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorld = wp.xyz;
+          vLayer = aLayer;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }`,
+      fragmentShader: `
+        uniform float uTime, uAlpha, uCov, uFast;
+        uniform vec3 uCol, uRim;
+        varying vec3 vWorld;
+        varying float vLayer;
+        float h21(vec2 p){
+          vec3 q = fract(p.xyx * 0.1031);
+          q += dot(q, q.yzx + 33.33);
+          return fract((q.x + q.y) * q.z);
+        }
+        float vn(vec2 p){
+          vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x),
+            mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+        void main(){
+          // smooth proximity fade when flying straight through a cloud plane (zero hard pop)
+          float dy = abs(cameraPosition.y - vWorld.y);
+          float nearFade = smoothstep(8.0, 56.0, dy);
+          float distXZ = length(vWorld.xz - cameraPosition.xz);
+          float farFade = 1.0 - smoothstep(460.0, 1450.0, distXZ);
+          // keep a gentle semi-clear eye directly beneath the satellite so Vela Keys reads crisply
+          float centerWin = mix(0.62, 1.0, smoothstep(40.0, 260.0, distXZ));
+          vec2 p = vWorld.xz * (vLayer < 0.5 ? 0.0032 : 0.0022) + vec2(uTime * (0.022 + vLayer * 0.013), uTime * 0.008 + vLayer * 13.7);
+          float n = vn(p) * 0.58 + vn(p * 2.15 + vec2(4.2, -3.1)) * 0.28;
+          if (uFast < 0.5) n += vn(p * 4.4 + vec2(-7.3, 5.9)) * 0.14;
+          else n += 0.07;
+          float thr = mix(0.50, 0.30, uCov);
+          float wisp = smoothstep(thr, thr + 0.28, n);
+          float a = wisp * uAlpha * nearFade * farFade * centerWin * (vLayer < 0.5 ? 0.58 : 0.44);
+          if (a < 0.004) discard;
+          vec3 col = mix(uCol, uRim, smoothstep(0.42, 0.84, n) * 0.42);
+          gl_FragColor = vec4(col, a);
+        }`,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE.DoubleSide,
+      fog: false
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.frustumCulled = false;
+    m.renderOrder = 4;
+    m.visible = false;
+    this.scene.add(m);
+    this.mesh = m;
+  }
+  set(k, t, sky, fast) {
+    if (!this.mesh && k > 0.01) this.build();
+    if (!this.mesh) return;
+    this.alpha += (k - this.alpha) * 0.22;
+    const u = this.mesh.material.uniforms;
+    u.uAlpha.value = this.alpha;
+    u.uTime.value = t;
+    u.uFast.value = fast ? 1 : 0;
+    if (sky) {
+      const n = sky.nightFactor || 0;
+      const cov = typeof sky.cloudCov === "number" ? sky.cloudCov : 0.45;
+      u.uCov.value = Math.max(0.28, Math.min(0.85, cov));
+      // day: crisp coastal white; dusk: warm Riviera peach/lavender; night: moody silver-blue (subtle so CityLights pop)
+      const dusk = Math.max(0, 1 - Math.abs(n - 0.42) * 2.6);
+      u.uCol.value.setRGB(
+        0.92 * (1 - n * 0.56) + dusk * 0.08,
+        0.95 * (1 - n * 0.50) - dusk * 0.05,
+        1.00 * (1 - n * 0.40) - dusk * 0.04
+      );
+      u.uRim.value.setRGB(
+        1.00 * (1 - n * 0.55) + dusk * 0.14,
+        0.88 * (1 - n * 0.52) - dusk * 0.08,
+        0.82 * (1 - n * 0.36) - dusk * 0.06
+      );
+      u.uAlpha.value = this.alpha * (1 - n * 0.45);
+    }
+    this.mesh.visible = u.uAlpha.value > 0.008;
+  }
 }
 
 export class Travel {
   constructor(o) {
-    Object.assign(this, o);   // world, player, rig, camera, blit, sfx, hud, vehicles, life, setFog, onArrive
+    Object.assign(this, o);   // world, player, rig, camera, blit, sfx, hud, vehicles, life, setFog, onArrive, isFast
     this.active = false; this.ready = 0; this.segs = []; this.t = 0; this.alt = 0; this.clock = 0;
     this.lights = this.scene ? new CityLights(this.scene, this.world) : null;
-    this.fx = { flash: 0, ab: 0, desat: 0, vig: 0, fov: 0, lens: 0, lensV: 0, zoom: 0, streak: 0, tilt: 0, grade: 0, expo: 0, tear: 0, roll: 0, rollV: 0, shake: 0 };
+    this.clouds = this.scene ? new CloudDeck(this.scene) : null;
+    // reusable scratch vectors — zero per-frame allocations inside update()
+    this._f = new V(); this._pos = new V(); this._prevPos = new V(); this._hasPrev = false; this._dir = new V();
+    this._tint = TINT_TIDE.clone(); this._tintTarget = TINT_TIDE.clone();
+    this._savedFar = null; this._savedSkyScale = null;
+    this.fx = {
+      flash: 0, ab: 0, desat: 0, vig: 0, fov: 0, fovK: 0,
+      lens: 0, lensV: 0, zoom: 0, streak: 0, tilt: 0, grade: 0,
+      expo: 0, tear: 0, stat: 0, roll: 0, rollV: 0, shake: 0,
+      pre: 0, lift: 0, bx: 0, by: 0,
+      gradeT: 0, desatT: 0, vigT: 0
+    };
+  }
+  // pre-build aerial geometry during load warm-up so the very first fast travel has zero frame hitch
+  warm() {
+    if (this.lights && !this.lights.points) this.lights.build();
+    if (this.clouds && !this.clouds.mesh) this.clouds.build();
+    return [this.lights && this.lights.points, this.clouds && this.clouds.mesh].filter(Boolean);
   }
   get cooldown() { return Math.max(0, this.ready - performance.now() / 1000); }
   // why you can't go right now (null: you can)
@@ -85,74 +236,133 @@ export class Travel {
   start(spot, done, force = false) {
     if ((!force && this.blocked()) || !spot || !spot.ok) return false;
     const cam = this.camera, P = this.player, s = { x: P.pos.x, z: P.pos.z }, d = { x: spot.x, z: spot.z };
-    const dir = new V(); cam.getWorldDirection(dir);
-    const heading = Math.atan2(d.x - s.x, d.z - s.z), back = heading + Math.PI;
-    const y0 = P.pos.y, yd = this.world.heightAt(d.x, d.z), far = Math.hypot(d.x - s.x, d.z - s.z);
-    const k0 = fromCam(cam.position, dir, new V(s.x, y0 + 1.2, s.z));
-    // swing round to face the trip a third at a time, one share per cut, so it's lined up for the glide before the top
+    cam.getWorldDirection(this._dir);
+    const far = Math.hypot(d.x - s.x, d.z - s.z);
+    const heading = far > 1 ? Math.atan2(d.x - s.x, d.z - s.z) : P.yaw;
+    const back = heading + Math.PI;
+    const y0 = P.pos.y, yd = this.world.heightAt(d.x, d.z);
+    const k0 = fromCam(cam.position, this._dir, new V(s.x, y0 + 1.2, s.z));
+    // turn smoothly to align with the trip during the three blurred step-cuts so holds stay rock-solid
     const yTop = k0.yaw + wrap(back - k0.yaw), sw = (f) => k0.yaw + (yTop - k0.yaw) * f;
-    const u1 = boom(new V(s.x, y0 + 1, s.z), sw(0.3), 0.72, 24), u2 = boom(new V(s.x, y0, s.z), sw(0.7), 1.12, 100);
-    const u3 = boom(new V(s.x, y0, s.z), yTop, 1.3, 330), g1 = boom(new V(d.x, yd, d.z), yTop, 1.3, 330);
-    const seg = (from, to, dur, ease, cue) => this.segs.push({ from, to, dur, ease, cue });
+    const s1 = new V(s.x, y0 + 1, s.z), s0 = new V(s.x, y0, s.z), d0 = new V(d.x, yd, d.z);
+    // GTA V 3-tier satellite altitudes: street/roof (~35m) -> district (~135m) -> satellite above clouds (~375m)
+    // Each hold gently floats upward so the frame feels alive and airborne, never frozen
+    const u1a = boom(s1, sw(0.32), 1.12, 34),  u1b = boom(s1, sw(0.34), 1.15, 40);
+    const u2a = boom(s0, sw(0.68), 1.34, 132), u2b = boom(s0, sw(0.70), 1.37, 146);
+    const u3a = boom(s0, yTop,     1.47, 368), u3b = boom(s0, yTop,     1.47, 384);
+    const g1a = boom(d0, yTop,     1.47, 384), g1b = boom(d0, yTop,     1.47, 372);
+    const glideDur = Math.min(2.3, Math.max(0.75, 0.55 + far / 340));
+    const seg = (from, to, dur, ease, cue, rise) => this.segs.push({ from, to, dur, ease, cue, rise: rise || 0, risen: false });
     this.segs = []; this.t = 0; this.i = -1; this.done = done; this.spot = spot; this.heading = heading;
-    seg(k0, k0, 0.2, null, "hold");   // the breath in before the first cut
-    seg(k0, u1, 0.5, whip, "up0"); seg(u1, u1, 0.22, null, "hold");
-    seg(u1, u2, 0.5, whip, "up1"); seg(u2, u2, 0.22, null, "hold");
-    seg(u2, u3, 0.6, whip, "up2"); seg(u3, u3, 0.25, null, "sky");
-    seg(u3, g1, Math.min(3.2, Math.max(1.6, far / 200)), smoother, "glide");
-    seg(g1, g1, 0.3, null, "arrive");   // the player moves here, out of sight below
-    seg(g1, "d2", 0.5, whip, "down0"); seg("d2", "d2", 0.22, null, "hold");
-    seg("d2", "d1", 0.5, whip, "down1"); seg("d1", "d1", 0.22, null, "hold");
-    seg("d1", "end", 0.6, whip, "land");
+    this._hasPrev = false; this._acc = 0;
+    this._policeTint = spot.tint === "police";
+    this._tint.copy(this._policeTint ? TINT_COP_B : TINT_TIDE);
+    this._tintTarget.copy(this._tint);
+    // 0: quick inhale -> 3 rhythmic ascending step-cuts (~0.53s cadence) -> sky glide -> 3 descending cuts -> settle
+    seg(k0,  k0,  0.13, null,     "pre",   0.13);
+    seg(k0,  u1a, 0.14, snapOut,  "up0",   0);
+    seg(u1a, u1b, 0.38, linear,   "hold",  0.14);
+    seg(u1b, u2a, 0.15, snapOut,  "up1",   0);
+    seg(u2a, u2b, 0.38, linear,   "hold",  0.14);
+    seg(u2b, u3a, 0.16, snapOut,  "up2",   0);
+    seg(u3a, u3b, 0.26, linear,   "sky",   0);
+    seg(u3b, g1a, glideDur, smoother, "glide", 0);
+    seg(g1a, g1b, 0.20, linear,   "arrive", 0.14);
+    seg(g1b, "d2a", 0.15, snapOut, "down0", 0);
+    seg("d2a", "d2b", 0.36, linear, "hold", 0.14);
+    seg("d2b", "d1a", 0.14, snapOut, "down1", 0);
+    seg("d1a", "d1b", 0.34, linear, "hold", 0.14);
+    seg("d1b", "end", 0.19, snapOut, "land", 0);
+    seg("end", "end", 0.18, null,   "settle", 0);
     this.active = true; this.from = k0;
-    if (this.blit) this.blit.mat.uniforms.uTravel.value = 1;
-    if (this.sfx && this.sfx.duckAll) this.sfx.duckAll(8);
+    // ensure Low/Very Low far plane & sky dome never clip Vela Keys from 385m altitude
+    this._savedFar = cam.far;
+    if (cam.far < 1850) { cam.far = 1850; cam.updateProjectionMatrix(); }
+    if (this.sky && this.sky.sky) {
+      this._savedSkyScale = this.sky.sky.scale.x;
+      if (this._savedSkyScale < 0.78) this.sky.sky.scale.setScalar(0.78);
+    }
+    if (this.blit) {
+      this.blit.mat.uniforms.uTravel.value = 1;
+      if (this.blit.mat.uniforms.uSwitchTint) this.blit.mat.uniforms.uSwitchTint.value.copy(this._tint);
+    }
+    if (this.sfx && this.sfx.duckAll) this.sfx.duckAll(glideDur + 5.5);
     if (this.hud && this.hud.root) this.hud.root.classList.add("travel");
     return true;
   }
-  // drop the player at the spot and work out the shots down to them
+  // move the player out of sight below and precompute the three exact descent tiers into the follow rig
   arrive() {
     const P = this.player, sp = this.spot;
     P.pos.set(sp.x, this.world.heightAt(sp.x, sp.z), sp.z);
     if (this.world.grid) this.world.grid.resolve(P.pos, 0.45);
     P.pos.y = this.world.heightAt(P.pos.x, P.pos.z); P.vel.set(0, 0, 0); P.yaw = this.heading;
     if (P.model) { P.model.position.copy(P.pos); P.model.rotation.y = P.yaw; }
-    // where the follow camera will sit behind them
+    // compute exact landing follow-camera pose behind the player
     this.rig.yaw = this.heading + Math.PI; this.rig.pitch = 0.18; this.rig.cur = null;
     const save = this.camera.position.clone(), q = this.camera.quaternion.clone(), fov = this.camera.fov;
     this.rig.update(1 / 60, { take: () => [0, 0] }, P);
-    const dir = new V(); this.camera.getWorldDirection(dir);
-    const y0 = P.pos.y, end = fromCam(this.camera.position, dir, new V(P.pos.x, y0 + 1.2, P.pos.z));
+    this.camera.getWorldDirection(this._dir);
+    const y0 = P.pos.y, end = fromCam(this.camera.position, this._dir, new V(P.pos.x, y0 + 1.2, P.pos.z));
     this.camera.position.copy(save); this.camera.quaternion.copy(q); this.camera.fov = fov; this.camera.updateProjectionMatrix();
-    const g = this.segs.find((x) => x.cue === "glide").to, c = new V(P.pos.x, y0, P.pos.z);
+    const g = this.segs.find((x) => x.cue === "glide").to, c = new V(P.pos.x, y0, P.pos.z), c1 = new V(P.pos.x, y0 + 1, P.pos.z);
     end.yaw = g.yaw + wrap(end.yaw - g.yaw);   // unwrap so the drop turns the short way
     const sw = (f) => g.yaw + (end.yaw - g.yaw) * f;
-    this.keys = { d2: boom(c.clone(), sw(0.3), 1.12, 100), d1: boom(c.clone().setY(y0 + 1), sw(0.7), 0.72, 24), end };
+    this.keys = {
+      d2a: boom(c,  sw(0.30), 1.36, 146), d2b: boom(c,  sw(0.32), 1.33, 132),
+      d1a: boom(c1, sw(0.68), 1.15, 40),  d1b: boom(c1, sw(0.70), 1.11, 34),
+      end
+    };
     if (this.life) this.life.iframes = Math.max(this.life.iframes, 3);
   }
   cue(name, sg) {
-    const S = this.sfx || {}, F = this.fx, sd = up => (up ? 1 : -1);
-    const hop = (k, up) => {
-      F.flash = 0.35; F.ab = 1; F.fovK = 1; F.expo = 1; F.tear = 1; F.zoom = 1; F.streak = sd(up);
-      F.lensV += (up ? 0.75 : -0.6) * 22;   // kick the lens spring, don't teleport it F.rollV += (k % 2 ? -1 : 1) * 0.9; F.shake = 1; F.pre = 0;
+    const S = this.sfx || {}, F = this.fx, shMul = this.rig ? (this.rig.shakeMul ?? 1) : 1;
+    const hop = (k, up, isLand) => {
+      F.flash = isLand ? 0.42 : 0.34;
+      F.ab = isLand ? 0.92 : 1.0;
+      F.fovK = isLand ? 0.85 : 1.0;
+      F.expo = isLand ? 0.92 : 1.0;
+      F.tear = isLand ? 0.65 : 0.95;
+      F.stat = isLand ? 0.55 : 0.92;
+      F.zoom = isLand ? 0.85 : 1.0;
+      F.streak = up ? 1 : -1;
+      // kick the optical lens distortion spring (barrel on ascent, pincushion on descent)
+      const lensKick = isLand ? -0.52 * 18 : (up ? (0.72 + k * 0.1) * 20 : -(0.62 + (2 - k) * 0.08) * 19);
+      F.lensV += lensKick;
+      F.rollV += (k % 2 ? -1 : 1) * (isLand ? 0.45 : 0.72) * shMul;
+      F.shake = (isLand ? 0.75 : 0.88) * shMul;
+      F.pre = 0;
+      // GTA V stepped satellite grade + brand tint per beat
+      if (this._policeTint) {
+        this._tintTarget.copy(k === 1 ? TINT_COP_R : TINT_COP_B);
+      } else {
+        this._tintTarget.copy(isLand ? TINT_GOLD : TINT_TIDE);
+      }
       if (S.switchHop) S.switchHop(up, k);
     };
-    const nx = this.segs[this.i + 1];
-    if (name === "hold" || name === "arrive") {
-      // anticipation: the lens draws in, the sound sucks back, then the cut lands
-      F.pre = sg.dur;
-      if (nx && nx.cue && S.switchRise) S.switchRise(sg.dur, /^up/.test(nx.cue));
-      if (name === "hold") return;
+    if (name === "pre") {
+      F.gradeT = 0.14; F.desatT = 0.10; F.vigT = 0.14;
+      return;
     }
-    if (name === "up0") hop(0, true);
-    else if (name === "up1") hop(1, true);
-    else if (name === "up2") hop(2, true);
+    if (name === "up0") { F.gradeT = 0.42; F.desatT = 0.24; F.vigT = 0.24; hop(0, true, false); }
+    else if (name === "up1") { F.gradeT = 0.78; F.desatT = 0.42; F.vigT = 0.34; hop(1, true, false); }
+    else if (name === "up2") { F.gradeT = 1.00; F.desatT = 0.54; F.vigT = 0.42; hop(2, true, false); }
     else if (name === "sky") { F.pre = 0; this.bed = S.skyBed ? S.skyBed() : null; }
-    else if (name === "glide") { F.zoom = 0.5; if (S.glideWhoosh) S.glideWhoosh(sg.dur); }
+    else if (name === "glide") { F.zoom = 0.28; if (S.glideWhoosh) S.glideWhoosh(sg.dur); }
     else if (name === "arrive") this.arrive();
-    else if (name === "down0") { hop(2, false); if (this.bed) { this.bed.stop(); this.bed = null; } }
-    else if (name === "down1") hop(1, false);
-    else if (name === "land") { hop(0, false); if (S.switchLand) S.switchLand(); }
+    else if (name === "down0") {
+      F.gradeT = 0.72; F.desatT = 0.36; F.vigT = 0.32;
+      hop(2, false, false);
+      if (this.bed) { this.bed.stop(); this.bed = null; }
+    }
+    else if (name === "down1") { F.gradeT = 0.36; F.desatT = 0.18; F.vigT = 0.20; hop(1, false, false); }
+    else if (name === "land") {
+      F.gradeT = 0.0; F.desatT = 0.0; F.vigT = 0.0;
+      hop(0, false, true);
+      if (S.switchLand) S.switchLand();
+    }
+    else if (name === "settle") {
+      F.gradeT = 0.0; F.desatT = 0.0; F.vigT = 0.0; F.pre = 0;
+    }
   }
   pose(k) { return typeof k === "string" ? this.keys[k] : k; }
   update(dt) {
@@ -165,58 +375,133 @@ export class Travel {
       if (this.i >= this.segs.length) return this.finish();
       const sg = this.segs[this.i]; if (sg.cue) this.cue(sg.cue, sg);
     }
-    const sg = this.segs[this.i], a = this.pose(sg.from), b = this.pose(sg.to), k = sg.ease ? sg.ease(Math.min(1, this.t / sg.dur)) : 1;
-    const f = a.f.clone().lerp(b.f, k);
-    let yaw = a.yaw + (b.yaw - a.yaw) * k, pitch = a.pitch + (b.pitch - a.pitch) * k, dist = Math.exp(Math.log(a.dist) + (Math.log(b.dist) - Math.log(a.dist)) * k);
-    if (sg.cue === "glide") { const arc = Math.sin(Math.PI * k); dist *= 1 + 0.14 * arc; pitch -= 0.12 * arc; }   // lift and lean toward the horizon mid-glide
-    // a slow, continuous hang-glider drift that grows with height (same clock all trip, so it never resets at a cut)
-    const hang = Math.max(0, Math.min(1, (dist - 20) / 160));
-    yaw += 0.03 * hang * Math.sin(this.clock * 0.42); pitch += 0.012 * hang * Math.sin(this.clock * 0.61 + 1.3);
-    const cp = Math.cos(pitch), pos = new V(f.x + Math.sin(yaw) * cp * dist, f.y + Math.sin(pitch) * dist, f.z + Math.cos(yaw) * cp * dist), look = f;
-    // springs on a fixed substep so the lens and roll feel the same at 30 and 60 fps
-    const rest = !sg.ease && F.pre ? -0.28 * Math.pow(Math.min(1, this.t / sg.dur), 2) : 0;   // drawing in before the cut
+    const sg = this.segs[this.i], a = this.pose(sg.from), b = this.pose(sg.to);
+    const u = Math.min(1, this.t / sg.dur), k = sg.ease ? sg.ease(u) : 1;
+    // fire tight pre-cut reversed air-suck & lens inhale at the tail of each hold right before the next beat
+    let riseP = 0;
+    if (sg.rise > 0) {
+      const rem = sg.dur - this.t;
+      if (rem <= sg.rise) {
+        riseP = Math.max(0, Math.min(1, 1 - rem / sg.rise));
+        if (!sg.risen) {
+          sg.risen = true;
+          const nx = this.segs[this.i + 1];
+          if (nx && nx.cue && this.sfx && this.sfx.switchRise) this.sfx.switchRise(Math.max(0.1, rem), /^up/.test(nx.cue));
+        }
+      }
+    }
+    const f = this._f.copy(a.f).lerp(b.f, k);
+    let yaw = a.yaw + (b.yaw - a.yaw) * k;
+    let pitch = a.pitch + (b.pitch - a.pitch) * k;
+    let dist = Math.exp(Math.log(a.dist) + (Math.log(b.dist) - Math.log(a.dist)) * k);
+    let bankRoll = 0;
+    if (sg.cue === "glide") {
+      const arc = Math.sin(Math.PI * k);
+      dist *= 1 + 0.085 * arc;
+      pitch -= 0.065 * arc;
+      bankRoll = 0.022 * Math.sin(Math.PI * 2 * k);
+    }
+    // subtle continuous aerial drift (scales with height, zero on settle so it locks cleanly to CamRig)
+    const isSettle = sg.cue === "settle";
+    const hang = isSettle ? 0 : Math.max(0, Math.min(1, (dist - 22) / 170));
+    yaw += 0.022 * hang * Math.sin(this.clock * 0.45);
+    pitch += 0.009 * hang * Math.sin(this.clock * 0.63 + 1.2);
+    const cp = Math.cos(pitch);
+    const pos = this._pos.set(
+      f.x + Math.sin(yaw) * cp * dist,
+      f.y + Math.sin(pitch) * dist,
+      f.z + Math.cos(yaw) * cp * dist
+    );
+    // altitude factor (0 at ground, 1 at satellite height)
+    const alt = Math.max(0, Math.min(1, (pos.y - 12) / 160));
+    this.alt = alt;
+    // optical lens distortion + camera roll springs (fixed 120 Hz substep for frame-rate independence)
+    // preserves subtle satellite wide-angle curvature at altitude + crisp inhale before cuts + bouncy snap on every cut
+    const baseLens = isSettle ? 0 : 0.072 * alt * alt - 0.19 * riseP * riseP;
+    const lensK = isSettle ? 340 : 280, lensC = isSettle ? 28 : 18;
+    const rollK = isSettle ? 220 : 140, rollC = isSettle ? 24 : 13;
     this._acc = Math.min(0.1, (this._acc || 0) + dt);
     while (this._acc >= SPRING_H) {
       this._acc -= SPRING_H;
-      F.lensV += (-260 * (F.lens - rest) - 15 * F.lensV) * SPRING_H; F.lens += F.lensV * SPRING_H;
-      F.rollV += (-120 * F.roll - 11 * F.rollV) * SPRING_H; F.roll += F.rollV * SPRING_H;
+      F.lensV += (-lensK * (F.lens - baseLens) - lensC * F.lensV) * SPRING_H;
+      F.lens += F.lensV * SPRING_H;
+      F.rollV += (-rollK * F.roll - rollC * F.rollV) * SPRING_H;
+      F.roll += F.rollV * SPRING_H;
     }
-    const prevPos = this._prevPos ? this._prevPos.clone() : pos.clone();
-    this._prevPos = pos.clone();
-    cam.position.copy(pos); cam.lookAt(look); if (Math.abs(F.roll) > 1e-4) cam.rotateZ(F.roll * 0.5);
-    // the cut's jolt is angular and low-frequency (no aliasing at 30 fps), not a positional rattle that grows with height
-    if (F.shake > 0.01) { const sh = F.shake * F.shake * 0.007, c = this.clock; cam.rotateX(sh * Math.sin(c * 31)); cam.rotateY(sh * Math.sin(c * 23 + 1.7)); }
-    // altitude: colour drains, the frame closes in, the haze thins so the island reads
-    const alt = Math.max(0, Math.min(1, (pos.y - 10) / 120)); this.alt = alt; this.clock += dt;
-    // true screen-space motion blur: camera velocity divided by distance to the look target
-    if (dt > 1e-4) {
-      const vx = (pos.x - prevPos.x) / dt, vy = (pos.y - prevPos.y) / dt, vz = (pos.z - prevPos.z) / dt;
+    // clamp lens spring inside edge-safe optical window
+    F.lens = Math.max(-0.42, Math.min(0.46, F.lens));
+
+    const prevX = this._hasPrev ? this._prevPos.x : pos.x;
+    const prevY = this._hasPrev ? this._prevPos.y : pos.y;
+    const prevZ = this._hasPrev ? this._prevPos.z : pos.z;
+    this._prevPos.copy(pos);
+    this._hasPrev = true;
+
+    cam.position.copy(pos);
+    cam.lookAt(f);
+    const totalRoll = F.roll * 0.45 + bankRoll;
+    if (Math.abs(totalRoll) > 1e-4) cam.rotateZ(totalRoll);
+    if (F.shake > 0.01 && !isSettle) {
+      const sh = F.shake * F.shake * 0.006, c = this.clock;
+      cam.rotateX(sh * Math.sin(c * 31));
+      cam.rotateY(sh * Math.sin(c * 23 + 1.7));
+    }
+    this.clock += dt;
+
+    // true screen-space motion blur from live camera velocity (silky smooth across glides & cuts)
+    if (dt > 1e-4 && !isSettle) {
+      const vx = (pos.x - prevX) / dt, vy = (pos.y - prevY) / dt, vz = (pos.z - prevZ) / dt;
       cam.updateMatrixWorld();
       const m = cam.matrixWorld.elements;
-      const dist = Math.max(18, pos.distanceTo(look));
-      const sx = (vx * m[0] + vy * m[1] + vz * m[2]) / dist;
-      const sy = (vx * m[4] + vy * m[5] + vz * m[6]) / dist;
-      const sz = (vx * m[8] + vy * m[9] + vz * m[10]) / dist;
-      const tx = Math.max(-0.032, Math.min(0.032, -sx * 0.032));
-      const ty = Math.max(-0.032, Math.min(0.032, -sy * 0.032));
-      const sm = decay(18, dt);
-      F.bx = (F.bx || 0) + (tx - (F.bx || 0)) * sm;
-      F.by = (F.by || 0) + (ty - (F.by || 0)) * sm;
-      // radial zoom blur only when actually moving along the view axis (climbing/diving)
-      const zVel = Math.min(0.4, Math.abs(sz) * 0.16);
+      const dLook = Math.max(20, pos.distanceTo(f));
+      const sx = (vx * m[0] + vy * m[1] + vz * m[2]) / dLook;
+      const sy = (vx * m[4] + vy * m[5] + vz * m[6]) / dLook;
+      const sz = (vx * m[8] + vy * m[9] + vz * m[10]) / dLook;
+      const maxMb = sg.cue === "glide" ? 0.014 : 0.024;
+      const mbScale = sg.cue === "glide" ? 0.018 : 0.026;
+      const tx = Math.max(-maxMb, Math.min(maxMb, -sx * mbScale));
+      const ty = Math.max(-maxMb, Math.min(maxMb, -sy * mbScale));
+      const sm = decay(20, dt);
+      F.bx = F.bx + (tx - F.bx) * sm;
+      F.by = F.by + (ty - F.by) * sm;
+      const zVel = Math.min(0.45, Math.abs(sz) * 0.14);
       if (zVel > F.zoom) F.zoom = zVel;
+    } else if (isSettle) {
+      const sm = decay(26, dt);
+      F.bx *= 1 - sm; F.by *= 1 - sm;
     }
-    // the city at night, from up here: a light layer and an exposure lift so it reads
+
+    // night city lights + 3D high-altitude cloud wisps
     const night = this.sky ? Math.max(0, Math.min(1, (this.sky.nightFactor - 0.12) / 0.5)) : 0;
-    if (this.lights) this.lights.set(night * Math.min(1, alt * 1.6), this.clock, this.blit && this.blit.mat.uniforms.res.value.y);
+    if (this.lights) this.lights.set(night * Math.min(1, alt * 1.65), this.clock, this.blit && this.blit.mat.uniforms.res.value.y);
+    if (this.clouds) {
+      const cloudAmt = Math.max(0, Math.min(1, (pos.y - 75) / 145));
+      this.clouds.set(cloudAmt, this.clock, this.sky, this.isFast ? this.isFast() : false);
+    }
     F.lift = night * alt;
-    F.desat += (alt * 0.55 * (1 - 0.7 * night) - F.desat) * decay(6, dt); F.vig += (alt * 0.42 - F.vig) * decay(6, dt);
-    F.flash = Math.max(0, F.flash - dt * 4.5); F.ab = Math.max(0, F.ab - dt * 3.2);
-    F.fovK = Math.max(0, (F.fovK || 0) - dt * 2.6); F.fov += (F.fovK - F.fov) * decay(22, dt);   // the FOV punch eases in over a few frames
-    F.expo = Math.max(0, F.expo - dt * 5.5); F.tear = Math.max(0, F.tear - dt * 9); F.zoom = Math.max(0, F.zoom - dt * 3.4);
-    F.streak -= F.streak * decay(5, dt); F.shake = Math.max(0, F.shake - dt * 3);
-    F.tilt += (alt * alt - F.tilt) * decay(4, dt); F.grade += (Math.min(1, 0.35 + alt) - F.grade) * decay(8, dt);
-    const fov = (this.rig.baseFov || 70) - 14 * F.fov * F.fov;
+
+    // stepped GTA V grade & rapid cut FX decays (crisp ~100-180ms cuts -> razor-sharp holds)
+    const gRate = isSettle ? 18 : 11;
+    F.desat += (F.desatT * (1 - 0.65 * night) - F.desat) * decay(gRate, dt);
+    F.vig += (F.vigT - F.vig) * decay(gRate, dt);
+    F.grade += (F.gradeT - F.grade) * decay(gRate, dt);
+    F.tilt += ((isSettle ? 0 : alt * alt * 0.85) - F.tilt) * decay(6, dt);
+    this._tint.lerp(this._tintTarget, decay(10, dt));
+
+    F.flash = Math.max(0, F.flash - dt * 5.8);
+    F.ab = Math.max(0, F.ab - dt * 4.4);
+    F.fovK = Math.max(0, F.fovK - dt * 3.8);
+    F.fov += (F.fovK - F.fov) * decay(24, dt);
+    F.expo = Math.max(0, F.expo - dt * 6.8);
+    F.tear = Math.max(0, F.tear - dt * 11.5);
+    F.stat = Math.max(0, F.stat - dt * 10.5);
+    F.zoom = Math.max(0, F.zoom - dt * 5.2);
+    F.streak -= F.streak * decay(8.5, dt);
+    F.shake = Math.max(0, F.shake - dt * 4.2);
+
+    // crisp FOV punch on every cut + subtle aerial wide-angle feel at satellite height
+    const baseFov = this.rig.baseFov || 70;
+    const fov = baseFov - 12 * F.fov * F.fov + (isSettle ? 0 : 4.5 * alt);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (this.setFog) this.setFog(alt);
     this.apply();
@@ -224,17 +509,45 @@ export class Travel {
   }
   apply() {
     const u = this.blit && this.blit.mat.uniforms, F = this.fx; if (!u) return;
-    u.uFlash.value = F.flash * F.flash; u.uAb.value = F.ab; u.uDesat.value = F.desat; u.uVig.value = F.vig;
+    u.uFlash.value = F.flash * F.flash;
+    u.uAb.value = F.ab;
+    u.uDesat.value = F.desat;
+    u.uVig.value = F.vig;
     if (u.uBlurVec) u.uBlurVec.value.set(F.bx || 0, F.by || 0);
     if (!u.uTravel) return;
-    u.uLens.value = F.lens; u.uZoom.value = F.zoom * F.zoom; u.uStreak.value = F.streak * Math.abs(F.streak);
-    u.uLift.value = F.lift || 0; u.uTilt.value = F.tilt; u.uGrade.value = F.grade; u.uExpo.value = F.expo * F.expo; u.uTear.value = F.tear;
+    u.uLens.value = F.lens;
+    u.uZoom.value = F.zoom * F.zoom;
+    u.uStreak.value = F.streak * Math.abs(F.streak);
+    u.uLift.value = F.lift || 0;
+    u.uTilt.value = F.tilt;
+    u.uGrade.value = F.grade;
+    u.uExpo.value = F.expo * F.expo;
+    u.uTear.value = F.tear;
+    if (u.uStatic) u.uStatic.value = F.stat * F.stat;
+    if (u.uSwitchTint) u.uSwitchTint.value.copy(this._tint);
   }
   finish() {
-    this.active = false; this.ready = performance.now() / 1000 + COOLDOWN; this._prevPos = null; this._acc = 0;
-    Object.assign(this.fx, { flash: 0, ab: 0, desat: 0, vig: 0, fov: 0, fovK: 0, lens: 0, lensV: 0, zoom: 0, streak: 0, tilt: 0, grade: 0, expo: 0, tear: 0, roll: 0, rollV: 0, shake: 0, pre: 0, bx: 0, by: 0 }); this.apply();
+    this.active = false; this.ready = performance.now() / 1000 + COOLDOWN; this._hasPrev = false; this._acc = 0;
+    Object.assign(this.fx, {
+      flash: 0, ab: 0, desat: 0, vig: 0, fov: 0, fovK: 0,
+      lens: 0, lensV: 0, zoom: 0, streak: 0, tilt: 0, grade: 0,
+      expo: 0, tear: 0, stat: 0, roll: 0, rollV: 0, shake: 0,
+      pre: 0, lift: 0, bx: 0, by: 0, gradeT: 0, desatT: 0, vigT: 0
+    });
+    this.apply();
     if (this.blit) this.blit.mat.uniforms.uTravel.value = 0;
-    this.alt = 0; this.fx.lift = 0; if (this.lights) { this.lights.on = 0; this.lights.set(0, 0); }
+    this.alt = 0;
+    if (this.lights) { this.lights.on = 0; this.lights.set(0, 0); }
+    if (this.clouds) { this.clouds.alpha = 0; this.clouds.set(0, 0); }
+    if (this._savedFar !== null) {
+      this.camera.far = this._savedFar; this._savedFar = null;
+      this.camera.fov = this.rig.baseFov || 70;
+      this.camera.updateProjectionMatrix();
+    }
+    if (this._savedSkyScale !== null && this.sky && this.sky.sky) {
+      this.sky.sky.scale.setScalar(this._savedSkyScale);
+      this._savedSkyScale = null;
+    }
     if (this.setFog) this.setFog(0);
     if (this.bed) { this.bed.stop(); this.bed = null; }
     this.rig.cur = null; this.rig.fov = this.rig.baseFov || 70;

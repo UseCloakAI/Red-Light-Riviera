@@ -397,6 +397,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
     nightFactor: 0.4,
     wetness: 0,
     rainLevel: 0,
+    cloudCov: 0.3,
     fogDensity: 0.0036,
     lightning: 0,
     weatherName: "sunny",
@@ -511,6 +512,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       scene.background.copy(cur.hor);
       wu.uFogD.value = fogD;
       uniforms.uCloudCov.value = wClouds;
+      api.cloudCov = wClouds;
       uniforms.uFlash.value = lightning;
       uniforms.uSwellMul.value = wSwell;
 
@@ -560,8 +562,8 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       water.visible = out;
       swash.visible = out && !api.veryLow && (camPos.y < 52) && (focus.z > promenade(focus.x) - 155);
 
-      // Rain volume
-      rainLines.visible = out && wRain > 0.03;
+      // Rain volume (clears above the cloud deck during high-altitude fast travel)
+      rainLines.visible = out && wRain > 0.03 && camPos.y < 125;
       if (rainLines.visible) {
         rainUniforms.uTime.value = t;
         rainUniforms.uCenter.value.copy(camPos);
