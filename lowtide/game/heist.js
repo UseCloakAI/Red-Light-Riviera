@@ -193,7 +193,7 @@ export class Heist {
     // after hours, in by the staff exit: you start at the back, and the alarm panel's counting down
     if (this.entryBack) {
       this.entryBack = false;
-      const P = this.player; P.pos.set(R.back.x, 0, R.back.z - 0.4); P.yaw = Math.PI; if (this.interiors.rig) this.interiors.rig.yaw = 0;
+      const P = this.player; P.pos.set(R.back.x, 0, R.back.z - 1.7); P.yaw = Math.PI; if (this.interiors.rig) this.interiors.rig.yaw = 0;
       this.startJob();
       R.panelT = 15; this.hud.subtitle("The alarm panel's beeping. Bypass it before it trips.", { priority: true });
     }
@@ -505,7 +505,7 @@ export class Heist {
     if (!input.down || !input.down("KeyE")) { if (this.hold && this.hold.key === key) this.hold = null; return false; }
     if (!this.hold || this.hold.key !== key) this.hold = { key, t: 0 };
     this.hold.t += Math.min(0.1, this.dt || 0.016);
-    if (this.hold.t >= need) { this.hold = null; done(); }
+    if (this.hold.t >= need) { this.hold = null; if (input.pressed) input.pressed.add("KeyE"); done(); }   // the held E is spent: it mustn't open the next prompt
     return true;
   }
   prompt(input, camera) {
