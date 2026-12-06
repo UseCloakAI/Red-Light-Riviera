@@ -1,7 +1,9 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "Bank fixes: the staff exit area now opens into the back hallway, and holding E to bypass the alarm panel no longer walks you straight back out the door."
+    ]
   },
   "releases": [
     {

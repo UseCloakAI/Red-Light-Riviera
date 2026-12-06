@@ -2513,7 +2513,7 @@ const FURNISH = {
       for (const [lx, lz] of [[-0.4, -0.27], [0.36, -0.27], [-0.4, 0.23], [0.36, 0.23]]) B(x + lx, x + lx + 0.04, 0, 0.12, z + lz, z + lz + 0.04, "#2a2a2e", nb);
     }
     // the security office: its own doorway off the hallway, the monitor desk and the footage PC on the back wall
-    B(vx1 + 0.4, og0, 0, H, hb, hb1, "#b8b0a2", { tex: "concrete" }); B(og1, w - 0.02, 0, H, hb, hb1, "#b8b0a2", { tex: "concrete" });
+    B(sx0, og0, 0, H, hb, hb1, "#b8b0a2", { tex: "concrete" });   // the gap from the vault to the office stays open: the way to the staff exit B(og1, w - 0.02, 0, H, hb, hb1, "#b8b0a2", { tex: "concrete" });
     B(og0, og1, 2.3, H, hb, hb1, "#b8b0a2", { tex: "concrete", solid: false });
     B(sx0, sx0 + 0.25, 0, H, hb1, d - 0.02, "#b8b0a2", { tex: "concrete" });
     signQuad(o, og0 + 0.05, og1 - 0.05, 2.36, 2.62, hb - 0.01, ["SECURITY"], { bg: "#14243e", fg: "#e8dec8", big: 9 });
