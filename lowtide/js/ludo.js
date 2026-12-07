@@ -13,7 +13,7 @@
    its own storage, then installs the game. */
 (function () {
   "use strict";
-  var LUDO = "https://usecloakai.github.io/ludo/";
+  var LUDO = "https://ludo.usecloak.org/";
   var HOSTED = window.parent !== window;
   function post(m) { try { window.parent.postMessage({ ludo: m }, "*"); } catch (e) {} }
   // Ludo holds the game's input while its menu is up (it sets __ludoHeld): nothing here should fire then
