@@ -1,0 +1,21 @@
+# Search ignore for ripgrep-based tools (Claude Code Grep/Glob, rg). Git is unaffected.
+# Keeps vendored code, binary media and huge generated data out of agent searches.
+lowtide/vendor/
+lowtide/media/
+lowtide/fonts/
+lowtide/assets/human/
+lowtide/assets/characters/
+lowtide/assets/models/
+lowtide/assets/tex/
+archive/
+audio-src/
+brand-concepts/
+*.min.js
+*.flac
+*.mp3
+*.mp4
+*.glb
+*.bin
+*.webp
+*.jpg
+*.png
