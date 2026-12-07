@@ -1,0 +1,8 @@
+// Cloudflare mirror of The Vela Keys (Workers Builds, static assets only). Ludo falls back to it when
+// GitHub Pages is slow or unreachable. Build: `sh .github/scripts/cloudflare_build.sh` → _site/.
+// main deploys to production (vela.usecloak.org, domain set in the dashboard).
+{
+  "name": "vela-keys",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./_site" }
+}

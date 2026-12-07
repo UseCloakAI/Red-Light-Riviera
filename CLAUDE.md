@@ -3,6 +3,7 @@
 Repo for **The Vela Keys** (Cloak Studios), an open-world crime game. Older names in code/docs: *Offshore*, *Lowtide*: same game.
 Shipped game = `lowtide/` only: three.js r180, vanilla ES modules, **no build, no npm, no test suite**.
 Run: `cd lowtide && python3 -m http.server 8000`. Deploy: push to `main` → `.github/workflows/pages.yml` (stamps `?v=dev`, writes Ludo's `ludo.json` via `.github/scripts/ludo_manifest.py`).
+Mirror: Cloudflare Workers Builds `vela-keys` (vela.usecloak.org, `wrangler.jsonc`) runs `.github/scripts/cloudflare_build.sh`, the same build with the same `?v=` stamp, so Ludo can fetch any file from either host. Keep the two in step.
 
 ## Map
 | Path | What |
