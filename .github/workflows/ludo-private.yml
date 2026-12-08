@@ -1,0 +1,50 @@
+name: Publish to Ludo (private)
+
+# Uploads each build of The Vela Keys to Ludo's private `games` bucket (Supabase Storage, via its S3 API).
+# Ludo only hands these files to accounts holding a license, through short-lived signed links: nothing here
+# is ever public. Files are stored by sha256 (games/vela-keys/blobs/<hash>), so a release uploads only what
+# changed; the manifest (games/vela-keys/ludo.json) goes up last, so players never see a half-uploaded build.
+# Needs repo secrets LUDO_S3_KEY / LUDO_S3_SECRET (Supabase › Storage › S3 Connection). Skips until they exist.
+
+on:
+  push:
+    branches: [main]
+    paths: ["lowtide/**", ".github/workflows/ludo-private.yml", ".github/scripts/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ludo-private
+  cancel-in-progress: false
+
+env:
+  S3: https://ueveeulategzpqgluvam.supabase.co/storage/v1/s3
+  DEST: s3://games/vela-keys
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - id: keys
+        env: { K: "${{ secrets.LUDO_S3_KEY }}" }
+        run: if [ -n "$K" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "::notice::LUDO_S3_KEY not set, skipping private publish"; fi
+      - if: steps.keys.outputs.ok
+        uses: actions/checkout@v4
+      # same stamping and manifest as the Pages build, so hashes match whichever host a player got it from
+      - if: steps.keys.outputs.ok
+        name: Version asset URLs
+        run: |
+          V="${GITHUB_SHA::8}"
+          grep -rlZ --include='*.html' --include='*.js' --include='*.css' '?v=dev' lowtide | xargs -0 -r sed -i "s/?v=dev/?v=$V/g"
+      - if: steps.keys.outputs.ok
+        name: Ludo install manifest
+        run: python3 .github/scripts/ludo_manifest.py lowtide vela-keys "$(date -u +%y.%m)-${GITHUB_RUN_NUMBER}" --releases lowtide/releases.json tools README.md
+      - if: steps.keys.outputs.ok
+        name: Upload to Ludo's private bucket
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.LUDO_S3_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.LUDO_S3_SECRET }}
+          AWS_DEFAULT_REGION: ${{ vars.LUDO_S3_REGION || 'us-east-1' }}
+        run: python3 .github/scripts/ludo_publish.py lowtide "$S3" "$DEST"
