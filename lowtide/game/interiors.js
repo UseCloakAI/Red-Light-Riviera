@@ -44,7 +44,7 @@ export const LABEL = {
   pawn: "Pawn & Loan", surf: "Surf Shop", checks: "Checks Cashed", cafe: "Seabreeze Café",
   diner: "Nite Owl Diner", bar: "Dive Bar", laundry: "Laundromat", barber: "Barber Shop",
   hotel: "Hotel", motel: "Seagrape Motor Inn", apartment: "Apartments", office: "Lobby",
-  warehouse: "Warehouse", garage: "Salt Line Chop Shop", house: "House", hall: "Longshore Hall",
+  warehouse: "Warehouse", garage: "Salt Line Customs", house: "House", hall: "Longshore Hall",
   theatre: "Palm Square Theatre", gunshop: "Keys Gun & Tackle", club: "Club Velvet",
   precinct: "Vela Keys PD", hospital: "Marlowe General ER", baitshop: "Ruelas Bait & Ice", bank: "Keys Federal"
 };
@@ -74,7 +74,7 @@ const GREET = {
   club: ["VIP's in the back. Keep it moving.", "Drink specials at the bar, sweetheart."],
   precinct: ["Vela Keys PD. State your business.", "Don't touch the holding cells."],
   hospital: ["Triage desk. Need stitching up?", "Patch-up's a hundred twenty, cash upfront."],
-  garage: ["Shop's busy. Don't lean on the lift.", "Parts and work are cash only."],
+  garage: ["Shop's busy. Don't lean on the lift.", "Parts and work are cash only.", "Want the car done? Drive it up to the door."],
   baitshop: ["Fresh shrimp and cold ice.", "Storm's rolling in off the shelf, careful out there."]
 };
 
@@ -211,7 +211,7 @@ const SHOP_MENUS = {
     ]
   },
   garage: {
-    title: "SALT LINE CHOP SHOP",
+    title: "SALT LINE CUSTOMS",
     items: [
       { id: "armor_half", label: "Welded Scrap Plate (+40% Armor)", price: 120 },
       { id: "cool_1", label: "Swap Plates / Lay Low (Cool Heat)", price: 140 }
@@ -3333,30 +3333,88 @@ const FURNISH = {
     o.plaque("l", Math.min(d - 1, Math.max(2.5, d * 0.35)), 1.5, 1.1, 1.15, o.board(["DIRECTORY", "FLOOR 2 ... 14"], { bg: "#1a1a1e", fg: "#e8e2d6" }));
   },
 
-  // Real Chop Shop / Garage: 2-post red hydraulic lift with a stripped car up on the rack + grounded workbenches + red tool chests!
+  // Salt Line Customs (the chop shop): two painted bays, a 2-post lift with a car up on it, a car under a cover, a lit
+  // tyre rack, a pegboard wall of tools, drums, the compressor, hanging shop lights over the bays and a glowing sign
   garage(o) {
-    const { w, d } = o, dx = o.door ?? w / 2;
+    const { w, d, H } = o, dx = o.door ?? w / 2;
     let lane0 = dx - 1.3, lane1 = dx + 1.3;
     if (lane0 < 0.55) { lane1 += 0.55 - lane0; lane0 = 0.55; }
     if (lane1 > w - 0.55) { lane0 -= lane1 - (w - 0.55); lane1 = w - 0.55; }
-    // Hydraulic 2-post car lift + stripped coupe hoisted clear of head height (it used to sit at 1.55 m and you walked through it)
-    const lx = w > 7.5 ? (lane1 + w - 0.5) / 2 : w / 2;
+    const RED = "#a62e22", STEEL = "#6e7278", TYRE = "#17171a", YEL = "#e0b838";
+    // a low-poly car: body, cabin, glass band, lamps, four wheels (x0..x1 wide, z0..z1 long, sitting at y)
+    const car = (cx, cz, y, paint, opt = {}) => {
+      const L = 4.3, W = 1.8, z0 = cz - L / 2, z1 = cz + L / 2;
+      o.box(cx - W / 2, cx + W / 2, y + 0.3, y + 0.86, z0, z1, paint, { solid: !!opt.solid });
+      o.box(cx - W / 2 + 0.14, cx + W / 2 - 0.14, y + 0.86, y + 1.32, cz - 0.95, cz + 0.65, paint, { solid: false });
+      o.box(cx - W / 2 + 0.12, cx + W / 2 - 0.12, y + 0.92, y + 1.22, cz - 0.9, cz + 0.6, "#1a2630", { solid: false });   // the glass band
+      for (const s of [-1, 1]) {
+        o.box(cx + s * 0.62 - 0.17, cx + s * 0.62 + 0.17, y + 0.56, y + 0.68, z1, z1 + 0.03, "#fff4d8", { solid: false, glow: !!opt.lit });
+        o.box(cx + s * 0.62 - 0.17, cx + s * 0.62 + 0.17, y + 0.6, y + 0.7, z0 - 0.03, z0, "#7a1410", { solid: false });
+        for (const wz of [z0 + 0.85, z1 - 0.85]) o.box(cx + s * (W / 2 - 0.02) - 0.13, cx + s * (W / 2 - 0.02) + 0.13, y, y + 0.62, wz - 0.31, wz + 0.31, TYRE, { solid: false });
+      }
+      o.box(cx - 0.4, cx + 0.4, y + 0.42, y + 0.6, z1, z1 + 0.025, "#0c0c0e", { solid: false });   // the grille
+    };
+    // the painted bays: yellow lines on the floor either side of each bay
+    const bay = (x0, x1) => { for (const x of [x0, x1 - 0.1]) o.box(x, x + 0.1, 0, 0.012, 2.4, d - 1.6, YEL, { solid: false }); };
+    // the lift bay, off to one side of the walk-in lane
+    // the lift bay goes on whichever side of the walk-in lane has room for it (3.5 m plus a gap)
+    const right = w - 0.4 - lane1, left = lane0 - 0.4;
+    const lx = right >= left ? Math.min(w - 2.1, lane1 + 0.2 + right / 2) : Math.max(2.1, lane0 - 0.2 - left / 2);
     const lz = Math.min(d - 3.6, Math.max(5.2, d * 0.52));
-    if (w > 5.5 && d > 7.5) {
-      o.box(lx - 1.45, lx - 1.2, 0, 3.6, lz - 0.14, lz + 0.14, "#a62e22", { tex: "steel" });
-      o.box(lx + 1.2, lx + 1.45, 0, 3.6, lz - 0.14, lz + 0.14, "#a62e22", { tex: "steel" });
-      o.box(lx - 1.3, lx + 1.3, 2.0, 2.1, lz - 0.1, lz + 0.1, "#44484e", { tex: "steel", solid: false });
-      // Low-poly coupe body hoisted on the lift
-      o.box(lx - 0.92, lx + 0.92, 2.1, 2.8, lz - 2.1, lz + 2.1, "#3a5a7a", { solid: false });
-      o.box(lx - 0.78, lx + 0.78, 2.8, 3.35, lz - 0.85, lz + 0.65, "#263646", { solid: false });
+    const liftOk = Math.max(right, left) > 3.9 && d > 7.5, liftLeft = liftOk && right < left;
+    if (liftOk) {
+      bay(lx - 1.75, lx + 1.75);
+      for (const s of [-1, 1]) {
+        const px = lx + s * 1.33;
+        o.box(px - 0.13, px + 0.13, 0, 3.6, lz - 0.16, lz + 0.16, RED, { tex: "steel" });   // the posts
+        o.box(px - 0.2, px + 0.2, 0, 0.06, lz - 0.28, lz + 0.28, "#3a3c40", { tex: "steel", solid: false });   // base plates
+        for (const k of [-1, 1]) o.box(Math.min(px, lx + s * 0.6), Math.max(px, lx + s * 0.6), 2.02, 2.1, lz + k * 0.95 - 0.06, lz + k * 0.95 + 0.06, "#44484e", { tex: "steel", solid: false });   // the arms
+      }
+      o.box(lx - 1.2, lx + 1.2, 3.6, 3.7, lz - 0.1, lz + 0.1, RED, { tex: "steel", solid: false });   // the cross beam
+      car(lx, lz, 2.1, "#2f5d8c", { lit: false });
+      o.box(lx + 1.5, lx + 1.62, 0.4, 1.9, lz + 0.4, lz + 0.52, "#c0302a", { solid: false });   // the control box on the post
     }
-    // Stacked tires + red rolling tool chest
-    o.box(0.45, 1.15, 0, 1.25, 3.4, 4.1, "#1c1c20");
-    o.box(0.45, 1.45, 0, 1.15, 4.6, 5.25, "#a62e22", { tex: "steel" });
-    // FIXED: grounded 4-legged steel workbenches (no more floating tops!)
-    if (lane0 > 2.2) table4(o, 0.4, lane0 - 0.35, d - 1.25, d - 0.35, 0.92, "#787c82", "#343840", "steel");
-    if (w - lane1 > 2.2) table4(o, lane1 + 0.35, w - 0.4, d - 1.25, d - 0.35, 0.92, "#787c82", "#343840", "steel");
-    o.plaque("b", w / 2, Math.min(3.2, w - 1.2), 0.6, 2.8, o.board(["SALT LINE CHOP SHOP", "NO QUESTIONS · CASH ONLY"], { bg: "#1c2022", fg: "#e8c438", big: 12 }), true);
+    // a second bay on the other side: a car under a fitted grey cover
+    if (!liftLeft && lane0 > 4.4 && d > 9) {
+      const cx = (1.2 + lane0) / 2, cz = Math.min(d - 3.2, lz + 0.4);
+      bay(cx - 1.4, cx + 1.4);
+      o.box(cx - 0.96, cx + 0.96, 0, 0.9, cz - 2.2, cz + 2.2, "#8c9096", { tex: "concrete" });
+      o.box(cx - 0.8, cx + 0.8, 0.9, 1.36, cz - 1.0, cz + 0.7, "#7c8086", { tex: "concrete", solid: false });
+    }
+    // the tyre rack along the left wall near the door: a steel frame, tyres stacked on two shelves
+    if (lane0 > 1.3 && !liftLeft && d > 7) {
+      o.box(0.3, 1.05, 0, 0.05, 2.8, 6.2, STEEL, { tex: "steel", solid: false });
+      for (const y of [0.9, 1.8]) o.box(0.3, 1.05, y, y + 0.05, 2.8, 6.2, STEEL, { tex: "steel", solid: false });
+      for (const z of [2.8, 4.45, 6.15]) o.box(0.3, 1.05, 0, 2.3, z, z + 0.05, STEEL, { tex: "steel" });
+      for (const y of [0.05, 0.95, 1.85]) for (let z = 2.95; z < 6.05; z += 0.68) o.box(0.38, 0.97, y, y + 0.62, z, z + 0.24, TYRE, { solid: false });
+    }
+    // the pegboard of tools on the back wall, a bench under it with a vise and a parts tray
+    if (lane0 > 2.2 && !liftLeft) {
+      const x0 = 0.5, x1 = Math.min(lane0 - 0.35, 4.2);
+      table4(o, x0, x1, d - 1.0, d - 0.3, 0.92, "#787c82", "#343840", "steel");
+      o.box(x0, x1, 1.15, 2.35, d - 0.12, d - 0.06, "#b89a6a", { solid: false });   // the pegboard
+      for (let x = x0 + 0.2; x < x1 - 0.2; x += 0.34) { const tall = ((x * 7) | 0) % 2; o.box(x - 0.03, x + 0.03, 1.4 + tall * 0.3, 1.9 + tall * 0.3, d - 0.16, d - 0.12, tall ? "#c03a2e" : "#2a2c30", { solid: false }); }
+      o.box(x0 + 0.3, x0 + 0.5, 0.92, 1.08, d - 0.85, d - 0.6, "#3a5a8a", { solid: false });   // the vise
+      o.box(x1 - 0.7, x1 - 0.2, 0.92, 0.98, d - 0.8, d - 0.45, "#8a8d92", { tex: "steel", solid: false });
+    }
+    // red tool chests and a compressor on the right
+    if (lane1 < w - 1.15 && d > 6) {
+      o.box(w - 1.0, w - 0.35, 0, 1.15, 2.6, 3.6, RED, { tex: "steel" });
+      o.box(w - 0.98, w - 0.37, 1.15, 1.6, 2.62, 3.58, "#8c2620", { tex: "steel", solid: false });
+      if (!liftOk || liftLeft || lz - 1.8 > 5.3) o.box(w - 0.95, w - 0.4, 0, 0.75, 4.0, 5.1, "#d8a028", { tex: "steel" });   // compressor tank
+    }
+    // drums: oil and coolant, in the back corner by the bench
+    if (lane0 > 1.8 && !liftLeft && d > 8) for (const [x, z, c] of [[0.7, d - 1.9, "#2a4a8a"], [1.35, d - 1.9, "#8a2a2a"], [0.7, d - 2.55, "#2a5a3a"]]) o.box(x - 0.28, x + 0.28, 0, 0.88, z - 0.28, z + 0.28, c, { tex: "steel" });
+    // hanging shop lights over the walk-in lane and the lift: long bright tubes on chains
+    for (const [x, z0, z1] of [[(lane0 + lane1) / 2, 3, d - 2.5], ...(liftOk ? [[lx, lz - 1.8, lz + 1.8]] : [])]) {
+      if (z1 - z0 < 1.5) continue;
+      o.box(x - 0.09, x + 0.09, H - 0.82, H - 0.74, z0, z1, "#f4f8ff", { glow: true, solid: false });
+      o.box(x - 0.14, x + 0.14, H - 0.74, H - 0.68, z0, z1, "#3a3c40", { solid: false });
+      for (const z of [z0 + 0.2, z1 - 0.2]) o.box(x - 0.01, x + 0.01, H - 0.68, H, z - 0.01, z + 0.01, "#2a2a2e", { solid: false });
+    }
+    // the sign on the back wall, with a glowing yellow rule under it
+    o.plaque("b", w / 2, Math.min(3.6, w - 1.2), 0.7, 2.9, o.board(["SALT LINE CUSTOMS", "PAINT · WHEELS · NO QUESTIONS"], { bg: "#1c2022", fg: "#e8c438", big: 12 }), true);
+    o.box(w / 2 - Math.min(1.8, w / 2 - 0.6), w / 2 + Math.min(1.8, w / 2 - 0.6), 2.72, 2.78, d - 0.1, d - 0.04, YEL, { glow: true, solid: false });
     o.spots.worker = [(lane0 + lane1) / 2, Math.max(3.6, d - 2.0), Math.PI];
   },
 

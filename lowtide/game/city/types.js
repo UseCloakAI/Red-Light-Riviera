@@ -36,7 +36,7 @@ export const SHOP_KIND = {
   "BODEGA": "store", "HARDWARE": "hardware", "BARBER": "barber",
   "BAR OPEN": "bar", "DONUTS": "cafe", "SODA COLD 75c": "store",
   "KEYS GUN & TACKLE": "gunshop", "CLUB VELVET": "club",
-  "SALT LINE CHOP SHOP": "garage", "MARLOWE GENERAL EMERGENCY": "hospital",
+  "SALT LINE CUSTOMS": "garage", "MARLOWE GENERAL EMERGENCY": "hospital",
   "VELA KEYS POLICE DEPT": "precinct", "KEYS FEDERAL": "bank"
 };
 const title = (s) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).replace(" C", " c");
@@ -885,7 +885,7 @@ export function gunshop(kit, F, W, D, R, o = {}) {
   return { h: FT + 0.2, solid: [[0, W, 0, D, FT + 0.2]], doors: [{ u: du, v: 0, kind: "gunshop", name: "Keys Gun & Tackle", u0: 0, u1: W, depth: D, face: "shop", ws: 1 }] };
 }
 
-// Salt Line Chop Shop: grimy block-and-tin garage. One bay half-raised on a dark interior,
+// Salt Line Customs (the old chop shop): grimy block-and-tin garage. One bay half-raised on a dark interior,
 // the other shuttered, steel man-door with a caged bulb, boarded windows, rust-bled fascia
 // and an oil-stained apron.
 export function chopshop(kit, F, W, D, R, o = {}) {
@@ -904,7 +904,7 @@ export function chopshop(kit, F, W, D, R, o = {}) {
   const du = W / 2;
   XP.panel(B.door, F, du - 0.5, du + 0.5, -0.06, 0, 2.2, C("#6c7270"));
   XP.panel(B.lamp, F, du - 0.14, du + 0.14, -0.1, 2.45, 2.7, null);
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "SALT LINE CHOP SHOP"), du - 4.6, du + 4.6, -0.24, 4.3, 5.4, C("#ffffff"));
+  F.sign3D(B.signs, B.plain, kit, sign(kit, "SALT LINE CUSTOMS"), du - 4.6, du + 4.6, -0.24, 4.3, 5.4, C("#ffffff"));
   // boarded-up window on the side wall
   XP.quad(B.wood, F, [-0.04, 4, 2.2], [-0.04, 6.6, 2.2], [-0.04, 6.6, 3.5], [-0.04, 4, 3.5], C("#b8a488"), [-1, 0, 0]);
   // oil-stained concrete apron in front of the bays (only on flat lots)
@@ -912,5 +912,5 @@ export function chopshop(kit, F, W, D, R, o = {}) {
     XP.quad(B.concrete, F, [0.6, -1.9, 0.03], [W - 0.6, -1.9, 0.03], [W - 0.6, 0, 0.03], [0.6, 0, 0.03], C("#8c877c"), [0, 0, 1]);
     XP.quad(B.plain, F, [2.4, -1.5, 0.045], [4.9, -1.5, 0.045], [4.9, -0.2, 0.045], [2.4, -0.2, 0.045], C("#2a2826"), [0, 0, 1]);
   }
-  return { h: H + 0.5, doors: [{ u: 3.85, v: 0, kind: "garage", name: "Salt Line Chop Shop", roller: true, u0: 0, u1: W, depth: D, face: "none", ws: 0 }] };
+  return { h: H + 0.5, doors: [{ u: 3.85, v: 0, kind: "garage", name: "Salt Line Customs", roller: true, u0: 0, u1: W, depth: D, face: "none", ws: 0 }] };
 }

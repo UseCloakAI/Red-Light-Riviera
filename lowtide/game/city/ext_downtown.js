@@ -244,7 +244,63 @@ export function garage(kit, F, W, D, R0, o = {}) {
   const Y = lv * FH;
   F.box(P, null, 1.4, 1.6, D - 1.6, D - 1.4, Y, Y + 4.6, C("#3a3c40"), null, 4, 4);
   F.box(B.lamp, B.lamp, 1.1, 2.4, D - 1.75, D - 1.25, Y + 4.6, Y + 4.85, C("#ffe0a8"), C("#3a3c40"), 4, 4);
-  for (let u = T + 1.5; u < ru0 - 1; u += 2.7) F.top(P, u, u + 0.12, D - 5.4, D - 0.6, Y + 0.02, C("#e6e2d6"));
+  for (let u = T + 9; u < ru0 - 2; u += 9) {
+    F.box(P, null, u - 0.1, u + 0.1, D - 0.55, D - 0.35, Y, Y + 4.6, C("#3a3c40"), null, 4, 4);   // behind the parked row
+    F.box(B.lamp, B.lamp, u - 0.65, u + 0.65, D - 0.7, D - 0.3, Y + 4.6, Y + 4.85, C("#ffe0a8"), C("#3a3c40"), 4, 4);
+  }
+  /* What reads from the street: every level gets its own colour band (on the columns and the core) so the
+     decks tell apart, painted stalls and a dashed drive aisle, parked cars, a row of strip lights under each
+     deck, a clearance bar over the lane and a pay booth by the gate. Lines lift 12 mm off their deck. */
+  const LV = ["#c0392b", "#2e6fb0", "#2f9a5a", "#d8a428", "#8a4ab0"].map((h) => C(h));
+  const PAINT = ["#b8b4aa", "#2a2c30", "#7a1e1a", "#1f3a5a", "#d6d2c6", "#5a6a3a", "#8c8f94", "#3a2a22", "#b06a20", "#26484a"].map((h) => C(h));
+  const line = C("#e6e2d6"), tyre = C("#141416"), glassC = C("#1e2a34");
+  const car = (cu, v0, y) => {
+    const pc = PAINT[(R() * PAINT.length) | 0], v1 = v0 + 4.2, back = R() < 0.5;
+    F.box(P, null, cu - 0.78, cu + 0.78, v0 + 0.5, v1 - 0.5, y, y + 0.32, tyre, null, 8, 8);
+    F.box(P, P, cu - 0.88, cu + 0.88, v0, v1, y + 0.32, y + 0.92, pc, pc, 8, 8);
+    const c0 = back ? v0 + 1.3 : v0 + 1.0, c1 = back ? v1 - 1.0 : v1 - 1.3;
+    F.box(P, P, cu - 0.74, cu + 0.74, c0, c1, y + 0.92, y + 1.36, glassC, pc, 8, 8);
+  };
+  const stalls = (y, front, k) => {
+    const rows = front ? [[0.6, 5.4, 1.0], [D - 5.4, D - 0.6, D - 5.1]] : [[D - 5.4, D - 0.6, D - 5.1]];
+    for (const [v0, v1, cv] of rows) for (let u = T + 1.5; u < ru0 - 1; u += 2.7) {
+      F.top(P, u, u + 0.12, v0, v1, y + 0.012, line);
+      if (u + 2.82 < ru0 - 0.8 && R() < 0.62 - k * 0.1) car(u + 1.41, cv, y);
+    }
+    if (D > 14) for (let u = T + 0.8; u < ru0 - 1.4; u += 2.4) F.top(P, u, u + 1.2, D / 2 - 0.06, D / 2 + 0.06, y + 0.012, line);   // the drive aisle
+  };
+  stalls(0.05, false, 0);
+  for (let k = 1; k <= lv; k++) stalls(k * FH, true, k);
+  for (let k = 0; k < lv; k++) {
+    const b = k * FH + (k ? 1.3 : 1.25), lc = LV[k % LV.length];
+    for (const c of cols) F.box(P, null, c - 0.19, c + 0.34, -0.2, 0.34, b, b + 0.5, lc, null, 8, 8);
+    F.wall(P, 0.25, -0.17, T - 0.4, -0.17, k * FH + 1.9, k * FH + 2.3, lc, 8, 8);
+    // strip lights hung 5 cm under the deck above, two rows down the bays
+    {
+      const yl = (k + 1) * FH - th - 0.05;
+      for (const v of [3.2, D - 3.2]) for (let u = T + 1.2; u < ru0 - 1.6; u += 4.5) {
+        F.box(B.lamp, null, u, u + 1.4, v - 0.09, v + 0.09, yl - 0.08, yl, C("#f4f6ff"), null, 4, 4);
+        F.under(B.lamp, u, u + 1.4, v - 0.09, v + 0.09, yl - 0.08, C("#f4f6ff"));
+      }
+    }
+  }
+  // clearance bar over the lane: black and yellow blocks on two chains, 5 cm below the deck
+  const cy = FH - th - 0.05, n0 = Math.max(2, Math.round((ru1 - ru0 - 0.6) / 0.5));
+  for (const cu of [ru0 + 0.35, ru1 - 0.35]) F.box(P, null, cu - 0.015, cu + 0.015, 0.46, 0.49, 2.32, cy, C("#2a2a2e"), null, 8, 8);
+  for (let i = 0; i < n0; i++) {
+    const a = ru0 + 0.3 + (ru1 - ru0 - 0.6) * i / n0, b2 = ru0 + 0.3 + (ru1 - ru0 - 0.6) * (i + 1) / n0, cc = i % 2 ? C("#18181a") : yel;
+    F.box(P, P, a, b2, 0.4, 0.55, 2.17, 2.32, cc, cc, 8, 8, "fb"); F.under(P, a, b2, 0.4, 0.55, 2.17, cc);
+    if (i === 0) F.box(P, null, a, b2, 0.4, 0.55, 2.17, 2.32, cc, null, 8, 8, "l");
+    if (i === n0 - 1) F.box(P, null, a, b2, 0.4, 0.55, 2.17, 2.32, cc, null, 8, 8, "r");
+  }
+  // the pay booth beside the gate: a block base, glass all round, a flat cap and a light over the window
+  if (ru0 - 2.4 > T + 0.6) {
+    const b0 = ru0 - 2.3, b1 = ru0 - 0.8;
+    F.box(B.concrete, null, b0, b1, 0.6, 2.0, 0, 1.0, dk, null, 4, 4);
+    F.box(B.glass, null, b0 + 0.05, b1 - 0.05, 0.65, 1.95, 1.0, 2.1, C("#c8d4dc"), null, 4, 4);
+    F.box(P, P, b0 - 0.1, b1 + 0.1, 0.5, 2.1, 2.1, 2.26, acc, acc, 8, 8); F.under(P, b0 - 0.1, b1 + 0.1, 0.5, 2.1, 2.1, acc);
+    F.box(B.lamp, null, b1 - 0.5, b1 - 0.1, 0.42, 0.5, 2.12, 2.24, C("#ffe8b0"), null, 4, 4, "f");
+  }
   const solid = [[0, W, 0, D, Y + bh], [-0.12, T, -0.12, T, cH]];
   return { h: Y + bh, solid, doors: [{ u: T / 2, v: -0.12, kind: "garage", name: "Pier 9 Garage", u0: 0, u1: W, depth: D, face: "none", ws: 0 }] };
 }

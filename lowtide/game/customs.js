@@ -11,7 +11,7 @@ const SPRINGS = ["Stock", "Lowered", "Slammed"], KITS = ["None", "Lip spoiler", 
 export class Customs {
   constructor({ world, vehicles, hud, sfx, root }) {
     this.world = world; this.vehicles = vehicles; this.hud = hud; this.sfx = sfx || {}; this.root = root || document.body;
-    this.doors = (world.entrances || []).filter((e) => e.kind === "garage");
+    this.doors = (world.entrances || []).filter((e) => e.kind === "garage" && !/Pier 9/.test(e.name || ""));
     this.open = null; this.tipT = 0;
   }
   // the garage door the car is stopped at, if any
