@@ -53,15 +53,18 @@ const SAY = {
   radio: ["Dispatch, suspect is {dir} on {street}.", "All units, suspect last seen {dir} on {street}.", "Suspect in {car}, heading {dir} on {street}."]
 };
 const CALL = {
-  shots: ["911? Someone's shooting!", "There's a gun, there's a gun! Send someone!", "Police? Shots fired on {street}!"],
+  shots: ["911? Someone's{ fucking|} shooting!", "There's a gun, there's a gun! Send someone!", "Police? Shots fired on {street}!"],
   assault: ["Police? Someone's getting beaten up on {street}!", "Someone's getting attacked, hurry!"],
-  murder: ["Oh God, someone's dead! Send an ambulance!", "911? Someone just got killed on {street}!"],
+  murder: ["{Oh God, oh shit, someone's dead!|Oh God, someone's dead!} Send an ambulance!", "911? Someone just got killed on {street}!"],
   carjack: ["Somebody just stole a car on {street}!", "Police? Someone just pulled a driver out of their car!"],
   explosion: ["A car just blew up on {street}!", "There's been an explosion! Send everyone!"],
   copcar: ["Someone's stealing a police car!"],
   copassault: ["Someone's attacking a police officer!"],
   copkill: ["Officer down, officer down!"]
 };
+// what a witness who doesn't call says about it
+const LOOK = ["{Holy shit, did you see that?|Whoa, did you see that?}", "Nope. Not getting involved.", "I didn't see nothing. I'm going home.", "Somebody should call somebody.",
+  "{Man, fuck this street.|Man, this street.}", "Is that... is that real?", "Oh, that's going on my story.", "{Hell no. Not my business.|Nope. Not my business.}", "Every single night out here.", "Keep walking, keep walking."];
 const DIRS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 const pick = (L) => L[(Math.random() * L.length) | 0];
 const _vA = new THREE.Vector3(), _vB = new THREE.Vector3(), _spOrigin = new THREE.Vector3(), _spTarget = new THREE.Vector3();
@@ -270,14 +273,33 @@ export class Police {
     if (byCop || this.wanted) { go(); return; }
     const ws = this.peds.witnesses ? this.peds.witnesses(x, z, 45) : [];
     if (!ws.length) return;
+    /* Nobody reaches for the phone the moment it happens. Each person who saw it stops and takes it in first
+       (a beat, longer the further off they were), then most just stare, mutter, walk on or run; only some call
+       it in, and they do it after that beat. The worse it is (and the more of it they've seen today), the
+       likelier a call. If nobody calls, small stuff goes unreported; a killing or a blast still gets called in
+       later by somebody out of sight. Walking off quickly (or talking a caller down) still works. */
     const street = this.streetAt(x, z), line = pick(CALL[kind] || CALL.shots).replace("{street}", street);
-    let placed = false;
-    for (const pd of ws.slice(0, 3)) {
-      if (pd.calling || (pd.brave < 0.15 && pd.fear && Math.random() < 0.5)) continue;
-      if (this.peds.call(pd, placed ? null : line, 3.5 + Math.random() * 2.5, () => { if (!pd.dead && !pd.incap && !pd.ko && !pd.noPoliceCall && !(pd.down > 0) && (this.level < n)) go(); })) placed = true;
-      if (placed && Math.random() < 0.6) break;
+    const sev = { shots: 0.42, assault: 0.26, carjack: 0.36, copcar: 0.55, explosion: 0.6, murder: 0.62, copassault: 0.7, copkill: 0.85 }[kind] ?? 0.4;
+    const spree = Math.min(0.25, Math.max(0, this.crimeN - 1) * 0.05);
+    const ok = (pd) => !pd.dead && !pd.incap && !pd.ko && !pd.noPoliceCall && !(pd.down > 0) && !pd.inCar;
+    let callers = 0, muttered = false;
+    for (const pd of ws.slice(0, 4)) {
+      if (pd.calling) continue;
+      const g = pd.h.group.position, d = Math.hypot(g.x - x, g.z - z);
+      const beat = 1.1 + Math.random() * 2.2 + d * 0.035;
+      if (this.peds.stare && !pd.fear) this.peds.stare(pd, x, z, beat + Math.random() * 1.5);
+      const p = (sev + spree) * (d < 15 ? 1 : d < 30 ? 0.8 : 0.6) * (0.7 + pd.brave * 0.6) * (callers ? 0.3 : 1);
+      if (Math.random() >= p) {
+        if (!muttered && d < 22 && this.peds.mutter && Math.random() < 0.55) { muttered = true; const m = pd; this.pending.push({ t: beat * 0.6, go: () => { if (ok(m)) this.peds.mutter(m, pick(LOOK)); } }); }
+        continue;
+      }
+      const first = !callers; callers++;
+      this.pending.push({ t: beat, go: () => {
+        if (!ok(pd) || this.level >= n) return;
+        this.peds.call(pd, first ? line : null, 3.5 + Math.random() * 3, () => { if (ok(pd) && this.level < n) go(); });
+      } });
     }
-    if (!placed) this.pending.push({ t: 2 + Math.random(), go });
+    if (!callers && (sev >= 0.6 || this.crimeN > 4)) this.pending.push({ t: 9 + Math.random() * 9, go: () => { if (this.level < n) go(); } });
   }
 
   // directional vision cone + LOS check (for crimes, ambient patrols, pursuit, and stealth evasion)

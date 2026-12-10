@@ -701,6 +701,7 @@
     { k: "motionBlur", label: "Motion blur", bool: true, note: "Slight directional & speed blur when turning fast or sprinting" },
     { k: "subtitles", label: "Subtitles", bool: true },
     { k: "gore", label: "Gore", choice: [["full", "Full"], ["medium", "Medium"], ["low", "Low"], ["confetti", "Confetti"], ["none", "None"]], note: "Full: as real as it gets. Medium: blood only. Low: wounds, little blood. Confetti: a party (and toy weapons). None: nothing" },
+    { k: "language", label: "Strong language", choice: [["on", "On"], ["off", "Off"]], note: "On: people on the street curse like real people (no slurs, ever). Off: the same lines, cleaned up" },
     { k: "police", label: "Police", choice: [["easy", "Easy"], ["normal", "Normal"]], note: "Easy: slower to spot you, slower on the radio, worse aim, shorter searches. Normal: sharper all round" },
     { k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High"], ["low", "Low"], ["verylow", "Very Low"]], note: "Auto detects Chromebooks & slow GPUs and targets 60 FPS (drops to 30 if needed)" },
     { k: "ps1", label: "PS1 look", bool: true, note: "Crisp nearest-neighbour PS1 textures & retro shading (zero screen gridlines or wobble)" },

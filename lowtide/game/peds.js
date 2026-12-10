@@ -18,8 +18,8 @@ import * as THREE from "three";
 import { loadHumanData, Human, randomPerson } from "./human.js?v=dev";
 import { lanePoint, linkPath, laneEndPos } from "./world.js?v=dev";
 import { AMBIENT, BUMP, PANIC, STRUCK, SHOVE, FIGHT, WON, BACKOFF, BRAWL, WAKE_HELP, HELP_RESPOND } from "./lines.js?v=dev";
-const HANDS = ["Don't shoot!", "Okay, okay! Take it easy!", "Please, I've got kids!", "Whoa, whoa, whoa!", "I don't want any trouble!"];
-const PAIN_LEG = ["Argh! My leg!", "Ah! God, my knee!", "Ugh—I can't run!", "Dammit, my leg!"];
+const HANDS = ["Don't shoot!", "Okay, okay! Take it easy!", "Please, I've got kids!", "Whoa, whoa, whoa!", "I don't want any trouble!", "{Jesus Christ, don't shoot!|Please, don't shoot!}"];
+const PAIN_LEG = ["Argh! My leg!", "Ah! God, my knee!", "Ugh—I can't run!", "Dammit, my leg!", "{Fuck! My leg!|Ow! My leg!}"];
 const PAIN_INCAP = ["Argh... please, stop!", "God, it hurts... help me!", "Agh... don't shoot, I'm down!", "Please... call an ambulance...", "Ugh... I can't move!"];
 const COP_INCAP = ["Argh! I'm hit—officer down!", "Dammit, my leg! Need a medic!", "Ugh... I'm down, need backup!"];
 import { findBones, Ragdoll, RAG_PTS, ik, turnWorld, wpos } from "./rig.js?v=dev";
@@ -137,7 +137,7 @@ export async function spawnPeds(scene, world, o = {}) {
   function revive(pd, near) {
     clearPhone(pd);
     resetInjury(pd);
-    pd.dead = false; pd.rag = null; pd.carried = false; pd.stowedIn = null; pd.hp = 100; pd.fear = null; pd.cower = 0; pd.stagger = 0; pd.pause = 0; pd.st = null; pd.down = 0; pd.free = null; pd.anger = 0;
+    pd.dead = false; pd.rag = null; pd.carried = false; pd.stowedIn = null; pd.hp = 100; pd.fear = null; pd.cower = 0; pd.stagger = 0; pd.pause = 0; pd.stare = null; pd.st = null; pd.down = 0; pd.free = null; pd.anger = 0;
     pd.calling = null; pd.hands = 0; pd.gunK = 0; pd.noPoliceCall = false; pd.wokeFromKo = false; pd.helpCallT = 0; pd.helpCd = 0; pd.leaving = 0; pd.defuseTries = 0; pd.mentalCounted = false; pd.mentalDefused = false;
     if (pd.baseSpeed) pd.speed = pd.baseSpeed;
     place(pd, near); pd.h.group.visible = false;
@@ -423,8 +423,9 @@ export async function spawnPeds(scene, world, o = {}) {
     const st = pd.st, toPx = px - x, toPz = pz - z;
     g.position.set(x, world.heightAt(x, z), z);
     let yaw = st.yaw; if (pd.stagger > 0) { pd.stagger -= dt; yaw = Math.atan2(toPx, toPz); }
+    else if (pd.stare) { yaw = Math.atan2(pd.stare.x - x, pd.stare.z - z); if ((pd.stare.t -= dt) <= 0) pd.stare = null; }   // turned to watch something
     let dy = yaw - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    g.rotation.y += dy * Math.min(1, dt * (pd.stagger > 0 ? 10 : 4));
+    g.rotation.y += dy * Math.min(1, dt * (pd.stagger > 0 ? 10 : pd.stare ? 2.4 : 4));
     g.visible = d < FAR;
     if (d >= NEAR) return;
     // in conversation: whoever's talking nods or shakes their head; the other mostly listens
@@ -776,6 +777,8 @@ export async function spawnPeds(scene, world, o = {}) {
         if (pd.hands > 0) { pd.hands -= dt; pd.pause = Math.max(pd.pause, 0.1); if (pd.hands <= 0) { pd.fear = { x: px, z: pz, t: 12 }; if (pd.w) { pointOn(pd.w, pd.s + 2, tmp); const a1 = Math.hypot(tmp.x - px, tmp.z - pz); pointOn(pd.w, Math.max(0, pd.s - 2), tmp); if (a1 < Math.hypot(tmp.x - px, tmp.z - pz)) reverse(pd); } } }
         // a phone call to the police: stopped, phone to the ear, until it's made
         if (pd.calling) pd.pause = Math.max(pd.pause, 0.1);
+        // something happened: they stop and turn to take it in (the pause was set with it), then go on or run
+        if (pd.stare && (pd.stare.t -= dt) <= 0) pd.stare = null;
         // crossing the road: wait at the kerb while a car's coming, look both ways; hurry if one turns up halfway
         let hurry = 1; pd.waiting = false;
         if (pd.w.kind === "cross" && !pd.fear && refs.cars) {
@@ -811,8 +814,9 @@ export async function spawnPeds(scene, world, o = {}) {
         if (pd.hands > 0) yaw = Math.atan2(toP.x, toP.z);                        // facing the gun
         if (pd.stagger > 0) yaw = Math.atan2(toP.x, toP.z);                     // turn to see who did that
         else if (pd.cower > 0 && pd.fear) yaw = Math.atan2(x - pd.fear.x, z - pd.fear.z);   // duck, back to the danger
+        else if (pd.stare && !moving) yaw = Math.atan2(pd.stare.x - x, pd.stare.z - z);   // watching it: a slow turn, not a snap
         let dy = yaw - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-        g.rotation.y += dy * Math.min(1, dt * (pd.stagger > 0 ? 10 : 6));
+        g.rotation.y += dy * Math.min(1, dt * (pd.stagger > 0 ? 10 : pd.stare ? 2.6 : 6));
         const drawLim = lod >= 2 ? 46 : lod ? 60 : FAR;
         g.visible = d < drawLim;
         if (d < (lod >= 2 ? 36 : NEAR)) {
@@ -1139,6 +1143,10 @@ export async function spawnPeds(scene, world, o = {}) {
     knock, knockOut, defuseLeave, bumped, squareUp, makeCop, setSwat, makeNpc, makeDriver, makeHomeless, toStreet,
     clearBody: resetInjury,
     // someone you've spoken to: they stop and look, and maybe nod or shake their head
+    // stop and watch (x, z) for `t` seconds: a beat to take something in before deciding what to do about it
+    stare(pd, x, z, t) { if (pd.dead || pd.incap || pd.ko || pd.down > 0 || pd.inCar || pd.stowedIn) return; pd.stare = { x, z, t }; pd.pause = Math.max(pd.pause || 0, t); },
+    // someone who saw it mutters about it (not the police call)
+    mutter(pd, line) { if (quiet <= 1.5 && !pd.dead && !pd.incap) say(line, pd, "scared"); },
     react(pd, gest, pause = 2) { if (pd.dead || pd.incap || pd.ko || pd.down > 0) return; pd.pause = Math.max(pd.pause || 0, pause); if (gest && pd.act[gest]) { pd.gest = gest; pd.gW = 1; pd.act[gest].time = 0; } },
     get drivers() { return peds.filter((pd) => pd.driver); },
     bind(r) { Object.assign(refs, r); },
@@ -1182,7 +1190,8 @@ export async function spawnPeds(scene, world, o = {}) {
         if (pd.free && pd.free.mode === "fight") { if (kind === "fight") continue; pd.free.mode = "back"; }
         if (pd.st) breakUp(pd.st.lead ? pd : pd.st.mate);
         const fresh = !pd.fear;
-        pd.fear = { x, z, t: 9 + R() * 8 }; pd.pause = fresh ? 0.15 + R() * 0.5 : 0;   // a beat to register it
+        pd.fear = { x, z, t: 9 + R() * 8 }; pd.pause = fresh ? (d > 12 && pd.brave > 0.6 ? 0.8 + R() * 1.6 : d > 6 ? 0.3 + R() * 0.8 : 0.15 + R() * 0.35) : 0;   // a beat to register it (the far and the bold take longer)
+        if (fresh && pd.pause > 0.3) pd.stare = { x, z, t: pd.pause };
         if (fresh && d < 9 && R() < 0.4) pd.cower = 2 + R() * 3;
         // run whichever way along the block takes them away from it
         if (pd.w) { pointOn(pd.w, pd.s + 2, tmp); const a = Math.hypot(tmp.x - x, tmp.z - z); pointOn(pd.w, Math.max(0, pd.s - 2), tmp); if (a < Math.hypot(tmp.x - x, tmp.z - z)) reverse(pd); }

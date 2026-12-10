@@ -20,6 +20,7 @@ import { Travel } from "./travel.js?v=dev";
 import { BulletCam } from "./bulletcam.js?v=dev";
 import { Interiors } from "./interiors.js?v=dev";
 import { Police, STATION } from "./police.js?v=dev";
+import { lang } from "./lang.js?v=dev";
 import { Gore } from "./gore.js?v=dev";
 import { makeVoice } from "./voice.js?v=dev";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -115,6 +116,8 @@ export async function start(o) {
   let peds = null;
   const gore = new Gore(scene, world);
   const voice = makeVoice(o.sfx);   // eSpeak reads the lines (and does the screaming)
+  { const sp = voice.speak.bind(voice), sub = hud.subtitle.bind(hud);   // strong language on or off, for every line said or shown
+    voice.speak = (t, ...a) => sp(lang(t), ...a); hud.subtitle = (t, ...a) => sub(lang(t), ...a); }
   if (o.sfx) o.sfx.scream = (who, dist, pan) => voice.scream(who, dist, pan || 0);
   const heard = (pd) => (pd ? Math.hypot(pd.h.group.position.x - player.pos.x, pd.h.group.position.z - player.pos.z) : 0);
   const panOf = (pd) => {

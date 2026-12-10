@@ -67,14 +67,14 @@ const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 /* ---------------- lines ---------------- */
 const L = {
   greet: ["Hey.", "Evening.", "How's it going?", "Hi there.", "Looking good.", "Nice night, huh?", "What's up?"],
-  taunt: ["Nice shirt. Did your mom pick it?", "Keep walking, loser.", "What are you looking at?", "You lost, sweetheart?", "Smile, it might help that face.", "Move it, slowpoke.", "You smell like the pier."],
+  taunt: ["Nice shirt. Did your mom pick it?", "Keep walking, {dumbass|loser}.", "What are you looking at?", "You lost, sweetheart?", "Smile, it might help that face.", "Move it, slowpoke.", "You smell like the pier."],
   greetBack: ["Hey yourself.", "Evening.", "Do I know you?", "Uh, hi.", "Not bad, you?", "Good night for it.", "Hey, how you doing?"],
   greetCold: ["Do I know you?", "Okay...", "Not interested.", "Weirdo."],
-  tauntBack: ["Excuse me?!", "Screw you, lady.", "Say that again. I dare you.", "What did you just say to me?", "Real classy.", "Go to hell."],
+  tauntBack: ["Excuse me?!", "{Fuck you, lady.|Screw you, lady.}", "{Kiss my ass.|Get lost.}", "Say that again. I dare you.", "What did you just say to me?", "Real classy.", "Go to hell."],
   tauntScared: ["Okay, okay, I'm going!", "Leave me alone!", "Jesus, lady.", "I don't want any trouble!"],
   beg: ["Spare some change?", "Got a dollar, sweetheart?", "Anything helps.", "God bless.", "Spare a smoke?", "Cold one tonight, huh?", "I'm not drinking it, I swear."],
   homelessGreet: ["Bless you, sweetheart.", "Evening, darling.", "You got a dollar?", "Hey there. Stay safe out here."],
-  homelessTaunt: ["Screw you too!", "Yeah, real tough. Walk away.", "I've been called worse by better.", "Go on, get out of here!"],
+  homelessTaunt: ["{Fuck you too!|Screw you too!}", "Yeah, real tough. Walk away.", "I've been called worse by better.", "Go on, get out of here!"],
   defuseFight: ["Whoa, easy! I don't want trouble.", "Hey, calm down—I'm backing off.", "My bad, alright? Just walk away.", "Take a breath. Nobody needs to get hurt."],
   defuseWitness: ["Put the phone away. You didn't see anything.", "Hey, hang it up and walk away. We're good.", "Easy—don't make that call. Just leave.", "No need for cops. Just keep walking."],
   defuseScared: ["Hey, you're fine. Just keep walking.", "Relax, it's over. Go home.", "Easy—nobody's chasing you. Just leave.", "Calm down and walk away. We're done."],
@@ -82,7 +82,7 @@ const L = {
   defuseOkWitness: ["Alright, alright—I didn't see a thing.", "Fine... I'm out of here.", "Okay! Phone's away. I'm leaving.", "I don't want any trouble. I'm gone."],
   defuseOkScared: ["Okay... okay, I'm leaving.", "Just let me go, alright?", "I'm walking away. Don't follow me.", "Alright... I'm going home."],
   defusePartial: ["You better back off...", "I'm warning you—stay back.", "Don't push your luck...", "Why should I trust you?!"],
-  defuseFail: ["Save it! I'm not buying that!", "Too late for sorry!", "Forget it—get away from me!", "Yeah right! Psycho!"]
+  defuseFail: ["Save it! I'm not buying that{ shit|}!", "Too late for sorry!", "Forget it—get away from me!", "Yeah right! Psycho!"]
 };
 const pick = (a) => a[(Math.random() * a.length) | 0];
 
