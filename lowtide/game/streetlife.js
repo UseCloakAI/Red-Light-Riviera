@@ -348,7 +348,7 @@ export class StreetLife {
     for (const b of this.bins) {
       const dx = b.x - P.x, dz = b.z - P.z, d = Math.hypot(dx, dz);
       // put back up once nobody's near (the city's cleaners)
-      if (b.down && d > 140 && !this.busy.has(b)) { Object.assign(b, { x: b.x0, z: b.z0, a: b.a0, down: false, tip: 0, w: 0, lid: null, roll: 0 }); if (!b.obj) b.obj = this.world.grid.circle(b.x, b.z, 0.3, 1); this.placeBin(b); continue; }
+      if (b.down && d > 140 && !this.busy.has(b)) { Object.assign(b, { x: b.x0, z: b.z0, a: b.a0, down: false, tip: 0, w: 0, lid: null, roll: 0 }); if (!b.obj) { const ty = this.world.heightAt(b.x, b.z); b.obj = this.world.grid.circle(b.x, b.z, 0.3, ty + 1.0, ty - 1); }   // on the ground it stands on, like the original this.placeBin(b); continue; }
       if (b.down || d > 40) continue;
       // you, running into it
       if (!V || !V.driving) { const sp = this.player.speed || 0; if (d < 0.62 && sp > 3.8) { this.tipBin(b, this.player.vel.x, this.player.vel.z, sp); continue; } }

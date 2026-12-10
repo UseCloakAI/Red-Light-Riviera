@@ -73,7 +73,7 @@ export class Feel {
     hook("glass", () => tap({ f: 420, a: 0.22, dur: 0.12, type: "noise", hd: true }));
     hook("wantedUp", () => { tap({ f: 90, a: 0.3, dur: 0.08 }); tap({ f: 90, a: 0.3, dur: 0.08, delay: 0.15 }); });
     hook("wasted", () => tap({ f: 30, f1: 16, a: 0.8, dur: 1.4, atk: 0.02, type: "noise" }));
-    // fast travel: GTA V switch beat thump + crisp shutter tick, aerial glide swell, and touchdown impact
+    // fast travel: switch beat thump + crisp shutter tick, aerial glide swell, and touchdown impact
     hook("switchHop", (up, k) => {
       const idx = Math.max(0, Math.min(2, k || 0));
       tap({ f: up ? 76 - idx * 6 : 64 + idx * 5, f1: 32, a: 0.42 + idx * 0.1, dur: 0.14, atk: 0.004, type: "noise" });

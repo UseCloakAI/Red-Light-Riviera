@@ -1343,7 +1343,7 @@
       var s2 = noise("white", t, 0.04), sb = F("bandpass", kind === "bat" ? 1900 : 2600, kind === "bat" ? 3 : 1.2), sg = G(0); perc(sg, t, 0.0006, kind === "bat" ? 0.6 : 0.35, kind === "bat" ? 0.045 : 0.025); chain(s2, sb, sg, bus);
       if (kind === "bat") { var w = O("triangle", 760, t), wg = G(0); perc(wg, t, 0.001, 0.12, 0.09); chain(w, wg, bus); w.start(t); w.stop(t + 0.15); }
     },
-    /* fast travel, the GTA V switch — voiced in D minor (Offshore's key).
+    /* fast travel, the satellite switch — voiced in D minor (Offshore's key).
        Each beat is tight and rhythmic so the 3-step cadence grooves cleanly:
        a crisp analog shutter/static snap, a deep pitch-dropping chest thump,
        wide stereo camera-zoom air sweeping up into the clouds (or plunging back
@@ -1353,12 +1353,12 @@
       if (!ctx) return; var t = now(), idx = Math.max(0, Math.min(2, k || 0));
       var lvl = [0.94, 1.02, 1.12][idx], bus = G(lvl), sh = ctx.createWaveShaper(); sh.curve = SAT2;
       chain(bus, sh, B.sfx); send(bus, hall, 0.36); send(bus, street(), up ? 0.16 * (1 - idx * 0.3) : 0.24);
-      // 1. iconic GTA V "KSHH" shutter + crisp broadband static snap (clearly audible on all speakers)
+      // 1. iconic "KSHH" shutter + crisp broadband static snap (clearly audible on all speakers)
       var snap = noise("white", t, 0.095), sb = F("bandpass", up ? 2400 + idx * 420 : 2100 - idx * 200, 1.05), sg = G(0);
       perc(sg, t, 0.0005, 0.72, 0.068); chain(snap, sb, sg, bus);
       var tick = noise("white", t, 0.032), th = F("highpass", 5600, 0.7), tg = G(0);
       perc(tg, t + 0.003, 0.0004, 0.26, 0.018); chain(tick, th, tg, bus);
-      // 2. iconic GTA V "THOOM" chest-thump: sub sine + speaker-punchy mid-bass body (185->76 Hz)
+      // 2. iconic "THOOM" chest-thump: sub sine + speaker-punchy mid-bass body (185->76 Hz)
       var f0 = up ? 124 - idx * 8 : 98 + idx * 8, f1 = up ? 44 - idx * 3 : 38 - (2 - idx) * 2;
       var o = O("sine", f0, t), o2 = O("triangle", f0 * 1.85, t), og = G(0), od = ctx.createWaveShaper(); od.curve = SAT2;
       o.frequency.exponentialRampToValueAtTime(f1, t + 0.42);
@@ -1399,7 +1399,7 @@
       og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.09, e - 0.01); og.gain.linearRampToValueAtTime(0.0001, e + 0.008);
       chain(o, og, bus); o.start(t); o.stop(e + 0.02);
     },
-    /* across the clouds: silky GTA V satellite pan swoosh. Wide stereo high-altitude
+    /* across the clouds: silky satellite pan swoosh. Wide stereo high-altitude
        air rush + warm Doppler low-mid cloud swell peaking smoothly at the midpoint,
        finishing with a clean reversed air pull right into the first descent beat. */
     glideWhoosh: function (dur) {
@@ -1453,7 +1453,7 @@
       chain(hg, bus); send(hg, mverb, 0.55);
       return { stop: function () { var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.1); nodes.forEach(function (x) { x.stop(t2 + 0.65); }); } };
     },
-    // touchdown: authoritative GTA V lock-in — deep sub impact, crisp lens snap, resolving D2 tail, and street ambience rushing back
+    // touchdown: authoritative lock-in — deep sub impact, crisp lens snap, resolving D2 tail, and street ambience rushing back
     switchLand: function () {
       if (!ctx) return; var t = now(), bus = G(1.05), sh = ctx.createWaveShaper(); sh.curve = SAT2;
       chain(bus, sh, B.sfx); send(bus, hall, 0.42); send(bus, street(), 0.32);

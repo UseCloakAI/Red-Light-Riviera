@@ -454,6 +454,18 @@ export class Traffic {
       if (c.active && c.ai && !c.pursue && !c.unpark && !(c.occ && c.occ.own && c.occ.pd) && (Math.hypot(c.x - P.x, c.z - P.z) > RECYCLE || (c.still > 18 && Math.hypot(c.x - P.x, c.z - P.z) > 60))) { const wasCop = c.cop; if (c.park && c.park.slot.car === c) c.park.slot.car = null; this.release(c); if (!wasCop) n--; }
       if (!c.active && !c.taken && !c.wreck && !c.cop && n < this.limit && this.spawn(c, P)) n++;
     }
+    // reclaim the pool: stolen, burnt out or abandoned cars used to stay out of it forever, so traffic and police slowly ran dry
+    if ((this.reclaimT = (this.reclaimT || 0) - dt) <= 0) {
+      this.reclaimT = 2;
+      for (const c of this.cars) {
+        if (c.cop || c.ai || c.held || c.pursue || (c.trunk && (c.trunk.bodies.length || c.trunk.parts.length)) || !(c.wreck || c.taken || !c.active)) continue;
+        if (V && (c === V.car || V.dyn.has(c) || (V.act && V.act.c === c))) continue;
+        if (c.occ && c.occ.pd) continue;
+        if (Math.hypot(c.x - P.x, c.z - P.z) < RECYCLE) continue;
+        if (c.active || c.taken) this.release(c);
+        c.wreck = false; c.charred = false;
+      }
+    }
     if (this.threat > 0) this.threat -= dt;
     this.sirens.length = 0; for (const c of this.cars) if (c.active && c.cop && c.siren && c.speed > 3) this.sirens.push(c);
     for (const c of this.cars) {
@@ -721,7 +733,7 @@ export class Traffic {
       if (pd.dead || pd.inCar || !pd.h.group.visible) continue; const g = pd.h.group.position;   // (not anyone sitting in a car: their own driver least of all)
       if (!inside(g.x, g.z)) continue;
       // one hit per car per person, not one a frame while they're still under the bumper
-      if (pd.hitBy === c && this.t - pd.hitT < 1.5) continue; pd.hitBy = c; pd.hitT = this.t;
+      if (pd.hitBy === c && performance.now() / 1000 - (pd.hitT || 0) < 1.5) continue; pd.hitBy = c; pd.hitT = performance.now() / 1000;   // one clock for both hit paths (vehicles.js uses the same)
       const far = Math.hypot(g.x - P.x, g.z - P.z);
       // a calm driver rolling slowly only nudges someone; it takes speed (or panic) to really hit them
       if (c.ai && !(c.panic > 0) && c.speed < 4.5) { c.speed = 0; if (peds.bump) peds.bump(pd, c.x, c.z); continue; }

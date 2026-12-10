@@ -204,6 +204,7 @@ export class Police {
       if (this.hud.searching) this.hud.searching(false);
       if (this.sfx.wantedUp) this.sfx.wantedUp(n);
       this.mobilizePatrols();
+      for (const pd of this.cops) if (pd.active === "foot" && pd.state === "return") pd.state = "chase";   // heading back to the car: not any more
     }
     if (n === 0) this.standDown();
     if (n < 2) this.clearPerimeter();
@@ -296,7 +297,7 @@ export class Police {
     // pursuing / roadblock / ambient patrol vehicles
     const cars = this.units.map((u) => u.car).concat(this.patrols);
     for (const c of cars) {
-      if (!c || !c.active || c.wreck || c.deployed) continue;
+      if (!c || !c.active || c.wreck || c.deployed || c.taken || c === this.vehicles.car) continue;   // the cruiser you stole isn't watching you
       if (!inVisionCone(c.x, c.z, c.a, x, z, Math.min(range, 75) * visMul, 0.64, proxCar)) continue;
       _vA.set(c.x, (c.y || 0) + 1.4, c.z);
       if (this.world.grid.hit(_vA, to).t >= 1) return { car: c };
@@ -383,6 +384,7 @@ export class Police {
       const c = u.car; if (!c.active || c.wreck || u.parked) continue;
       if (c.deployed) continue;
       c.target = u.post;
+      if (c.speed >= 0.5) c.stuckT = 0;   // only a real, continuous stop counts as stuck
       if (Math.hypot(c.x - u.post.x, c.z - u.post.z) < 10 || (c.speed < 0.5 && (c.stuckT = (c.stuckT || 0) + 0.2) > 6)) {
         // parked on the post, nose toward the area they're holding
         u.parked = true; c.ai = false; c.pursue = false; c.speed = 0; c.target = null;
@@ -628,6 +630,7 @@ export class Police {
   }
 
   reset() {
+    this.silent = null; this.clearPerimeter(); this.pending.length = 0; this.radio = null;   // nothing from before carries past a respawn
     this.setLevel(0);
     for (const u of this.units) { const c = u.car; if (c.sirenSfx) { c.sirenSfx.stop(); c.sirenSfx = null; } if (c.ai !== undefined && c.active && c.cop) { c.active = false; this.traffic.hide(c); this.traffic.uncop(c); if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; } } }
     for (const c of this.patrols) { if (c.active && c.cop) { c.active = false; this.traffic.hide(c); this.traffic.uncop(c); } }
@@ -656,7 +659,7 @@ export class Police {
     pd.dead = false; pd.rag = null; pd.incap = null; pd.limp = null; pd.armHurt = 0;
     pd.legDmg = { L: 0, R: 0 }; pd.armDmg = { L: 0, R: 0 };
     if (this.peds.setSwat) this.peds.setSwat(pd, false);
-    pd.hp = 100; pd.stagger = 0; pd.reloadT = 0; pd.burst = 0; pd.coverPt = null; pd.deadNoted = false;
+    pd.hp = 100; pd.stagger = 0; pd.down = 0; pd.reloadT = 0; pd.burst = 0; pd.coverPt = null; pd.deadNoted = false;
   }
 
   doorFor(pd, c) {
@@ -675,11 +678,13 @@ export class Police {
     for (const u of this.units) {
       if (u.car !== c) continue;
       for (const pd of u.cops) if (pd.active === "car" && !pd.exiting && !pd.dead) {
-        pd.dead = true; pd.hp = 0; pd.active = false; pd.h.group.visible = false;
-        if (pd.gun) pd.gun.visible = false; if (pd.shotgun) pd.shotgun.visible = false; if (pd.carbine) pd.carbine.visible = false; if (pd.taser) pd.taser.visible = false; if (pd.baton) pd.baton.visible = false;
+        // killed in the blast: counted, then back in the pool for the next unit (they used to stay dead until you did)
         this.copsDown = (this.copsDown || 0) + 1;
+        this.despawnCop(pd);
       }
+      if (c.sirenSfx) { c.sirenSfx.stop(); c.sirenSfx = null; }
     }
+    this.units = this.units.filter((u) => u.car !== c || u.cops.some((pd) => pd.active === "foot" && !pd.dead));
   }
 
   deploy(u) {
@@ -828,8 +833,10 @@ export class Police {
       if ((this.recycleT -= dt) <= 0) {
         this.recycleT = 1.5;
         for (const u of this.units) {
-          const c = u.car; if (!c.pursue || !c.active) continue;
+          const c = u.car; if (!c.active) continue;
           const d = Math.hypot(c.x - P.x, c.z - P.z);
+          // a cruiser whose crew is gone (dead, down, or wandered off) and that's well behind you: back to the pool
+          if (!c.pursue) { if (!u.perim && c !== this.vehicles.car && !c.taken && d > 150 && !u.cops.some((pd) => pd.active && !pd.dead && !pd.incap)) { if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; } this.recall(u); } continue; }
           c.slow = c.speed < 2 ? (c.slow || 0) + 1.5 : 0;
           if (d > 210 || (c.slow > 18 && d > 50)) this.recall(u);
         }
@@ -1083,7 +1090,7 @@ export class Police {
 
       if (pd.state === "return" || this.level === 0) {
         const c = pd.unit && pd.unit.car;
-        if (!c || !c.active || c === this.vehicles.car || c.taken) { this.despawnCop(pd); continue; }
+        if (!c || !c.active || c.wreck || c === this.vehicles.car || c.taken) { this.despawnCop(pd); continue; }
         const door = this.doorFor(pd, c); goal = door || { x: c.x, z: c.z }; speed = pd.speed;
         const done = () => {
           pd.active = "car"; g.visible = false; hideProps(pd);
@@ -1331,6 +1338,7 @@ export class Police {
       if (this.sfx.heli && !this.heliSfx) this.heliSfx = this.sfx.heli();
     }
     if (!h.visible) return;
+    if (!h.crash) { if (!want && !h.leave) h.leave = true; else if (want && h.leave && this.level > 0) h.leave = false; }   // under 3 stars it peels off
     h.userData.rotor.rotation.y += dt * (h.rotorSpeed || 28);
     if (h.crash) return this.heliFall(h, dt);
     if (h.hp < HELI_HP * 0.45 && this.fx && Math.random() < dt * 14) this.fx.puff(h.position.clone().add(new THREE.Vector3(0, 0.6, -1)), new THREE.Vector3(0, 1.2, 0), 1.4, 1.6, h.hp < HELI_HP * 0.2 ? 0x2a2624 : 0x6a6660, 0.5);
@@ -1451,6 +1459,7 @@ export class Police {
       if (this.heliSfx) { this.heliSfx.stop(); this.heliSfx = null; }
       // it hits, bounces, rolls on: a wreck with its own momentum (tickWreck), not a prop stuck in the road
       const ra = Math.random() * 6.283;
+      if (this.wreck) { const o = this.wreck.h; this.disposeObj(o); if (o.userData && o.userData.spotlight) { this.disposeObj(o.userData.spotlight.beam); this.disposeObj(o.userData.spotlight.spot); } }
       this.wreck = { h, t: 150, vx: (k.vx || 0) * 1.4 + Math.cos(ra) * 2, vz: (k.vz || 0) * 1.4 + Math.sin(ra) * 2, vy: 3 + Math.random() * 2.5, spin: k.spin * 0.6,
         rollV: (Math.random() < 0.5 ? -1 : 1) * (2 + Math.random() * 2.5), pitchV: (Math.random() - 0.5) * 2, smokeT: 0, hitT: 0 };
       h.crash = null; this.heli = null;

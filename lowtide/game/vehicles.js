@@ -540,6 +540,7 @@ export class Vehicles {
     for (const c of this.all()) {
       if (c.wreck || c.hidden || !c.m || Math.abs(c.x - p.x) > 5 || Math.abs(c.z - p.z) > 5) continue;
       if (Math.abs(c.speed || 0) > 3.5 || (c.cop && c.ai) || (c.occ && c.occ.leaving)) continue;
+      if (Math.abs(c.flip || 0) > 1.1 || this.npcActs.some((n) => n.a && n.a.c === c)) continue;   // not on its roof, and not while someone's getting in
       const d = this.door(c), dd = Math.hypot(d.x - p.x, d.z - p.z); if (dd < bd) { bd = dd; best = c; }
     }
     this.near = best;
@@ -658,8 +659,8 @@ export class Vehicles {
   }
   // you at the wheel
   drive(dt, input) {
-    const c = this.car, u = fwdSpeed(c);
-    if (input.hit("KeyE")) { if (Math.abs(u) > 3.2) { this.bail(); return true; } this.leaving = true; }
+    const c = this.car, u = fwdSpeed(c), sp = Math.hypot(c.vx || 0, c.vz || 0);   // sp: a car sliding sideways is still moving
+    if (input.hit("KeyE")) { if (this.leaving) this.leaving = false; else if (sp > 3.2) { this.bail(); return true; } else this.leaving = true; }   // E again cancels
     // keys are all-or-nothing; a controller's triggers squeeze (R2 throttle, L2 brake / reverse), its stick steers
     const pad = input.pad && input.pad.on ? input.pad : null, ctl = this.ctl;
     const aW = Math.max(input.down("KeyW", "ArrowUp") ? 1 : 0, pad ? pedal(pad.r2) : 0), aS = Math.max(input.down("KeyS", "ArrowDown") ? 1 : 0, pad ? brakePedal(pad.l2) : 0);
@@ -668,7 +669,7 @@ export class Vehicles {
     // the throttle is a key, but the foot isn't: it squeezes in over a fifth of a second and comes off quicker
     // (the brake pedal's pressure builds in the physics)
     let thr = 0;
-    if (this.leaving) { thr = 0; ctl.brk = 1; ctl.rev = false; if (Math.abs(u) < 0.6) { this.leaving = false; this.exit(); return true; } }
+    if (this.leaving) { thr = 0; ctl.brk = 1; ctl.rev = false; if (sp < 0.6 && !(c.airT > 0)) { this.leaving = false; this.exit(); return true; } }
     else if (c.gear < 0) { ctl.rev = S || u < -0.5; thr = S ? aS : 0; ctl.brk = W ? aW : 0; if (W && u > -0.6) { ctl.rev = false; thr = aW; ctl.brk = 0; } }
     else { thr = W ? aW : 0; ctl.brk = S && u > 0.8 ? aS : 0; ctl.rev = S && u <= 0.8; if (ctl.rev) { thr = aS; ctl.brk = 0; } }
     ctl.thr = thr > ctl.thr ? Math.min(thr, ctl.thr + dt * 5) : Math.max(thr, ctl.thr - dt * 9);
@@ -719,7 +720,7 @@ export class Vehicles {
       const pd = this.peds.peds[i]; if (pd.dead || pd.down > 0 || pd.inCar || !pd.h.group.visible) continue;
       const g = pd.h.group.position, rx = g.x - c.x, rz = g.z - c.z, lx = rx * co - rz * sn, lz = rx * sn + rz * co;
       if (Math.abs(lx) > S.hw + 0.25 || Math.abs(lz) > S.hl + 0.25) continue;
-      if (pd.hitBy === c && performance.now() - (pd.hitT || 0) < 1500) continue; pd.hitBy = c; pd.hitT = performance.now();
+      if (pd.hitBy === c && performance.now() / 1000 - (pd.hitT || 0) < 1.5) continue; pd.hitBy = c; pd.hitT = performance.now() / 1000;
       const vx = c.vx + c.om * rz, vz = c.vz - c.om * rx, v = Math.hypot(vx, vz); if (v < 2) continue;
       // struck at the knees: the legs go, the body folds onto the bonnet (rig.js lets them land on the car)
       const dir = new THREE.Vector3(vx / v, 0.25, vz / v).normalize();
@@ -772,7 +773,7 @@ export class Vehicles {
     if (!d) return null; if (d.car) this.unseat(d);
     this.seat(d, c); d.busy = true; return d;
   }
-  releaseDriver(pd) { const d = this.drivers.find((x) => x.pd === pd); if (!d) return; if (d.car && d.car.occ && d.car.occ.pd === pd) d.car.occ.pd = null; d.car = null; d.busy = false; pd.inCar = null; pd.out = true; }
+  releaseDriver(pd) { const d = this.drivers.find((x) => x.pd === pd); if (!d) return; if (d.car && d.car.occ && d.car.occ.pd === pd) d.car.occ.pd = null; d.car = null; d.busy = false; pd.inCar = null; pd.out = true; if (d.own) this.drivers.splice(this.drivers.indexOf(d), 1); }   // an own driver is back on the street, not a seat to clean up (that hid them)
   // a driver gets out (after a crash, or parked) and walks off; then: done(c)
   npcExit(c, scared, done) {
     const d = this.drivers.find((x) => x.car === c); if (!d || !c.occ) { if (c.occ && !c.occ.pd) c.occ = null; if (done) done(c); return; }
@@ -814,9 +815,10 @@ export class Vehicles {
       this.world.grid.remove(c.obb); c.obb = null;
       const a = this.seats.start("enter", w, c, { onSfx: () => { if (this.sfx.door && Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z) < 30) this.sfx.door(); },
         onDone: () => {
+          if (c.wreck || this.car === c) { pd.inCar = null; c.occ = null; this.peds.toStreet(pd, pd.h.group.position.x, pd.h.group.position.z, { scared: !!c.wreck }); return; }   // burnt out (or taken) while they walked up
           const t = this.traffic.adopt(c);
           if (!t) { pd.inCar = null; c.occ = null; this.peds.toStreet(pd, pd.h.group.position.x, pd.h.group.position.z, {}); c.obb = this.world.grid.obb(c.x, c.z, c.S.hw, c.S.hl, -c.a, (c.y || 0) + c.m.cab.roof); c.obb.car = c; return; }
-          this.cars.splice(this.cars.indexOf(c), 1); if (c.slot) c.slot.car = null;
+          this.cars.splice(this.cars.indexOf(c), 1); if (c.slot) c.slot.car = null; c.hidden = true;   // the parked copy is gone: no ghost left sharing its damage
           if (c.detail) { t.detail = c.detail; t.detail.c = t; c.detail = null; }
           // the one who got in is the one driving it away
           t.occ = { pd, own: true, shirt: c.shirt }; pd.inCar = t; this.drivers.push({ pd, w, car: t, own: true });

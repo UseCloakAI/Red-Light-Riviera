@@ -184,7 +184,7 @@ export class CamRig {
     this.pivot = new THREE.Vector3(); this.cur = null; this.fov = 70; this.shake = 0; this.shT = 0; this.kO = new THREE.Vector3(); this.kV = new THREE.Vector3(); this.aim = 0; this.recoil = 0; this.slow = 1; this.car = null; this.idle = 0;
     this.sens = 1; this.invert = false; this.baseFov = 70; this.shakeMul = 1; this.motionBlur = true;   // from the settings
     this.lastDx = 0; this.lastDy = 0;
-    // dynamic GTA camera state: smooth arm length, shoulder offset, footstep bob, landing spring, banking roll, look-ahead, post FX
+    // dynamic third-person camera state: smooth arm length, shoulder offset, footstep bob, landing spring, banking roll, look-ahead, post FX
     this.curDist = this.dist; this.curSh = 0.52;
     this.bobPh = 0; this.bobAmp = 0;
     this.landDip = 0; this.landVel = 0; this._wasGround = true; this._airVy = 0;
@@ -215,7 +215,7 @@ export class CamRig {
     this.pitch = THREE.MathUtils.clamp(this.pitch + dPitchInput - kick, -0.45 - this.aim * 0.4, 1.15);
     this.idle = manualLook ? 0 : this.idle + dt;
 
-    // non-fighting GTA follow: mouse ALWAYS wins; gentle drift behind travel direction only after idle grace period
+    // non-fighting follow: mouse ALWAYS wins; gentle drift behind travel direction only after idle grace period
     if (this.car) {
       const c = this.car;
       const sp = Math.hypot(c.vx || 0, c.vz || 0), fSp = c.speed || 0;
@@ -262,7 +262,7 @@ export class CamRig {
     // a blast's shove: a damped spring on the camera's position (overshoots a touch, then settles)
     this.kV.addScaledVector(this.kO, -170 * dt).multiplyScalar(Math.exp(-15 * dt)); this.kO.addScaledVector(this.kV, dt);
 
-    // footstep bob + landing spring (weighted, GTA-like, quiet while aiming)
+    // footstep bob + landing spring (weighted, tuned for third person, quiet while aiming)
     const bobScale = (1 - this.aim * 0.88) * (this.shakeMul > 0 ? 1 : 0.22);
     if (!this.car) {
       if (!player.ground) this._airVy = Math.min(this._airVy, player.vel.y);

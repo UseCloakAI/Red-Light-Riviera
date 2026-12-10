@@ -403,6 +403,9 @@ export class Interiors {
       this.renderShop(); return;
     }
     if (it.id === "mask" && this.heist && this.heist.hasMask) { this.hud.subtitle("You've already got a mask."); return; }
+    // don't take money for something that would do nothing
+    if (it.id.startsWith("heal_") && pl && pl.health >= 100) { this.hud.subtitle("You're already at full health."); return; }
+    if ((it.id === "armor_full" || it.id === "armor_half") && pl && pl.armor >= 100) { this.hud.subtitle("Your vest's already full."); return; }
     if (it.price > 0) this.hud.addCash(-it.price);
     if (it.id === "mask") {
       if (this.heist) this.heist.buyMask();
@@ -414,20 +417,20 @@ export class Interiors {
     } else if (it.id === "armor_full" || it.id === "armor_half") {
       if (pl && pl.addArmor) pl.addArmor(it.id === "armor_full" ? 100 : 50);
       this.hud.subtitle(`Kevlar vest equipped (${Math.round(pl ? pl.armor : 50)}% armor).`);
-    } else if (it.id === "ammo_pistol" && A && A.list) {
-      const w = A.list.find((x) => x.id === "pistol");
-      if (w) { w.left = (w.left || 0) + 36; if (A.weapon === w) this.hud.weapon(w); }
+    } else if (it.id === "ammo_pistol" && A && A.slots) {
+      const w = A.slots.find((x) => x && x.id === "pistol");
+      if (w) { w.left = (w.left || 0) + 36; A.hudSync(); }
       this.hud.subtitle("Picked up 9mm ammunition.");
-    } else if (it.id === "ammo_shotgun" && A && A.list) {
-      const w = A.list.find((x) => x.id === "shotgun");
-      if (w) { w.left = (w.left || 0) + 16; if (A.weapon === w) this.hud.weapon(w); }
+    } else if (it.id === "ammo_shotgun" && A && A.slots) {
+      const w = A.slots.find((x) => x && x.id === "shotgun");
+      if (w) { w.left = (w.left || 0) + 16; A.hudSync(); }
       this.hud.subtitle("Picked up 12-gauge shells.");
-    } else if (it.id === "buy_shotgun" && A && A.list) {
-      const w = A.list.find((x) => x.id === "shotgun");
-      if (w) { w.ammo = w.mag; w.left = Math.max(w.left || 0, 24); A.equip("shotgun"); }
+    } else if (it.id === "buy_shotgun" && A && A.slots) {
+      const w = A.slots.find((x) => x && x.id === "shotgun");
+      if (w) { w.ammo = w.mag; w.left = Math.max(w.left || 0, 24); A.equipId("shotgun"); A.hudSync(); }
       this.hud.subtitle("Pump-action shotgun loaded and ready.");
-    } else if (it.id === "buy_bat" && A && A.list) {
-      A.equip("melee");
+    } else if (it.id === "buy_bat" && A && A.slots) {
+      A.equipId("melee");
       this.hud.subtitle("Aluminum bat equipped.");
     } else if (it.id === "cool_1") {
       if (this.police && this.police.level > 0) this.police.setLevel(Math.max(0, this.police.level - 1));
@@ -846,7 +849,7 @@ export class Interiors {
   spawnBreachSquad() {
     const I = this.inside; if (!I || !this.police || !this.police.cops) return;
     const want = this.police.level >= 3 ? 3 : 2;
-    const avail = this.police.cops.filter((c) => !c.dead && !c.breachCop).slice(0, want);
+    const avail = this.police.cops.filter((c) => !c.dead && !c.breachCop && !c.active && !c.incap).slice(0, want);   // only officers not already out on the street
     if (!avail.length) return;
     I.breachWave = (I.breachWave || 0) + 1;
     if (I.approach) { I.approach.stop(); I.approach = null; }
@@ -1090,10 +1093,10 @@ export class Interiors {
     else if (M && g.got) M.wad.visible = false;
   }
 
-  update(dt, input, camera) {
+  update(dt, input, camera, sim) {
     this.camera = camera;
     if (this.fadeT > 0) { this.fadeT -= dt; if (this.fadeT <= 0 && this.then) { const f = this.then; this.then = null; f(); } }
-    if (this.inside) this.tickInside(dt);
+    if (this.inside) this.tickInside(sim ?? dt);   // the room runs on world time (slowed with the weapon wheel / hit-stop)
     if (this.shopMenu) { this.showPrompt(null, camera); return this.shopKeys(input); }
     if (this.watch) { this.showPrompt(null, camera); return this.watchKeys(input); }
     if (this.life && this.life.active) { this.showPrompt(null, camera); return this.life.update(dt, input); }
@@ -1191,7 +1194,7 @@ export class Interiors {
   leave() {
     if (!this.inside) return;
     this.closeShop();
-    if (this.watch) this.stopWatch();
+    if (this.watch) this.endWatch(true);
     if (this.life && this.life.end) this.life.end();
     const I = this.inside, e = I.e;
     const hadWanted = !!(this.police && this.police.level > 0);
@@ -1220,14 +1223,19 @@ export class Interiors {
     this.fadeT = 0; this.then = null; if (this.fadeEl) this.fadeEl.classList.remove("on");
     this.closeShop();
     if (!this.inside) return;
-    if (this.watch) this.stopWatch();
+    if (this.watch) this.endWatch(true);
     if (this.life && this.life.end) this.life.end();
     const e = this.inside.e;
     this.save(e);
     this.clear();
+    this.leaveVia = null;
+    // dying or getting busted mid-job ends the job: nothing carries into the next visit
+    if (this.heist && e.kind === "bank") { this.heist.job = null; this.heist.keycard = false; this.heist.cold = null; }
     this.rig.bounds = null; if (this.dist0) this.rig.dist = this.dist0;
     if (this.camera && this.near0) { this.camera.near = this.near0; this.camera.updateProjectionMatrix(); }
     this.world.heightAt = this.heightAt0;
+    // back on the street at the door, not left at the interior origin off the island
+    this.player.pos.set(e.x, this.heightAt0(e.x, e.z), e.z);
     if (this.hud.root) this.hud.root.classList.remove("inside");
     this.inside = null;
     if (this.onLeave) this.onLeave(e);
@@ -1249,9 +1257,10 @@ export class Interiors {
     if (this.gore && this.gore.clearNear) this.gore.clearNear(ORIGIN.x, ORIGIN.z, 60);
     if (this.fx && this.fx.clearNear) this.fx.clearNear(ORIGIN.x, ORIGIN.z, 60);
     for (const pd of this.people) {
+      if (pd.breachCop && this.police && this.police.despawnCop) this.police.despawnCop(pd);   // hand the officer back to the department
       if (this.peds && this.peds.clearBody) this.peds.clearBody(pd);
       pd.h.group.visible = false; pd.inUse = false; pd.indoors = false; pd.breachCop = false;
-      pd.dead = false; pd.rag = null; pd.hp = 100; pd.stagger = 0; pd.down = 0;
+      pd.dead = false; pd.rag = null; pd.hp = 100; pd.stagger = 0; pd.down = 0; pd.ko = null;
       pd.incap = false; pd.limp = null; pd.legDmg = { L: 0, R: 0 }; pd.armDmg = { L: 0, R: 0 }; pd.armHurt = 0; pd.headless = false;
       pd.free = null; pd.paying = false; pd.paid = false; pd.surrender = false; pd.armed = false;
       pd.pose = null; pd.faceYaw = null; pd.shotgun = false;
@@ -1279,7 +1288,7 @@ export class Interiors {
     const P = this.player.pos;
     let alarm = !!I.alarmed;
     for (const pd of this.people) {
-      if (pd.dead || pd.incap || pd.down > 0) {
+      if (pd.dead || pd.incap || pd.ko || pd.down > 0) {
         alarm = true;
         if (pd.rag && pd.rag.step(dt)) pd.rag.pose();
       } else if (pd.hp < 100) alarm = true;
@@ -1345,9 +1354,9 @@ export class Interiors {
         }
         // Holding triage or pharmacy staff at gunpoint yields trauma supplies + petty cash
         if ((staff.worker || staff.staffRole === "tech") && now - (st.robbedAt || -1e9) > 120) {
-          I.holdT += dt;
+          if (I.holdTick !== I.t) { I.holdTick = I.t; I.holdT += dt; }   // once a frame, however many staff are in view
           if (I.holdT >= 2.6) {
-            st.robbedAt = now;
+            st.robbedAt = now; I.holdT = 0;
             const haul = 90 + ((I.R() * 85) | 0);
             if (this.playerLife) { this.playerLife.health = Math.min(100, (this.playerLife.health || 100) + 50); this.playerLife.sync(); }
             if (this.hud) { this.hud.addCash(haul); this.hud.subtitle(`Grabbed trauma supplies & petty cash (+50 HP, +$${haul})`); }
@@ -1380,7 +1389,7 @@ export class Interiors {
         if (wk.surrender && now - (st.robbedAt || -1e9) > 120) {
           I.holdT += dt;
           if (I.holdT >= 2.6) {
-            st.robbedAt = now;
+            st.robbedAt = now; I.holdT = 0;
             const haul = 180 + ((I.R() * 370) | 0);
             if (this.hud) { this.hud.addCash(haul); this.hud.subtitle(`Cleared the register: +$${haul}!`); }
             if (this.sfx.click) this.sfx.click();

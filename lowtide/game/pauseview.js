@@ -89,7 +89,8 @@ export class PausePlayerView {
     this.charSig = sig;
     if (this.human) {
       this.scene.remove(this.human.group);
-      if (this.mixer) this.mixer.stopAllAction();
+      if (this.mixer) { this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.human.group); }
+      if (this.human.dispose) this.human.dispose();   // each outfit change used to leak a whole character
     }
     const h = new Human(this.D, p);
     h.group.rotation.y = this.yaw;

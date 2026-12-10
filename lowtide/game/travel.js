@@ -1,6 +1,6 @@
-/* Fast travel — GTA V satellite switch, voiced & graded for Offshore (Vela Keys).
+/* Fast travel — a satellite switch, voiced & graded for Offshore (Vela Keys).
    Pick a spot on the pause map (snaps to the nearest clear street if you pick a
-   roof or wall). The switch runs in GTA V's exact rhythmic cadence: three crisp
+   roof or wall). The switch runs in a tight, deliberate rhythmic cadence: three crisp
    ascending step-cuts (street -> district -> satellite above a 3D cloud deck),
    a silky high-altitude pan across the island, and three descending step-cuts
    slamming back behind your shoulders with a clean elastic settle. Every beat
@@ -16,7 +16,7 @@ import { lanePoint, beachY, promenade, SEA, PIER, DISTRICT_NAMES, inMarina, brid
 
 export const COOLDOWN = 30;   // seconds between trips
 const V = THREE.Vector3;
-// crisp GTA V step-cut snap: rockets out immediately and eases smoothly into the floating hold
+// crisp step-cut snap: rockets out immediately and eases smoothly into the floating hold
 const snapOut = (t) => (t >= 1 ? 1 : 1 - Math.pow(1 - t, 4.2));
 const linear = (t) => (t >= 1 ? 1 : t <= 0 ? 0 : t);
 const smoother = (t) => t * t * t * (t * (6 * t - 15) + 10);   // C2 quintic in-out for the satellite glide
@@ -24,7 +24,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const decay = (k, dt) => 1 - Math.exp(-k * dt);   // frame-rate independent approach
 const SPRING_H = 1 / 120;
 
-// Offshore brand switch tints (GTA V character-color flash, Offshore edition)
+// Offshore brand switch tints (character-colour flash)
 const TINT_TIDE = new THREE.Color(0.18, 0.88, 0.82);   // Offshore Tide (#19C3B1 luminous)
 const TINT_GOLD = new THREE.Color(0.96, 0.84, 0.52);   // Riviera Gold touchdown kiss
 const TINT_COP_B = new THREE.Color(0.24, 0.54, 1.0);   // Precinct Blue (arrested switch)
@@ -245,7 +245,7 @@ export class Travel {
     // align smoothly to trip direction across the 3 hard-cut shots so every aerial frame stays rock-steady
     const yTop = k0.yaw + wrap(back - k0.yaw), sw = (f) => k0.yaw + (yTop - k0.yaw) * f;
     const s1 = new V(s.x, y0 + 1, s.z), s0 = new V(s.x, y0, s.z), d0 = new V(d.x, yd, d.z);
-    // True GTA V hard-cut 3-tier satellite altitudes:
+    // True hard-cut 3-tier satellite altitudes:
     // Shot 1 (Street/Roof, 42m -> 54m, 80°), Shot 2 (District, 152m -> 178m, 86°), Shot 3 (Satellite above clouds, 415m -> 435m, 88.5° top-down)
     const u1a = boom(s1, sw(0.35), 1.38, 42),  u1b = boom(s1, sw(0.35), 1.40, 54);
     const u2a = boom(s0, sw(0.72), 1.49, 152), u2b = boom(s0, sw(0.72), 1.50, 178);
@@ -258,7 +258,7 @@ export class Travel {
     this._policeTint = spot.tint === "police";
     this._tint.copy(this._policeTint ? TINT_COP_B : TINT_TIDE);
     this._tintTarget.copy(this._tint);
-    // Exact GTA V deliberate cadence: inhale -> 3 hard-cut ascending shots (~0.82s beats) -> satellite glide -> 2 hard-cut descending shots (~0.77s beats) -> shoulder dive-in -> settle
+    // Exact deliberate cadence: inhale -> 3 hard-cut ascending shots (~0.82s beats) -> satellite glide -> 2 hard-cut descending shots (~0.77s beats) -> shoulder dive-in -> settle
     seg(k0,  k0,  0.16, null,     "pre",   0.16, false);
     seg(u1a, u1b, 0.82, linear,   "up0",   0.18, true);
     seg(u2a, u2b, 0.82, linear,   "up1",   0.18, true);
@@ -285,7 +285,7 @@ export class Travel {
     if (this.hud && this.hud.root) this.hud.root.classList.add("travel");
     return true;
   }
-  // move the player out of sight below and precompute the exact GTA V descent shots into the follow rig
+  // move the player out of sight below and precompute the exact descent shots into the follow rig
   arrive() {
     const P = this.player, sp = this.spot;
     P.pos.set(sp.x, this.world.heightAt(sp.x, sp.z), sp.z);
@@ -305,7 +305,7 @@ export class Travel {
     this.keys = {
       d2a: boom(c,  sw(0.32), 1.50, 178), d2b: boom(c,  sw(0.32), 1.48, 152),
       d1a: boom(c1, sw(0.68), 1.40, 54),  d1b: boom(c1, sw(0.68), 1.36, 42),
-      d0:  boom(c1, sw(0.92), 0.82, 16),  // GTA V final dive-in: hard-cuts just above the block then swoops behind the shoulder
+      d0:  boom(c1, sw(0.92), 0.82, 16),  // final dive-in: hard-cuts just above the block then swoops behind the shoulder
       end
     };
     if (this.life) this.life.iframes = Math.max(this.life.iframes, 3);
@@ -315,7 +315,7 @@ export class Travel {
     // reset previous-position tracker on hard teleport cuts so velocity motion blur doesn't spike from the instant jump
     if (sg && sg.cut) { this._hasPrev = false; F.bx = 0; F.by = 0; }
     const hop = (k, up, isLand) => {
-      // unmistakable GTA V cut flash + crisp, critically-damped optical lens snap (no rubbery bounce)
+      // unmistakable cut flash + crisp, critically-damped optical lens snap (no rubbery bounce)
       F.flash = isLand ? 0.68 : 0.60;
       F.ab = isLand ? 0.85 : 1.0;
       F.fovK = isLand ? 0.68 : 0.72;
@@ -480,7 +480,7 @@ export class Travel {
     }
     F.lift = night * alt;
 
-    // stepped GTA V grade & crisp cut FX decays (~120-180ms punchy flash -> razor-sharp holds)
+    // stepped grade & crisp cut FX decays (~120-180ms punchy flash -> razor-sharp holds)
     const gRate = isSettle ? 20 : 16;
     F.desat += (F.desatT * (1 - 0.65 * night) - F.desat) * decay(gRate, dt);
     F.vig += (F.vigT - F.vig) * decay(gRate, dt);

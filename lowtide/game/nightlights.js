@@ -91,7 +91,7 @@ export const NIGHT = {
           for (const l of this.lamps) { if (l.L.broken) continue; const d2 = (l.x - fx) ** 2 + (l.z - fz) ** 2; if (d2 < 140 * 140) sel.push([d2, l]); }
           sel.sort((a, b) => a[0] - b[0]);
         }
-        const room = cap - n, far = this._sel.length > room ? Math.sqrt(this._sel[room - 1][0]) : 140;
+        const room = cap - n, far = room > 0 && this._sel.length > room ? Math.sqrt(this._sel[room - 1][0]) : 140;   // room can be 0 on the lowest tier (searchlights + headlights fill it)
         for (let i = 0; i < this._sel.length && n < cap; i++) {
           const [d2, l] = this._sel[i]; if (l.L.broken) continue;
           if (l.y === null) l.y = (heightAt ? heightAt(l.L.x, l.L.z) : 0) + 6.6;

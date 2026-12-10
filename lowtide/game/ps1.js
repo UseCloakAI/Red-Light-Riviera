@@ -106,7 +106,7 @@ export function makeBlit() {
       uPlayerTop: { value: new THREE.Vector2(0.45, 0.62) },
       uPlayerRad: { value: 0 },
       // fast-travel "switch" lens: optical barrel/pincushion, zoom + vertical streak blur,
-      // tilt-shift at altitude, GTA V coastal-steel switch grade, brand-tinted flash, scan tear
+      // tilt-shift at altitude, coastal-steel switch grade, brand-tinted flash, scan tear
       uTravel: { value: 0 }, uLens: { value: 0 }, uZoom: { value: 0 }, uStreak: { value: 0 },
       uTilt: { value: 0 }, uGrade: { value: 0 }, uExpo: { value: 0 }, uTear: { value: 0 }, uLift: { value: 0 },
       uStatic: { value: 0 },
@@ -131,7 +131,7 @@ export function makeBlit() {
         return fract(52.9829189 * fract(dot(p + fract(t * 17.3) * 113.0, vec2(0.06711056, 0.00583715))));
       }
       float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
-      // GTA V switch optics, single-pass and adaptive: Brown-Conrady radial lens distortion
+      // switch optics, single-pass and adaptive: Brown-Conrady radial lens distortion
       // (pincushion <-> barrel spring) with edge-safe scaling, IGN-dithered zoom/streak/motion/tilt blur,
       // and radial chromatic prism split — 3 taps when still, 6-9 in glide/hold, 15-21 on cut impact.
       vec3 switchLens(vec2 dc){
@@ -262,7 +262,7 @@ export function makeBlit() {
           c.rgb = mix(c.rgb, vec3(0.42, 0.015, 0.015), clamp(rv, 0.0, 0.82));
         }
         if (uTravel > 0.5) {
-          // GTA V satellite grade, Offshore coastal-steel edition: deep navy-teal shadows, crisp highlights
+          // satellite grade, Offshore coastal-steel edition: deep navy-teal shadows, crisp highlights
           float gl = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
           vec3 shTint = mix(vec3(0.87, 0.96, 1.05), uSwitchTint * 0.45 + vec3(0.65), 0.25);
           vec3 hiTint = vec3(1.03, 1.01, 0.97);
@@ -272,7 +272,7 @@ export function makeBlit() {
           // night from altitude: open the exposure up and lift the floor so the island grid reads
           float lm = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
           c.rgb = c.rgb * (1.0 + uLift * mix(1.25, 0.05, smoothstep(0.04, 0.4, lm))) + vec3(0.007, 0.012, 0.019) * uLift;
-          // GTA V cut exposure bloom + unmistakable Offshore-tinted flash wash
+          // cut exposure bloom + unmistakable Offshore-tinted flash wash
           float rFall = 1.0 - smoothstep(0.0, 0.95, dot(dc, dc) * 2.1);
           c.rgb *= 1.0 + uExpo * 1.85;
           c.rgb += mix(vec3(0.92, 0.97, 1.0), uSwitchTint, 0.62) * uExpo * (0.15 + 0.24 * rFall);

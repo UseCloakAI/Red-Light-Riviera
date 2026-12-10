@@ -487,8 +487,8 @@ export class Arsenal {
 
   // called whenever weapons are suspended (driving, down, cutscenes, talking, unlocked)
   suspend(hideMesh = false) {
-    if (this.wheelOpen) { this.wheelOpen = false; if (this.hud.wheel) this.hud.wheel(false, this.wheelSel, this.slots.filter(Boolean)); }
-    this.timeScale = 1; this.hitStop = 0; this.pending = false; this.latch = false; this.quick = 0; this.aim = 0; this.atk = null;
+    if (this.wheelOpen) { this.wheelOpen = false; if (this.hud.wheel) this.hud.wheel(false, this.wsel, this.slots.filter(Boolean)); }
+    this.timeScale = 1; this.hitStop = 0; this.pending = false; this.latch = false; this.quick = 0; this.aim = 0; this.atk = null; this.queued = false;
     this.lock = null; this.assist = null; this.lockReleased = false;
     if (this.rig) { this.rig.aim = 0; this.rig.slow = 1; }
     if (this.hud.reticle) this.hud.reticle(0, 0, false);
@@ -512,7 +512,7 @@ export class Arsenal {
     if (this.hitStop > 0) { this.hitStop -= dt; this.timeScale = 0.12; }   // a beat of hit-stop on a landed blow
     if (input.wheel && !this.wheelOpen) { this.equip((this.cur + Math.sign(input.wheel) + this.slots.length) % this.slots.length); input.wheel = 0; }
     const w0 = this.weapon, melee = !w0 || !!w0.melee, w = melee ? null : w0, armed = !!w;
-    if (melee) this.meleeUpdate(dt, input); else if (this.atk) { this.atk = null; this.player.aimYaw = null; }
+    if (melee) this.meleeUpdate(dt, input); else if (this.atk) { this.atk = null; this.queued = false; this.player.aimYaw = null; }
     this.quick = Math.max(0, this.quick - dt); this.cool = Math.max(0, this.cool - dt);
     const holdR = this.tapHold(input, "Mouse2", dt), holdQ = this.tapHold(input, "KeyQ", dt);
     if (!armed || (input.down("ShiftLeft", "ShiftRight") && this.player.speed > 3)) this.latch = false;   // sprinting drops the aim
@@ -879,7 +879,7 @@ export class Arsenal {
     const L = this.lock, pd = L.pd;
 
     // check target validity & duration
-    if (!pd || pd.dead || !pd.h.group.visible || pd.inCar) {
+    if (!pd || pd.dead || pd.incap || pd.ko || !pd.h.group.visible || pd.inCar) {   // a downed target lets go
       if (mode === "full") {
         const next = this.findTarget(cfg.cone, cfg.range, pd);
         if (next) { this.lock = { pd: next, t: cfg.dur, lostT: 0, offX: 0, offY: 0, swipeX: 0, losT: 0 }; return; }
@@ -1051,7 +1051,7 @@ export class Arsenal {
       }
       if (hit.ped) {
         const fall = w.pellets > 1 ? THREE.MathUtils.clamp(1 - (hit.t - 8) / 40, 0.3, 1) : 1;
-        const z = hit.zone || (hit.head ? "head" : "chest");
+        let z = hit.zone || (hit.head ? "head" : "chest");
         const mult = ZONE_DMG[z] ?? 1.0;
         let decap = false, isHead = hit.head;
         if (sgHead && (hit.head || z === "neck")) {
@@ -1060,10 +1060,10 @@ export class Arsenal {
             decap = true; isHead = true; st.done = true;
             if (!hit.ped.dead) headMark = true;
           } else if (w.pellets > 1 && hit.head && st && st.minT >= 28) {
-            isHead = false; // distant single stray pellet grazes instead of blowing head off
+            isHead = false; z = "neck"; // distant single stray pellet grazes instead of blowing head off (the zone too, or damage() still reads it as a headshot)
           }
         }
-        const dmg = w.damage * fall * (isHead && w.pellets > 1 ? 3.5 : mult);
+        const dmg = w.damage * fall * (isHead && w.pellets > 1 ? 3.5 : z === "neck" && hit.head ? (ZONE_DMG.neck ?? 1.0) : mult);
         const force = w.pellets > 1 ? (decap ? 8.5 : 7.2 * fall) : (isHead ? 5.0 : 3.8);
         const r = this.peds.damage(hit.ped, {
           point: hit.point, dir: to, normal: hit.normal, damage: dmg,

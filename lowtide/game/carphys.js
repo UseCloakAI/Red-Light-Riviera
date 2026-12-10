@@ -321,7 +321,9 @@ export function ride(c, h, heightAt) {
     if ((dy < -0.01 && c.vy > 1.4) || dy < -0.55) { c.airT = h; c.vy = Math.max(c.vy, 0) * 0.95; c.y += c.vy * h; }
     else {
       // a kerb or a step: the springs take it (a jolt through the body); a slope carries it up and down
-      if (Math.abs(dy) > 0.07) c.hv -= clamp(dy, -0.3, 0.3) * 7;
+      // judged against what the slope predicts, so a steep ramp at a low frame rate isn't read as a kerb every frame
+      const kick = dy - c.vy * h;
+      if (Math.abs(kick) > 0.07) c.hv -= clamp(kick, -0.3, 0.3) * 7;
       else if (h > 1e-6) c.vy += (dy / h - c.vy) * Math.min(1, h * 20);
       c.y = gy;
     }

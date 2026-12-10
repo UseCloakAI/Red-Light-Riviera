@@ -218,7 +218,8 @@ export class Ragdoll {
       const vz = dir.z * force * limbBias + (Math.random() - 0.5) * force * 0.45;
       this.kick(i, _a.set(vx, vy, vz));
     }
-    if (mangle) {
+    if (mangle && !this.mangled) {
+      this.mangled = true;   // once: chained blasts used to compound it until the body folded flat
       // loosen minimum limb folding limits so exploded bodies look violently twisted
       for (const m of this.mins) m[2] *= 0.72;
     }

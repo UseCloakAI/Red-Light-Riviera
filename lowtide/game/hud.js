@@ -372,7 +372,7 @@ export class Hud {
     if (this.armorEl) this.armorEl.style.display = a > 0 ? "block" : "none";
     if (this.armorBar) this.armorBar.style.transform = `scaleX(${a / 100})`;
   }
-  /* key tips, GTA style: a box top left, one at a time, queued. {Key} becomes a key cap.
+  /* key tips, open-world style: a box top left, one at a time, queued. {Key} becomes a key cap.
      tipOnce shows a tip the first time only (remembered in localStorage). */
   tip(text, ms) {
     (this.tq || (this.tq = [])).push([text, ms || 6500 + text.length * 25]);

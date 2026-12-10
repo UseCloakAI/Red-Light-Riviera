@@ -205,11 +205,10 @@ export async function start(o) {
   wrap(vehicles, "enter", (c) => { if (c && c.ai !== undefined) stats.hijacks++; });
   wrap(life, "die", () => stats.deaths++);
   if (life && life.respawn) { const r0 = life.respawn.bind(life); life.respawn = () => { const jail = !!life.busted; r0(); stats.bills += jail ? 300 : 150; }; }
-  if (peds && peds.damage) { const d0 = peds.damage.bind(peds); peds.damage = (pd, hit) => {
-    const was = pd.dead;
-    const wasHostile = !!(pd.cop || (pd.free && pd.free.mode === "fight") || (pd.anger || 0) >= 2.2);
-    const wasHelpless = !!(pd.incap || pd.ko || (pd.hands || 0) > 0 || (pd.cower || 0) > 0);
-    const r = d0(pd, hit);
+  if (peds && peds.damage) { const d0 = peds.damage.bind(peds);
+  const before = (pd) => ({ was: pd.dead, wasHostile: !!(pd.cop || (pd.free && pd.free.mode === "fight") || (pd.anger || 0) >= 2.2), wasHelpless: !!(pd.incap || pd.ko || (pd.hands || 0) > 0 || (pd.cower || 0) > 0) });
+  // the bookkeeping after a hit: stats, the mental state, the crime. Also used for kills that skip damage() (a car crushing someone on the ground)
+  const after = (pd, hit, { was, wasHostile, wasHelpless }) => {
     if (!was && pd.dead) {
       if (voice && voice.cancelSpeaker) voice.cancelSpeaker(pd);
       stats.downed++; if (pd.cop && hit && hit.byPlayer) stats.copsDowned++; if (hit && hit.decap) stats.headshots++;
@@ -220,7 +219,9 @@ export async function start(o) {
       if (interiors && interiors.inside) interiors.reportCrime(crimeKind);
       else if (police) police.crime(crimeKind, pd.rag ? pd.rag.p[0] : pd.h.group.position);
     }
-    return r; }; }
+  };
+  peds.damage = (pd, hit) => { const b = before(pd); const r = d0(pd, hit); after(pd, hit, b); return r; };
+  peds.onCrushKill = (pd, hit) => after(pd, hit, { was: false, wasHostile: false, wasHelpless: true }); }
   let clockMin = 19 * 60 + 12;   // dusk on Vela Keys; a game minute every two seconds (cycles through sunny day & foggy night)
   const advanceTime = (mins) => { clockMin = ((clockMin + mins) % 1440 + 1440) % 1440; };
   const clockStr = () => { const m = Math.floor(clockMin) % 1440, h = Math.floor(m / 60), mm = m % 60; return ((h + 11) % 12 + 1) + ":" + String(mm).padStart(2, "0") + (h < 12 ? " AM" : " PM"); };
@@ -667,7 +668,7 @@ export async function start(o) {
     const hands = carry.holding;
     // hold G to talk to someone (now works on indoor patrons & clerks too)
     const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0), indoors });
-    const usedDoor = input.locked && !life.down && !vehicles.driving && !talking && interiors.update(dt, input, camera);
+    const usedDoor = input.locked && !life.down && !vehicles.driving && !talking && interiors.update(dt, input, camera, dw);
     const down = life.down;
     const fading = interiors.fadeT > 0;
     const menuNow = !!interiors.shopMenu;
@@ -696,7 +697,7 @@ export async function start(o) {
     if (police && !indoors) police.update(dw);
     heist.update(dw);
     drones.update(dw, indoors);
-    if (!input.locked || life.down || vehicles.driving) interiors.update(dt, { hit: () => false }, camera);
+    if (!input.locked || life.down || vehicles.driving || talking) interiors.update(dt, { hit: () => false }, camera, dw);   // talking indoors must not freeze the room
     rig.update(dt, input, player); interiors.watchCam(camera, dt); homeLife.cam(camera, dt);
     syncAtmosphere(dt, indoors);
     feel.update(dt);
@@ -719,7 +720,7 @@ export async function start(o) {
     resume() { if (running) return; running = true; last = 0; input.active = true; raf = requestAnimationFrame(loop); interiors.pauseTV(false); },
     pause() { running = false; cancelAnimationFrame(raf); input.active = false; input.keys.clear(); input.pressed.clear(); bulletcam.cancel(); interiors.pauseTV(true); },
     lock() { input.lock(); },
-    drawMap(ctx, w, h, opt = {}) { return hud.drawFull(ctx, w, h, player, Object.assign({ hospital: HOSPITAL, station: STATION, home: interiors.home }, opt)); },
+    drawMap(ctx, w, h, opt = {}) { const I = interiors.inside; return hud.drawFull(ctx, w, h, I ? { pos: { x: I.e.x, y: 0, z: I.e.z }, yaw: I.e.yaw + Math.PI } : player, Object.assign({ hospital: HOSPITAL, station: STATION, home: interiors.home }, opt)); },
     get police() { return police; }, get street() { return street; }, get __drones() { return drones; }, get debug() { return debug; },
     // fast travel: check a map pick, why not now, go (done() once you've landed)
     travelCheck(x, z) { return travel.check(x, z); },

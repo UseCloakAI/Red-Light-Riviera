@@ -115,7 +115,7 @@ export class Carry {
     if (!this.vehicles) return null;
     const P = this.player.pos; let best = null, bd = 2.45;
     for (const c of this.vehicles.all()) {
-      if (c.wreck || c.hidden || !c.m || Math.abs(c.speed || 0) > 2.5 || (c.cop && c.ai)) continue;
+      if (c.wreck || c.hidden || !c.m || Math.abs(c.speed || 0) > 2.5 || c.ai) continue;   // not a car traffic will drive off and recycle
       if (Math.abs(c.x - P.x) > 6 || Math.abs(c.z - P.z) > 6) continue;
       const tr = c.trunk;
       if (mode === "body" && tr && tr.bodies.length >= 2) continue;
@@ -154,7 +154,10 @@ export class Carry {
       if (c.wreck) { this.ejectTrunk(c); continue; }
       for (const pd of tr.bodies) {
         pd.h.group.position.set(c.x, c.y || 0, c.z);
-        if (pd.rag) pd.rag.p[0].set(c.x, (c.y || 0) + 0.5, c.z);
+        if (pd.rag) {   // move the whole body with the car, not just its hips (or it tears apart when the trunk is thrown open)
+          const R = pd.rag, dx = c.x - R.p[0].x, dy = (c.y || 0) + 0.5 - R.p[0].y, dz = c.z - R.p[0].z;
+          for (let i = 0; i < R.p.length; i++) { R.p[i].x += dx; R.p[i].y += dy; R.p[i].z += dz; if (R.o && R.o[i]) { R.o[i].x += dx; R.o[i].y += dy; R.o[i].z += dz; } if (R.good && R.good[i]) { R.good[i].x += dx; R.good[i].y += dy; R.good[i].z += dz; } }
+        }
       }
     }
   }

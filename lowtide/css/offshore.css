@@ -95,7 +95,7 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 .bar{position:absolute;left:0;right:0;height:var(--bar);background:#040506;z-index:4}
 .bar.t{top:0}.bar.b{bottom:0}
 
-/* GTA-style lower-left stacked menu */
+/* Lower-left stacked menu */
 .main-menu{position:absolute;left:var(--gut);bottom:clamp(92px,14vh,140px);z-index:3;visibility:hidden}
 #title.menu .main-menu{visibility:visible}
 .main-menu ul{list-style:none;display:grid;gap:0}

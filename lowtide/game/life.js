@@ -60,6 +60,7 @@ export class Life {
       hpDmg = Math.max(0, amount - absorb);
     }
     this.health = Math.max(0, this.health - hpDmg); this.sync();
+    this.regen = 0;   // being hurt restarts the wait before health creeps back
     if (this.gore && !(this.vehicles && this.vehicles.driving)) this.gore.hit(hit.point || this.player.pos.clone().setY(this.player.pos.y + 1.1), hit.dir || new THREE.Vector3(0, 0, 1), Math.min(2.5, 0.6 + amount / 30));
     if (this.sfx.grunt && this.health > 0) this.sfx.grunt({ female: true, pitch: 1 }, 0);
     if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, Math.min(1, amount / 40));

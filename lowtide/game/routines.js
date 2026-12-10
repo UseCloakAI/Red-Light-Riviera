@@ -161,7 +161,7 @@ export class Routines {
   tick(dt, player, alarm) {
     if (alarm && !this.alarm) { this.alarm = true; for (const p of this.people) if (!p.pd.dead && (p.pd.mode === "sit" || p.pd.mode === "sitdown")) this.standUp(p, () => { p.pd.mode = "watch"; }); }
     for (const p of this.people) {
-      const pd = p.pd; if (pd.dead || !pd.h) continue;
+      const pd = p.pd; if (pd.dead || pd.ko || pd.incap || pd.down > 0 || !pd.h) continue;   // out cold / down: the ragdoll has them, not the routine
       const g = pd.h.group;
       if (pd.paidT > 0 && (pd.paidT -= dt) <= 0) pd.paid = false;
       if (pd.mode === "chat") {

@@ -165,11 +165,11 @@ export class HomeLife {
     }
     if (kind === "stash") {
       const A = this.arsenal;
-      if (A && A.list) {
-        const p = A.list.find((w) => w.id === "pistol"), sh = A.list.find((w) => w.id === "shotgun");
+      if (A && A.slots) {
+        const p = A.slots.find((w) => w && w.id === "pistol"), sh = A.slots.find((w) => w && w.id === "shotgun");
         if (p) p.left = Math.max(p.left || 0, 72);
         if (sh) sh.left = Math.max(sh.left || 0, 24);
-        if (A.weapon && this.hud) this.hud.weapon(A.weapon);
+        A.hudSync();
       }
       this.say("Restocked 9mm & 12-gauge shells from the footlocker.", 3000);
       if (this.sfx.click) this.sfx.click();

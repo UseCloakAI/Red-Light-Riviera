@@ -422,7 +422,7 @@ export class Drones {
     const ring = pulseRing(); ring.position.copy(at); this.scene.add(ring); this.rings.push({ m: ring, t: 0 });
     if (this.sfx.crash) this.sfx.crash(0.25);
     if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, 0.4);
-    const cars = (this.vehicles.cars || []).concat(this.vehicles.car ? [this.vehicles.car] : []);
+    const cars = this.vehicles.all ? this.vehicles.all() : (this.vehicles.cars || []).concat(this.vehicles.car ? [this.vehicles.car] : []);   // traffic and cruisers too
     let hit = false;
     for (const c of cars) {
       if (!c || c.wreck || Math.hypot(c.x - at.x, c.z - at.z) > 12) continue;

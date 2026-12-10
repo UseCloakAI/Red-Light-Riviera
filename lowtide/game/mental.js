@@ -647,8 +647,8 @@ export class MentalState {
     const dist = (this.score <= -80 ? 10 : 13) + Math.random() * 10;
     const x = this.player.pos.x + Math.sin(baseAng + off) * dist;
     const z = this.player.pos.z + Math.cos(baseAng + off) * dist;
-    const y = this.world.ground ? this.world.ground(x, z) : this.player.pos.y;
-    if (typeof this.world.waterY === "number" && y <= this.world.waterY + 0.15) return false;
+    const y = this.world.heightAt ? this.world.heightAt(x, z) : this.player.pos.y;   // on the ground there (world.ground never existed)
+    if (this.world.grid) { const q = { x, z }; this.world.grid.resolve(q, 0.3, y + 0.5, 1.6); if (Math.hypot(q.x - x, q.z - z) > 0.05) return false; }   // not inside a wall or a car
 
     app.baseX = x; app.baseZ = z;
     app.group.position.set(x, y, z);
