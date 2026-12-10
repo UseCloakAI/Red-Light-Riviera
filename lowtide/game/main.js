@@ -26,6 +26,7 @@ import { makeVoice } from "./voice.js?v=dev";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createHuman, EXAMPLE_BLONDE_MALE } from "./human.js?v=dev";
 import { HomeLife } from "./homelife.js?v=dev";
+import { Encounters } from "./encounters.js?v=dev";
 import { StreetLife } from "./streetlife.js?v=dev";
 import { Drones, describe } from "./drones.js?v=dev";
 import { DebugMenu } from "./debug.js?v=dev";
@@ -323,6 +324,9 @@ export async function start(o) {
     if (TIPS[e]) hud.tipOnce(e, TIPS[e]);
   };
   try { await street.load(); await street.makePeople(); } catch (e) { console.warn("Offshore: street life failed to load", e); }
+  // odd little moments that turn up on their own near you (a voice from a drain, a pelican preacher...)
+  const encounters = new Encounters({ scene, world, player, peds,
+    say: (t, pd, mood) => { voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood, { pan: panOf(pd), priority: true, onPlay: () => hud.subtitle(t) }); } });
   wrap(vehicles, "blast", (x, y, z) => street.blast(x, z));
   // the debug menu: hold 1 2 3 8 9 0 for three seconds
   // the controller: haptics, adaptive triggers and the light bar (js/pad.js does the talking to the pad)
@@ -675,6 +679,7 @@ export async function start(o) {
     const hands = carry.holding;
     // hold G to talk to someone (now works on indoor patrons & clerks too)
     const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0), indoors });
+    encounters.update(dw, input.locked && !indoors && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !busyMenu && !(police && police.wanted));
     const usedDoor = input.locked && !life.down && !vehicles.driving && !talking && interiors.update(dt, input, camera, dw);
     const down = life.down;
     const fading = interiors.fadeT > 0;
