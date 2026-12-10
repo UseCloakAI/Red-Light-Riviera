@@ -407,9 +407,18 @@ export class Vehicles {
       if (c !== this.car && this.peds && Math.hypot(c.vx, c.vz) > 3) this.runDown(c, false);
       const land = ride(c, dt, this.world.heightAt);
       // rolling over in the air; on the ground it falls onto whichever is nearest: wheels, a side, or the roof (and stays there)
+      // on its side or roof with you in it: hold the throttle (or rock the wheel) and it rolls back onto its wheels
+      if (c === this.car && Math.abs(c.flip || 0) > 1.1 && !(c.airT > 0) && !c.righting && Math.hypot(c.vx, c.vz) < 1.5) {
+        const k = this.ctl; c.rockT = (k.thr > 0.2 || Math.abs(k.steer) > 0.3 || k.rev) ? (c.rockT || 0) + dt : Math.max(0, (c.rockT || 0) - dt);
+        if (c.rockT > 1.1) { c.righting = true; c.rockT = 0; c.flipV = 0; if (this.sfx.crash) this.sfx.crash(0.25); }
+      }
       if (c.flipV || c.flip) {
         if (c.airT > 0) c.flip = (c.flip || 0) + (c.flipV || 0) * dt;
-        else {
+        else if (c.righting) {   // the shortest way back to upright
+          const T = Math.PI * 2, tgt = Math.round(c.flip / T) * T;
+          c.flip += (tgt - c.flip) * Math.min(1, dt * 3.2);
+          if (Math.abs(tgt - c.flip) < 0.02) { c.flip = 0; c.flipV = 0; c.righting = false; c.hv = (c.hv || 0) - 1.2; if (this.sfx.crash) this.sfx.crash(0.35); }
+        } else {
           const q = Math.PI / 2, tgt = Math.round(c.flip / q) * q;
           c.flip += (tgt - c.flip) * Math.min(1, dt * 7);
           c.flipV = Math.abs(c.flipV || 0) < 0.3 ? 0 : c.flipV * 0.3;

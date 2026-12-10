@@ -564,6 +564,7 @@ export class Traffic {
     if (c.yieldT > 0) c.yieldT -= dt;
     let v0 = em ? Math.min(30, c.w.cruise * 2.2) : c.w.cruise * c.v0 * (panic ? 1.35 : 1) * (c.yieldT > 0 ? 0.35 : 1);
     if (c.flats) v0 *= 0.35;
+    if (c.stalled) v0 = 0; else if (c.pwr < 1) v0 *= Math.max(0.35, c.pwr);   // a shot-up engine: limps along, or dies and rolls to a stop
     const bend = bends(H, v, em ? 6.5 : c.alat * (panic ? 1.25 : 1));
     // the leader: the nearest thing whose footprint overlaps the strip we're driving down
     const lc = c.offT - c.off;

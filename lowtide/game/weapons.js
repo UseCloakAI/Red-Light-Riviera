@@ -552,9 +552,13 @@ export class Arsenal {
         }
       }
       if (input.hit("KeyR")) { this.startReload(); this.hudSync(); }
+      // auto-reload: a beat after the last round, if there's anything left to load
+      if (this.autoT > 0 && (this.autoT -= dt) <= 0 && w.ammo <= 0 && w.left > 0 && !(this.reloading > 0)) { this.startReload(); this.hudSync(); }
       const pull = input.hit("Mouse0") | input.hit("KeyE");
-      if (pull && !this.wheelOpen) { this.quick = 1.1; if (this.aim > 0.7) this.fire(); else this.pending = true; }
-      if (this.pending && this.aim > 0.7) { this.pending = false; this.fire(); }
+      if (pull && !this.wheelOpen) { this.quick = 1.1; if (this.aim > 0.7 && this.cool <= 0) this.fire(); else { this.pending = true; this.buffer = 0.14; } }   // a click just before the gun's ready isn't lost
+      if (this.buffer > 0) this.buffer -= dt;
+      if (this.pending && this.aim > 0.7 && this.cool <= 0) { this.pending = false; this.fire(); }
+      else if (this.pending && this.aim > 0.7 && this.cool > 0 && !(this.buffer > 0)) this.pending = false;   // too early: dropped, not queued forever
       if (input.down("Mouse0", "KeyE")) this.quick = Math.max(this.quick, 0.6);
       // debug: the pistol on full auto (held down, it keeps going)
       if (this.rapid && w.id === "pistol" && input.down("Mouse0", "KeyE") && !this.wheelOpen && this.aim > 0.7) { if (w.ammo <= 0) w.ammo = w.mag; this.fire(); }
@@ -978,7 +982,7 @@ export class Arsenal {
     const w = this.weapon; if (!w || this.cool > 0) return;
     if (this.reloading > 0) { if (w.perShell && w.ammo > 0) this.reloading = 0; else return; }   // a shotgun can stop loading to shoot
     if (w.ammo <= 0) { if (this.sfx.dry) this.sfx.dry(); this.cool = 0.25; this.startReload(); this.hudSync(); return; }
-    w.ammo--; this.cool = this.rapid && w.id === "pistol" ? 0.045 : w.rate; if (this.rapid && w.id === "pistol") w.ammo++; if (!w.ammo) this.emit("empty");
+    w.ammo--; this.cool = this.rapid && w.id === "pistol" ? 0.045 : w.rate; if (this.rapid && w.id === "pistol") w.ammo++; if (!w.ammo) { this.emit("empty"); this.autoT = 0.22; }
     const g = this.gun, muzzle = g.localToWorld(g.userData.muzzle.clone());
     this.camera.getWorldDirection(_dir); const base = _dir.clone(), sp = this.spread();
     const shots = [];

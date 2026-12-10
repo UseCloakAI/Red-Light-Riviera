@@ -352,12 +352,14 @@ export async function start(o) {
   };
   arsenal.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); if (e === "equip:shotgun") hud.tipOnce("equip:pistol", TIPS["equip:pistol"]); };
   let tipClock = 0;
+  let tipFlip = false;
   const startTips = (dt) => {
     const was = tipClock; tipClock += dt;
     if (was < 1.5 && tipClock >= 1.5) hud.tipOnce("move", TIPS.move);
     if (was < 14 && tipClock >= 14) hud.tipOnce("weapons", TIPS.weapons);
     if (was < 40 && tipClock >= 40) hud.tipOnce("pause", TIPS.pause);
     if (was < 70 && tipClock >= 70) hud.tipOnce("melee", TIPS.melee);
+    const c = vehicles.car; if (c && !tipFlip && Math.abs(c.flip || 0) > 1.1 && !(c.airT > 0) && (tipFlip = true)) hud.tipOnce("rightCar", "Upside down? Hold {W} or steer to rock the car back onto its wheels, or {E} to climb out.");
   };
 
   // PS1: nearest-neighbour textures + live vertex jitter & affine UV swim directly on 3D models/materials
