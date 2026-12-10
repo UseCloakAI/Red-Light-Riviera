@@ -24,7 +24,7 @@ function font(px, w = 800, fam = "Arial, Helvetica, sans-serif") { return `${w} 
 let D = null;
 /* ---------------- people ---------------- */
 function person(look, seed) {
-  const p = JSON.parse(JSON.stringify(HOLLIS)); Object.assign(p, look); p.detail = {}; let s = seed;
+  const p = JSON.parse(JSON.stringify(HOLLIS)); delete p.skinColor; Object.assign(p, look); p.detail = {}; let s = seed;   // skin from the cast's heritage mix, not Hollis's swatch
   const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
   for (const l of D.meta.local) p.detail[l.key] = (r() - 0.5) * 0.6;
   const h = new Human(D, p);
@@ -52,7 +52,7 @@ function animate(P, t, lvl, o = {}) {
   turn(P, "neck01", X, k * 0.06 * noise(t * 2.2, s));
   if (o.lookYaw) turn(P, "neck01", Y, o.lookYaw);
   turn(P, "head", X, k * (0.1 * noise(t * 3.4, s + 1)) + (o.pitch || 0)); turn(P, "head", Z, k * 0.05 * noise(t * 2.1, s + 2) + 0.03 * noise(t * 0.4, s));
-  turn(P, "spine01", Y, 0.05 * noise(t * 0.35, s + 4) + k * 0.05 * noise(t * 1.3, s + 5));
+  turn(P, "spine02", Y, 0.05 * noise(t * 0.35, s + 4) + k * 0.05 * noise(t * 1.3, s + 5));
   // hands: talking hands, a beat behind the voice
   P.gest += (k - P.gest) * 0.12; const gk = P.gest * (o.hands ?? 1);
   if (o.armsDesk) {   // forearms resting on a desk
