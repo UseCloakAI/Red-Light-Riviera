@@ -1,8 +1,11 @@
 name: Deploy Offshore to GitHub Pages
 
+# main is the regular build, at the site's root. The beta branch (unreleased work for testers) goes out next to
+# it under /beta/, with its own Ludo manifest; Ludo's Beta update channel installs the game from there. A push to
+# either branch rebuilds both, so neither wipes the other.
 on:
   push:
-    branches: [main]
+    branches: [main, beta]
     paths: ["lowtide/**", ".github/workflows/pages.yml", ".github/scripts/**"]
   workflow_dispatch:
 
@@ -22,23 +25,40 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main
+      # no beta branch yet: the site is just main
+      - uses: actions/checkout@v4
+        id: beta
+        continue-on-error: true
+        with:
+          ref: beta
+          path: beta
       - uses: actions/configure-pages@v5
         with:
           enablement: true
+      - name: Assemble the site
+        run: |
+          mkdir site && cp -r main/lowtide/. site/
+          if [ "${{ steps.beta.outcome }}" = "success" ] && [ -d beta/lowtide ]; then mkdir site/beta && cp -r beta/lowtide/. site/beta/; echo "with beta"; fi
       # stamp this build on every script, style and module URL so a page load never mixes versions
       - name: Version asset URLs
         run: |
-          V="${GITHUB_SHA::8}"
-          grep -rlZ --include='*.html' --include='*.js' --include='*.css' '?v=dev' lowtide | xargs -0 -r sed -i "s/?v=dev/?v=$V/g"
+          V="${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+          grep -rlZ --include='*.html' --include='*.js' --include='*.css' '?v=dev' site | xargs -0 -r sed -i "s/?v=dev/?v=$V/g"
           echo "stamped $V"
       # Ludo (the console) installs the game from this list: every file with its size and sha256, so
       # players get the whole version or none of it and play it offline. tools/ is dev-only, not shipped.
-      - name: Ludo install manifest
-        # version + release notes come from lowtide/releases.json (the game also reads it for its title screen)
-        run: python3 .github/scripts/ludo_manifest.py lowtide vela-keys "$(date -u +%y.%m)-${GITHUB_RUN_NUMBER}" --releases lowtide/releases.json tools README.md
+      - name: Ludo install manifests
+        # version + release notes come from releases.json (the game also reads it for its title screen)
+        run: |
+          B="$(date -u +%y.%m)-${GITHUB_RUN_NUMBER}"
+          python3 main/.github/scripts/ludo_manifest.py site vela-keys "$B" --releases site/releases.json tools README.md beta
+          if [ -d site/beta ]; then python3 beta/.github/scripts/ludo_manifest.py site/beta vela-keys "$B" --beta --releases site/beta/releases.json tools README.md; fi
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: lowtide
+          path: site
 
   deploy:
     needs: build

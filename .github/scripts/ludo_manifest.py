@@ -10,8 +10,9 @@ With --releases, the manifest's `version` is the newest release in that file (e.
 its release notes; <build> (the CI run) goes in `build`. Ludo only offers an update when `version` changes,
 so work merged between releases reaches new installs but never shows up as an update. Without it,
 `version` is <build> (the old behaviour).
-With --beta (a test build from the beta branch), `version` gets " beta <build>" on the end, so every beta push
-is a new update for testers and never matches the regular build's version."""
+With --beta (a test build from the beta branch, served from /beta/), `version` gets "+beta.<build>" on the end,
+so every beta push is a new update for testers and never matches the regular build's version (Ludo's own beta
+builds are versioned the same way)."""
 import hashlib, json, os, sys, time
 
 args = sys.argv[1:]
@@ -42,7 +43,7 @@ if releases:
     out['release'] = rel[0]
     out['history'] = [{k: r[k] for k in ('version', 'date', 'title') if k in r} for r in rel[1:10]]
 if beta:
-    out['version'] = f"{out['version']} beta {build}" if releases else f"{build} beta"
+    out['version'] = f"{out['version']}+beta.{build}" if releases else f"{build}+beta"
     out['channel'] = 'beta'
 out.update({'built': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
             'size': sum(v[0] for v in files.values()), 'files': files})
