@@ -13,6 +13,7 @@ import { spawnPeds } from "./peds.js?v=dev";
 import { Arsenal } from "./weapons.js?v=dev";
 import { Carry } from "./carry.js?v=dev";
 import { Vehicles } from "./vehicles.js?v=dev";
+import { Customs } from "./customs.js?v=dev";
 import { Traffic } from "./traffic.js?v=dev";
 import { Life, HOSPITAL } from "./life.js?v=dev";
 import { Travel } from "./travel.js?v=dev";
@@ -142,6 +143,7 @@ export async function start(o) {
   if (peds) try { for (let i = 0; i < (veryLowLoad ? 2 : lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Offshore: drivers failed to load", e); }
   NIGHT.setLamps(world.props.lamps, world.props.lampMeshes);
   const vehicles = new Vehicles({ world, player, rig, camera, hud, peds, sfx: o.sfx, prompt: o.hud.querySelector(".prompt"), scene, fx: arsenal.fx, traffic, low: lowLoad });
+  const customs = new Customs({ world, vehicles, hud, sfx: o.sfx, root: o.hud });   // the chop shop's drive-in (paint, wheels, kit)
   // your health; cars and blasts take it
   const life = new Life({ player, world, rig, hud, root: o.hud, blit, sfx: o.sfx, vehicles });
   const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig, scene, world, player, camera, voice, peds, canvas: renderer.domElement });
@@ -656,7 +658,7 @@ export async function start(o) {
     let inCar = false;
     const px0 = player.pos.x, pz0 = player.pos.z;
     const indoors = !!interiors.inside;
-    const busyMenu = !!interiors.shopMenu;
+    const busyMenu = !!interiors.shopMenu || !!customs.open;
     if (input.locked && !busyMenu && !homeLife.active && !interiors.watching && !interiors.grabbing && input.hit("KeyL")) {
       const cur = flashOverride === null ? (sky.nightFactor > 0.68 && !indoors) : flashOverride;
       flashOverride = !cur;
@@ -673,7 +675,7 @@ export async function start(o) {
     const usedDoor = input.locked && !life.down && !vehicles.driving && !talking && interiors.update(dt, input, camera, dw);
     const down = life.down;
     const fading = interiors.fadeT > 0;
-    const menuNow = !!interiors.shopMenu;
+    const menuNow = !!interiors.shopMenu || (input.locked && !down && !indoors && customs.update(dt, input));
     if (input.locked && !down) {
       const used = usedDoor || fading || interiors.watching || interiors.grabbing || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, hands ? NO_INPUT : input));
       inCar = vehicles.driving;
@@ -691,7 +693,7 @@ export async function start(o) {
     if (homeLife.active) { player.animate(dw); homeLife.pose(dt); }
     else if (interiors.watching) { interiors.watchStep(dt); player.animate(dw); interiors.poseWatcher(dt); }
     else if (interiors.grabbing) { interiors.grabStep(dt); player.animate(dw); interiors.poseGrab(dt); }
-    else if (menuNow) { player.animate(dw); }
+    else if (menuNow && !inCar) { player.animate(dw); }
     else if (input.locked && !inCar && !down && !vehicles.busy) { player.update(dw, input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
     else if (!inCar && !down && !vehicles.busy) player.animate(dw);
     if (peds && !indoors) peds.update(dw, player);

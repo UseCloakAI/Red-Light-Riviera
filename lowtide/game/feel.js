@@ -102,7 +102,7 @@ export class Feel {
     this.t += dt;
     const L = this.life, V = this.vehicles, I = this.interiors, H = this.homeLife;
     const dead = !!(L && (L.dead || L.busted)), car = !!(V && V.driving && V.car);
-    const ui = !!(I && (I.shopMenu || I.watching)) || !!(H && H.active);
+    const ui = !!(I && (I.shopMenu || I.watching)) || !!(H && H.active) || !!(V && V.customsOpen);
     P.frame(dead ? "dead" : ui ? "ui" : car ? "car" : "foot");
     if (car && !dead) this.drive(dt, V.car, V.ctl || {}); else { for (const k of CAR_LAYERS) P.layer(k, 60, 0); this.prevGear = null; }
     if (!car) this.onFoot(dead || ui);

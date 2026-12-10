@@ -16,7 +16,7 @@
    handbrake, E out (or bail). */
 import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
-import { MODEL, MODELS, pickModel, pickPaint } from "./carmodels.js?v=dev";
+import { MODEL, MODELS, pickModel, pickPaint, carName } from "./carmodels.js?v=dev";
 import { Fleet } from "./carrender.js?v=dev";
 import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed } from "./carphys.js?v=dev";
 import { Damage, dmgOf } from "./cardamage.js?v=dev";
@@ -78,7 +78,7 @@ export class Vehicles {
   }
   // a car's model, paint and physical state
   init(c, m, paint) {
-    c.i = this.nextI++; initPhys(c, m); c.paint = paint; c.health = c.health ?? 100; c.door = 0; c.hidden = false; c.dmg = null; c.stalled = false; c.pwr = 1; c.miss = 0;
+    c.i = this.nextI++; initPhys(c, m); c.paint = paint; c.health = c.health ?? 100; c.door = 0; c.hidden = false; c.dmg = null; c.stalled = false; c.pwr = 1; c.miss = 0; c.mods = null; c.factory = undefined;   // a fresh car: no garage work on it
     c.shirt = SHIRTS[(Math.random() * SHIRTS.length) | 0];
     return c;
   }
@@ -605,6 +605,7 @@ export class Vehicles {
   }
   seated(c) {
     this.act = null; this.leaving = false; this.car = c; c.held = false; c.door = 0; c.occ = { player: true };
+    if (this.hud && this.hud.tip && !c.m.livery) this.hud.tip(carName(c.m), 1600);   // the badge on the wheel
     c.coast = false; c.ctl = null; this.dyn.delete(c);
     if (this.player.model) this.player.model.visible = true;
     this.engine = this.sfx.engine && !c.stalled ? this.sfx.engine() : null;

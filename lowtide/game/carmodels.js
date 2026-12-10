@@ -23,33 +23,33 @@ const TRIM = [0.09, 0.09, 0.1], CHROME = [0.62, 0.63, 0.66], RUBBER = [0.06, 0.0
 // (the bottom edge and the wheel arches are added). cab: the cabin tub's ends (zr..zf) and the greenhouse
 // (roof from zrr to zrf at roof height, belt line at belt). Physics in SI units.
 export const MODELS = [
-  { id: "marlin", name: "Marlin", kind: "saloon", L: 4.66, W: 1.84, wheelR: 0.34, axle: [1.42, -1.36], track: 1.56, clear: 0.24, doors: 4,
+  { id: "marlin", name: "Snapper", brand: "varo", kind: "saloon", L: 4.66, W: 1.84, wheelR: 0.34, axle: [1.42, -1.36], track: 1.56, clear: 0.24, doors: 4,
     outline: [[2.33, 0.26], [2.35, 0.56], [2.28, 0.78], [1.95, 0.86], [1.0, 0.95], [-1.25, 0.95], [-2.18, 0.92], [-2.32, 0.82], [-2.34, 0.54], [-2.3, 0.26]],
     cab: { zr: -1.25, zf: 1.0, zrr: -0.68, zrf: 0.32, belt: 0.95, roof: 1.44, zB: -0.12, inset: 0.17 },
     lamps: { head: [2.3, 0.66, 0.62], tail: [-2.33, 0.76, 0.66] }, seat: [0.38, 0.58, 0.1], wheelAt: [0.38, 1.02, 0.5],
     phys: { mass: 1450, power: 150, top: 52, grip: 1.0, cg: 0.52, drag: 0.36, brake: 1.0 } },
-  { id: "skiff", name: "Skiff", kind: "hatchback", L: 3.92, W: 1.74, wheelR: 0.31, axle: [1.22, -1.2], track: 1.48, clear: 0.22, doors: 4,
+  { id: "skiff", name: "Skiff", brand: "pico", kind: "hatchback", L: 3.92, W: 1.74, wheelR: 0.31, axle: [1.22, -1.2], track: 1.48, clear: 0.22, doors: 4,
     outline: [[1.96, 0.24], [1.98, 0.54], [1.9, 0.76], [1.55, 0.84], [0.86, 0.93], [-1.62, 0.94], [-1.92, 0.9], [-1.97, 0.72], [-1.96, 0.46], [-1.92, 0.24]],
     cab: { zr: -1.62, zf: 0.86, zrr: -1.36, zrf: 0.14, belt: 0.93, roof: 1.44, zB: -0.28, inset: 0.15, hatch: true },
     lamps: { head: [1.95, 0.64, 0.58], tail: [-1.95, 0.78, 0.64] }, seat: [0.36, 0.56, -0.06], wheelAt: [0.36, 1.0, 0.34],
     phys: { mass: 1080, power: 90, top: 46, grip: 0.98, cg: 0.5, drag: 0.34, brake: 1.0 } },
-  { id: "heron", name: "Heron", kind: "estate", L: 4.82, W: 1.84, wheelR: 0.34, axle: [1.48, -1.4], track: 1.56, clear: 0.24, doors: 4,
+  { id: "heron", name: "Heron", brand: "halvard", kind: "estate", L: 4.82, W: 1.84, wheelR: 0.34, axle: [1.48, -1.4], track: 1.56, clear: 0.24, doors: 4,
     outline: [[2.41, 0.26], [2.43, 0.56], [2.36, 0.78], [2.02, 0.86], [1.08, 0.95], [-2.22, 0.95], [-2.39, 0.9], [-2.42, 0.54], [-2.38, 0.26]],
     cab: { zr: -2.22, zf: 1.08, zrr: -2.02, zrf: 0.38, belt: 0.95, roof: 1.46, zB: -0.06, zB2: -1.02, inset: 0.16, hatch: true },
     lamps: { head: [2.38, 0.66, 0.62], tail: [-2.41, 0.78, 0.68] }, seat: [0.38, 0.58, 0.16], wheelAt: [0.38, 1.02, 0.56],
     phys: { mass: 1560, power: 140, top: 50, grip: 0.97, cg: 0.55, drag: 0.37, brake: 1.0 } },
-  { id: "tarpon", name: "Tarpon", kind: "pickup", L: 5.2, W: 1.96, wheelR: 0.39, axle: [1.66, -1.62], track: 1.68, clear: 0.34, doors: 2,
+  { id: "tarpon", name: "Tarpon", brand: "bulwark", kind: "pickup", L: 5.2, W: 1.96, wheelR: 0.39, axle: [1.66, -1.62], track: 1.68, clear: 0.34, doors: 2,
     outline: [[2.6, 0.38], [2.62, 0.68], [2.56, 0.98], [2.15, 1.08], [1.05, 1.14], [-0.45, 1.14], [-2.56, 1.12], [-2.6, 0.92], [-2.6, 0.56], [-2.56, 0.38]],
     cab: { zr: -0.45, zf: 1.05, zrr: -0.38, zrf: 0.42, belt: 1.14, roof: 1.76, zB: -0.42, inset: 0.15, flatBack: true },
     bed: { z0: -2.56, z1: -0.5, floor: 0.82 },
     lamps: { head: [2.6, 0.86, 0.66], tail: [-2.6, 0.94, 0.78] }, seat: [0.42, 0.8, -0.05], wheelAt: [0.42, 1.2, 0.52],
     phys: { mass: 2050, power: 190, top: 47, grip: 0.92, cg: 0.72, drag: 0.46, brake: 0.95 } },
-  { id: "barracuda", name: "Barracuda", kind: "coupe", L: 4.7, W: 1.9, wheelR: 0.35, axle: [1.45, -1.4], track: 1.62, clear: 0.2, doors: 2,
+  { id: "barracuda", name: "Moray", brand: "ardent", kind: "coupe", L: 4.7, W: 1.9, wheelR: 0.35, axle: [1.45, -1.4], track: 1.62, clear: 0.2, doors: 2,
     outline: [[2.35, 0.22], [2.38, 0.48], [2.3, 0.64], [1.85, 0.76], [0.78, 0.86], [-1.55, 0.88], [-2.18, 0.86], [-2.34, 0.76], [-2.35, 0.48], [-2.3, 0.22]],
     cab: { zr: -1.55, zf: 0.78, zrr: -0.62, zrf: 0.02, belt: 0.86, roof: 1.26, zB: -0.62, inset: 0.19 },
     lamps: { head: [2.34, 0.56, 0.64], tail: [-2.35, 0.7, 0.7] }, seat: [0.4, 0.46, -0.33], wheelAt: [0.4, 0.88, 0.06],
     phys: { mass: 1480, power: 290, top: 66, grip: 1.12, cg: 0.46, drag: 0.32, brake: 1.15 } },
-  { id: "pelican", name: "Pelican", kind: "van", L: 5.0, W: 1.98, wheelR: 0.37, axle: [1.62, -1.48], track: 1.7, clear: 0.28, doors: 2,
+  { id: "pelican", name: "Pelican", brand: "ostra", kind: "van", L: 5.0, W: 1.98, wheelR: 0.37, axle: [1.62, -1.48], track: 1.7, clear: 0.28, doors: 2,
     outline: [[2.5, 0.3], [2.52, 0.6], [2.44, 0.9], [2.05, 1.02], [1.08, 1.08], [-0.15, 1.1], [-0.22, 1.98], [-2.38, 1.98], [-2.48, 1.84], [-2.5, 0.6], [-2.46, 0.3]],
     cab: { zr: -0.22, zf: 1.08, zrr: -0.22, zrf: 0.42, belt: 1.08, roof: 1.98, zB: -0.2, inset: 0.1, flatBack: true },
     cargo: true,
@@ -96,7 +96,8 @@ export function describeCar(c) {
   else if (hsl.h < 0.68) name = "blue";
   else name = "purple";
   const word = KIND_WORD[c.m.kind] || c.m.kind || "car";
-  return `${/^[aeiou]/.test(name) ? "an" : "a"} ${name} ${word}`;
+  const brand = (BRANDS[c.m.brand] || {}).name;
+  return `${/^[aeiou]/.test(name) ? "an" : "a"} ${name} ${brand ? brand + " " : ""}${word}`;
 }
 
 /* ---------------- building ---------------- */
@@ -235,9 +236,11 @@ export function buildModel(m, fine = 0.22) {
   const BODY = swat ? [0.06, 0.065, 0.08] : police ? [0.07, 0.075, 0.09] : taxi ? [0.92, 0.72, 0.12] : [1, 1, 1], PAINT = police || taxi ? 0 : 1, DOORC = swat ? [0.09, 0.095, 0.11] : police ? [0.92, 0.92, 0.9] : BODY;
   const zEnd = m.outline[0][0], zTail = m.outline[m.outline.length - 1][0];
   const V = (x, y, z) => new THREE.Vector3(x, y, z), hr = hw - c.inset;
+  // the shoulder: the sides roll in over the last 16 cm under the belt, so the body reads round, not a slab; hb is the half width at the belt
+  const SH = m.kind === "coupe" ? 0.045 : m.cargo || m.bed ? 0.025 : 0.035, hb = hw - SH, shoulder = (y) => { const u = (y - (c.belt - 0.16)) / 0.16; return u <= 0 ? 0 : SH * Math.min(1, u) * Math.min(1, u); };
   // Smooth plan-view taper at nose/tail + van cargo-box tumblehome above beltline (zero step between nose, cabin, doors, tail)
   const taper = (x, y, z) => {
-    let k = 1;
+    let k = 1 - shoulder(y) / hw;
     const fT = Math.max(0, (z - (zEnd - 0.36)) / 0.36);
     const rT = Math.max(0, ((zTail + 0.36) - z) / 0.36);
     k -= 0.045 * (fT * fT + rT * rT);
@@ -273,7 +276,7 @@ export function buildModel(m, fine = 0.22) {
   // the greenhouse: flush-mitered pillars (exact flat contacts at beltline & roof, zero exposed square corners!)
   const roofF = c.zrf, roofR = c.zrr;
   const pillar = (s, zb0, zb1, zt0, zt1, col, paint = 0, shell = false) => {
-    const xbO = s * hw, xbI = s * (hw - 0.06), xtO = s * hr, xtI = s * (hr - 0.06);
+    const xbO = s * hb, xbI = s * (hb - 0.06), xtO = s * hr, xtI = s * (hr - 0.06);
     const yb = c.belt, yt = c.roof;
     if (s > 0) P.prism(V(xbO, yb, zb0), V(xbO, yb, zb1), V(xbI, yb, zb1), V(xbI, yb, zb0), V(xtO, yt, zt0), V(xtO, yt, zt1), V(xtI, yt, zt1), V(xtI, yt, zt0), col, paint, 0, shell);
     else P.prism(V(xbO, yb, zb1), V(xbO, yb, zb0), V(xbI, yb, zb0), V(xbI, yb, zb1), V(xtO, yt, zt1), V(xtO, yt, zt0), V(xtI, yt, zt0), V(xtI, yt, zt1), col, paint, 0, shell);
@@ -305,12 +308,12 @@ export function buildModel(m, fine = 0.22) {
   // glass: windscreen, back window, side windows (recessed cleanly inside the exact mitered pillars)
   const gl = (x, y, z) => V(x, y, z);
   const side = (s, z0, z1, top0, top1) => {
-    const xa = s * (hw - 0.022), xb = s * (hr - 0.022);
+    const xa = s * (hb - 0.022), xb = s * (hr - 0.022);
     return [gl(xa, c.belt + 0.01, z0), gl(xa, c.belt + 0.01, z1), gl(xb, top1, Math.min(z1, roofF - 0.02)), gl(xb, top0, Math.max(z0, roofR + 0.02))];
   };
-  G.poly([gl(-(hw - 0.04), c.belt + 0.01, c.zf - 0.02), gl(hw - 0.04, c.belt + 0.01, c.zf - 0.02), gl(hr - 0.04, c.roof - 0.035, roofF - 0.01), gl(-(hr - 0.04), c.roof - 0.035, roofF - 0.01)], [1, 1, 1]);
+  G.poly([gl(-(hb - 0.04), c.belt + 0.01, c.zf - 0.02), gl(hb - 0.04, c.belt + 0.01, c.zf - 0.02), gl(hr - 0.04, c.roof - 0.035, roofF - 0.01), gl(-(hr - 0.04), c.roof - 0.035, roofF - 0.01)], [1, 1, 1]);
   if (!m.cargo) {
-    G.poly([gl(-(hr - 0.04), c.roof - 0.035, roofR + 0.01), gl(hr - 0.04, c.roof - 0.035, roofR + 0.01), gl(hw - 0.05, c.belt + 0.01, c.zr + 0.02), gl(-(hw - 0.05), c.belt + 0.01, c.zr + 0.02)], [1, 1, 1]);
+    G.poly([gl(-(hr - 0.04), c.roof - 0.035, roofR + 0.01), gl(hr - 0.04, c.roof - 0.035, roofR + 0.01), gl(hb - 0.05, c.belt + 0.01, c.zr + 0.02), gl(-(hb - 0.05), c.belt + 0.01, c.zr + 0.02)], [1, 1, 1]);
   }
   const zDoor = c.zB !== undefined ? c.zB : (c.zr + c.zf) / 2;
   const lerpTop = (z) => { if (z >= roofF) return c.belt + (c.roof - c.belt) * Math.max(0, 1 - (z - roofF) / Math.max(0.01, c.zf - roofF)); if (z <= roofR) return c.belt + (c.roof - c.belt) * Math.max(0, 1 - (roofR - z) / Math.max(0.01, roofR - c.zr)); return c.roof; };
@@ -320,7 +323,7 @@ export function buildModel(m, fine = 0.22) {
     const yb = c.belt + 0.01, top = (z) => Math.max(yb, Math.min(c.roof, lerpTop(z)) - 0.04), pts = [[z0, yb], [z1, yb], [z1, top(z1)]];
     for (const k of [roofF, roofR]) if (k < z1 - 0.01 && k > z0 + 0.01) pts.push([k, top(k)]);
     pts.push([z0, top(z0)]);
-    const out = []; for (const [z, y] of pts) { const u = (y - c.belt) / Math.max(0.01, c.roof - c.belt), x = (hw - 0.022) + ((hr - 0.022) - (hw - 0.022)) * u; const p = gl(s * x, y, z); if (!out.length || out[out.length - 1].distanceTo(p) > 1e-4) out.push(p); }
+    const out = []; for (const [z, y] of pts) { const u = (y - c.belt) / Math.max(0.01, c.roof - c.belt), x = (hb - 0.022) + ((hr - 0.022) - (hb - 0.022)) * u; const p = gl(s * x, y, z); if (!out.length || out[out.length - 1].distanceTo(p) > 1e-4) out.push(p); }
     return out;
   };
   for (const s of [-1, 1]) {
@@ -337,11 +340,11 @@ export function buildModel(m, fine = 0.22) {
   const doorShape = doorPoly.map(([z, y]) => [z, Math.max(y, m.clear + 0.16)]);
   D.add(extrude(doorShape, hw - 0.055, hw, taper), DOORC, PAINT, 0, true);
   // its inside: a trim panel and armrest
-  D.add(extrude(clipZ(doorShape, dz0 + 0.04, dz1 - 0.04).map(([z, y]) => [z, Math.min(y, c.belt - 0.04)]), hw - 0.072, hw - 0.056), [0.22, 0.21, 0.2]);
+  D.add(extrude(clipZ(doorShape, dz0 + 0.04, dz1 - 0.04).map(([z, y]) => [z, Math.min(y, c.belt - 0.04)]), hw - 0.072, hw - 0.056, taper), [0.22, 0.21, 0.2]);
   D.box(0.065, 0.05, 0.42, hw - 0.095, c.belt - 0.28, zDoor + 0.45, [0.15, 0.14, 0.14]);
   // slim recessed window frame on D (tucked slightly inside the body pillars so zero Z-fighting when closed)
   {
-    const hb2 = hw - 0.028, hr2 = hr - 0.028, top0 = Math.min(lerpTop(dz0 + 0.02), c.roof) - 0.035;
+    const hb2 = hb - 0.028, hr2 = hr - 0.028, top0 = Math.min(lerpTop(dz0 + 0.02), c.roof) - 0.035;
     const xTop0 = hb2 + (hr2 - hb2) * Math.min(1, Math.max(0, (top0 - c.belt) / Math.max(0.01, c.roof - c.belt)));
     const rp0 = V(hb2, c.belt + 0.005, dz0 + 0.025), rp1 = V(xTop0, top0, dz0 + 0.025);
     const fr1 = V(hr2, c.roof - 0.035, roofF - 0.02), fr0 = V(hb2, c.belt + 0.005, dz1 - 0.05);
@@ -349,7 +352,7 @@ export function buildModel(m, fine = 0.22) {
   }
   D.box(0.026, 0.028, 0.15, hw + 0.014, c.belt - 0.12, zDoor + 0.18, police ? TRIM : CHROME);   // handle
   D.box(0.16, 0.085, 0.07, hw + 0.07, c.belt + 0.055, c.zf - 0.09, police ? TRIM : BODY, police ? 0 : PAINT).userData.tag = "mirror";   // the mirror
-  D.box(0.04, 0.04, 0.045, hw + 0.005, c.belt + 0.04, c.zf - 0.09, TRIM).userData.tag = "mirror";   // its arm
+  D.box(0.07, 0.04, 0.045, hb + 0.005, c.belt + 0.04, c.zf - 0.09, TRIM).userData.tag = "mirror";   // its arm
   const zRearSeam = Math.max(c.zr + 0.14, m.axle[1] + m.wheelR + 0.1);
   if (m.doors === 4 && c.zB !== undefined && !m.cargo) {
     const zRearHandle = Math.min(zDoor0 - 0.16, zRearSeam + 0.18);
@@ -360,8 +363,6 @@ export function buildModel(m, fine = 0.22) {
   P.box(bumpW, 0.15, 0.1, 0, m.clear + 0.11, zEnd + 0.01, bumpC, bumpP).userData.tag = "bumperF";
   P.box(bumpW, 0.15, 0.1, 0, m.clear + 0.11, zTail - 0.01, m.kind === "coupe" ? BODY : TRIM, m.kind === "coupe" ? PAINT : 0).userData.tag = "bumperR";
   const gY = m.lamps.head[1] - 0.02, fz = (y) => faceZ(m, y, true) + 0.008, rz = (y) => faceZ(m, y, false) - 0.008;
-  P.box(m.W * 0.44, 0.13, 0.03, 0, gY, fz(gY), [0.05, 0.05, 0.055]).userData.tag = "grille";
-  for (const k of [0.04, 0.0, -0.04]) P.box(m.W * 0.42, 0.012, 0.02, 0, gY + k, fz(gY) + 0.01, CHROME).userData.tag = "grille";
   const py = m.clear + 0.24, ty0 = m.lamps.tail[1] - 0.2;
   P.box(0.32, 0.1, 0.02, 0, py, Math.max(fz(py), zEnd + 0.055), [0.92, 0.9, 0.84]).userData.tag = "bumperF";
   P.box(0.32, 0.1, 0.02, 0, ty0, Math.min(rz(ty0), zTail - 0.055), [0.92, 0.9, 0.84]).userData.tag = "plateR";
@@ -375,8 +376,7 @@ export function buildModel(m, fine = 0.22) {
   P.add(new THREE.CylinderGeometry(0.032, 0.032, 0.18, 6).rotateX(Math.PI / 2).translate(-hw * 0.55, m.clear + 0.05, zTail - 0.04), [0.3, 0.3, 0.32]);
   // lamps: flush headlamps, tail lamps (the brake lights are fleet's), indicators
   const [, hy, hx] = m.lamps.head, [, ty, tx] = m.lamps.tail, hz = faceZ(m, hy, true) + 0.012, tz = faceZ(m, ty, false) - 0.012;
-  for (const s of [-1, 1]) { P.box(0.36, 0.13, 0.04, s * hx, hy, hz, [1, 0.96, 0.86], 0, 1).userData.tag = "head" + (s > 0 ? 0 : 1); P.box(0.38, 0.15, 0.03, s * hx, hy, hz - 0.015, CHROME).userData.tag = "headB" + (s > 0 ? 0 : 1); P.box(0.11, 0.08, 0.04, s * (hx + 0.23), hy - 0.02, hz - 0.01, [1, 0.55, 0.1], 0, 0).userData.tag = "sigF" + (s > 0 ? 0 : 1); }
-  for (const s of [-1, 1]) P.box(0.4, 0.14, 0.04, s * tx, ty, tz, [0.45, 0.04, 0.03], 0, 0).userData.tag = "tail" + (s > 0 ? 0 : 1);
+  fascia(m, P, { hw, zEnd, gY, fz, rz, hx, hy, hz, tx, ty, tz, police });   // the maker's face: grille, lamps, badges (per brand)
   // liveries: the cruiser's bar mount, push bar, and door shields (on D so they swing with both doors!), the cab's roof sign & door stripe
   if (police) {
     P.box(1.3, 0.06, 0.28, 0, c.roof + 0.05, (roofF + roofR) / 2, TRIM);
@@ -442,20 +442,16 @@ function details(m, P, D, V, o) {
   P.bar(V(hw * 0.62, c.belt + 0.06, c.zf - 0.07), V(0.02, c.belt + 0.08, c.zf - 0.1), 0.022, TRIM);
   P.bar(V(-0.08, c.belt + 0.06, c.zf - 0.07), V(-hw * 0.66, c.belt + 0.08, c.zf - 0.1), 0.022, TRIM);
   // shut lines: front door seams ride on D (so they never float across an open doorway), rear door seam stays on P
-  const seamP = (z, y0, y1) => { for (const s of [-1, 1]) P.box(0.012, y1 - y0, 0.014, s * (hw + 0.004), (y0 + y1) / 2, z, DARK); };
-  const seamD = (z, y0, y1) => { D.box(0.012, y1 - y0, 0.014, hw + 0.004, (y0 + y1) / 2, z, DARK); };
-  seamD(dz0 + 0.01, m.clear + 0.22, c.belt - 0.03);
-  seamD(dz1 - 0.01, m.clear + 0.24, c.belt - 0.03);
-  if (m.doors === 4 && c.zB !== undefined && !m.cargo) seamP(Math.max(c.zr + 0.14, m.axle[1] + R + 0.1), m.clear + 0.26, c.belt - 0.03);
+  const seamP = (z, y0, y1) => { for (const s of [-1, 1]) P.box(0.03, y1 - y0, 0.014, s * (hw - 0.005), (y0 + y1) / 2, z, DARK); };
+  const seamD = (z, y0, y1) => { D.box(0.03, y1 - y0, 0.014, hw - 0.005, (y0 + y1) / 2, z, DARK); };
+  seamD(dz0 + 0.01, m.clear + 0.22, c.belt - 0.1);
+  seamD(dz1 - 0.01, m.clear + 0.24, c.belt - 0.1);
+  if (m.doors === 4 && c.zB !== undefined && !m.cargo) seamP(Math.max(c.zr + 0.14, m.axle[1] + R + 0.1), m.clear + 0.26, c.belt - 0.1);
   // the fuel filler, on the passenger's rear quarter: right over the tank
   { const z = m.axle[1] + R + 0.32, y = Math.min(c.belt - 0.17, (m.bed ? 1.0 : c.belt - 0.17));
     P.box(0.02, 0.15, 0.17, -(hw + 0.006), y, z, police ? TRIM : dim, police ? 0 : PAINT).userData.tag = "fuelcap"; P.box(0.014, 0.17, 0.012, -(hw + 0.008), y, z - 0.09, DARK); }
   // side repeaters behind the front arches
   for (const s of [-1, 1]) P.box(0.02, 0.04, 0.09, s * (hw + 0.006), m.clear + 0.5, m.axle[0] - R - 0.22, AMBER, 0, 1);
-  // tail lamps: a reversing lamp in each, a dark housing round it
-  for (const s of [-1, 1]) { P.box(0.11, 0.08, 0.025, s * (tx - 0.13), ty, tz - 0.012, [0.86, 0.86, 0.82]).userData.tag = "tailB" + (s > 0 ? 0 : 1); P.box(0.44, 0.17, 0.025, s * tx, ty, tz + 0.014, DARK).userData.tag = "tailB" + (s > 0 ? 0 : 1); }
-  // round headlamps on the working ones: a chrome ring round a round lens
-  if (ST.round) for (const s of [-1, 1]) { P.add(new THREE.CylinderGeometry(0.105, 0.105, 0.025, 10).rotateX(Math.PI / 2).translate(s * hx, hy, hz + 0.012), [1, 0.97, 0.88], 0, 1).userData.tag = "head" + (s > 0 ? 0 : 1); P.add(new THREE.TorusGeometry(0.11, 0.016, 4, 10).translate(s * hx, hy, hz + 0.022), CHROME).userData.tag = "headB" + (s > 0 ? 0 : 1); }
   // chrome strip down the side (cleanly segmented around wheel arches and attached to doors!)
   if (ST.chrome) sideStrip(m.clear + 0.42, 0.024, 0.014, CHROME);
   if (ST.antenna) P.bar(V(-hr * 0.5, c.roof, roofR + 0.12), V(-hr * 0.5, c.roof + 0.42, roofR - 0.05), 0.012, TRIM);
@@ -482,6 +478,103 @@ function details(m, P, D, V, o) {
   if (ST.hatch) { P.box(hr * 2 - 0.06, 0.035, 0.18, 0, c.roof - 0.01, roofR - 0.06, BODY, PAINT, 0, true); P.bar(V(0.05, c.belt + 0.08, c.zr + 0.04), V(-0.32, c.belt + 0.22, c.zr + 0.02), 0.018, TRIM); }
 }
 
+/* ---------------- brands ---------------- */
+// the island's makers, all made up. Each has its own face: grille, headlamps, tail lamps and a badge in its colour
+export const BRANDS = {
+  varo:    { name: "Varo",    badge: [0.22, 0.38, 0.72], grille: "bars",  head: "rect",  tail: "block" },
+  pico:    { name: "Pico",    badge: [0.78, 0.14, 0.1],  grille: "slot",  head: "twin",  tail: "tall" },
+  halvard: { name: "Halvard", badge: [0.8, 0.66, 0.3],   grille: "crate", head: "quad",  tail: "bar" },
+  bulwark: { name: "Bulwark", badge: [0.66, 0.67, 0.7],  grille: "truck", head: "round", tail: "tall" },
+  ardent:  { name: "Ardent",  badge: [0.9, 0.52, 0.12],  grille: "none",  head: "slim",  tail: "bar" },
+  ostra:   { name: "Ostra",   badge: [0.2, 0.58, 0.52],  grille: "band",  head: "round", tail: "tall" }
+};
+// "Ardent Moray": the maker and the model, for the HUD and the garage
+export const carName = (m) => (m ? `${(BRANDS[m.brand] || {}).name || ""} ${m.name}`.trim() : "car");
+function fascia(m, P, o) {
+  const { hw, zEnd, gY, fz, rz, hx, hy, hz, tx, ty, tz, police } = o, B = BRANDS[m.brand] || BRANDS.varo;
+  const DARK = [0.04, 0.04, 0.045], LENS = [1, 0.96, 0.86], RED = [0.45, 0.04, 0.03], AMBER = [1, 0.55, 0.1], REV = [0.86, 0.86, 0.82];
+  const tag = (g, t) => { g.userData.tag = t; return g; }, sd = (s) => (s > 0 ? 0 : 1);
+  const gw = Math.max(0.3, 2 * hx - 0.44), gz = fz(gY), badge = police ? CHROME : B.badge;
+  // the grille
+  if (B.grille === "bars") {
+    tag(P.box(gw, 0.13, 0.03, 0, gY, gz, DARK), "grille");
+    for (const k of [0.04, 0, -0.04]) tag(P.box(gw - 0.02, 0.012, 0.02, 0, gY + k, gz + 0.01, CHROME), "grille");
+  } else if (B.grille === "slot") {
+    tag(P.box(gw * 0.9, 0.05, 0.03, 0, gY + 0.03, gz, DARK), "grille");
+    tag(P.box(gw * 0.9 + 0.04, 0.012, 0.02, 0, gY + 0.064, gz + 0.008, CHROME), "grille");
+  } else if (B.grille === "crate") {
+    tag(P.box(gw, 0.16, 0.03, 0, gY, gz, DARK), "grille");
+    for (const y of [0.075, -0.075]) tag(P.box(gw + 0.03, 0.016, 0.024, 0, gY + y, gz + 0.008, CHROME), "grille");
+    for (const x of [-1, 1]) tag(P.box(0.016, 0.134, 0.024, x * (gw / 2 + 0.007), gY, gz + 0.008, CHROME), "grille");
+    for (let i = 1; i < 8; i++) tag(P.box(0.01, 0.13, 0.016, -gw / 2 + gw * i / 8, gY, gz + 0.012, CHROME), "grille");
+  } else if (B.grille === "truck") {
+    tag(P.box(gw + 0.04, 0.24, 0.03, 0, gY, gz, DARK), "grille");
+    for (const y of [0.06, -0.06]) tag(P.box(gw + 0.02, 0.035, 0.024, 0, gY + y, gz + 0.01, CHROME), "grille");
+    tag(P.box(0.05, 0.25, 0.026, 0, gY, gz + 0.014, CHROME), "grille");
+  } else if (B.grille === "band") {
+    tag(P.box(2 * hx + 0.3, 0.19, 0.03, 0, gY, gz, DARK), "grille");
+    for (const k of [0.03, -0.03]) tag(P.box(gw, 0.01, 0.02, 0, gY + k, gz + 0.01, [0.2, 0.2, 0.22]), "grille");
+  } else tag(P.box(gw * 0.8, 0.022, 0.03, 0, gY, gz, DARK), "grille");   // none: a slit in the nose, the air in through the bumper
+  if (B.grille === "slot" || B.grille === "none") {   // the lower intake, proud of the bumper's face
+    const y = m.clear + 0.11, iw = B.grille === "none" ? m.W * 0.5 : gw * 0.8;
+    tag(P.box(iw, 0.07, 0.02, 0, y, zEnd + 0.07, DARK), "bumperF");
+    if (B.grille === "none") for (const x of [-1, 1]) tag(P.box(0.18, 0.05, 0.02, x * (hw - 0.3), y, zEnd + 0.07, DARK), "bumperF");
+  }
+  // the badge, out front of the grille (on the nose over the slit for a car with none)
+  { const by = B.grille === "none" ? gY + 0.07 : gY, bz = (B.grille === "none" ? fz(by) : gz) + 0.03;
+    tag(P.box(0.1, 0.055, 0.02, 0, by, bz, badge), "grille"); tag(P.box(0.06, 0.018, 0.022, 0, by, bz + 0.003, CHROME), "grille"); }
+  // headlamps and indicators
+  for (const s of [-1, 1]) {
+    const x = s * hx, h = "head" + sd(s), hb = "headB" + sd(s);
+    if (B.head === "twin") { tag(P.box(0.2, 0.11, 0.04, x + s * 0.07, hy, hz, LENS, 0, 1), h); tag(P.box(0.11, 0.09, 0.04, x - s * 0.1, hy, hz, LENS, 0, 1), h); tag(P.box(0.4, 0.14, 0.03, x, hy, hz - 0.015, DARK), hb); }
+    else if (B.head === "quad") { for (const k of [-1, 1]) tag(P.box(0.15, 0.12, 0.04, x + k * 0.09, hy, hz, LENS, 0, 1), h); tag(P.box(0.4, 0.15, 0.03, x, hy, hz - 0.015, CHROME), hb); }
+    else if (B.head === "round") {
+      tag(P.add(new THREE.CylinderGeometry(0.105, 0.105, 0.03, 12).rotateX(Math.PI / 2).translate(x, hy, hz + 0.005), LENS, 0, 1), h);
+      tag(P.add(new THREE.TorusGeometry(0.11, 0.016, 4, 12).translate(x, hy, hz + 0.018), CHROME), hb); tag(P.box(0.28, 0.25, 0.03, x, hy, hz - 0.015, DARK), hb);
+    } else if (B.head === "slim") {
+      tag(P.box(0.42, 0.065, 0.04, x, hy + 0.02, hz, LENS, 0, 1), h); tag(P.box(0.46, 0.1, 0.03, x, hy + 0.02, hz - 0.015, DARK), hb);
+      tag(P.box(0.3, 0.018, 0.035, x, hy - 0.045, hz - 0.003, LENS, 0, 1), h);   // the running-light strip under it
+    } else { tag(P.box(0.36, 0.13, 0.04, x, hy, hz, LENS, 0, 1), h); tag(P.box(0.38, 0.15, 0.03, x, hy, hz - 0.015, CHROME), hb); }
+    tag(P.box(0.11, 0.08, 0.04, s * (hx + 0.23), hy - 0.02, hz - 0.01, AMBER, 0, 0), "sigF" + sd(s));
+  }
+  // tail lamps (the brake lights are fleet's): a reversing lamp in each, a dark housing round it
+  for (const s of [-1, 1]) {
+    const x = s * tx, t = "tail" + sd(s), tb = "tailB" + sd(s);
+    if (B.tail === "tall") { tag(P.box(0.17, 0.3, 0.04, x, ty, tz, RED), t); tag(P.box(0.13, 0.07, 0.025, x, ty - 0.09, tz - 0.012, REV), tb); tag(P.box(0.21, 0.34, 0.025, x, ty, tz + 0.014, DARK), tb); }
+    else if (B.tail === "bar") { tag(P.box(0.34, 0.1, 0.04, x, ty, tz, RED), t); tag(P.box(0.09, 0.06, 0.025, x - s * 0.12, ty, tz - 0.012, REV), tb); tag(P.box(0.38, 0.13, 0.025, x, ty, tz + 0.014, DARK), tb); }
+    else { tag(P.box(0.4, 0.14, 0.04, x, ty, tz, RED), t); tag(P.box(0.11, 0.08, 0.025, x - s * 0.13, ty, tz - 0.012, REV), tb); tag(P.box(0.44, 0.17, 0.025, x, ty, tz + 0.014, DARK), tb); }
+  }
+  if (B.tail === "bar") P.box(2 * tx - 0.34, 0.05, 0.03, 0, ty, tz + 0.003, [0.32, 0.03, 0.03]);   // the light bar across the tail
+  { const by = B.tail === "bar" ? ty - 0.085 : ty; P.box(0.12, 0.05, 0.02, 0, by, rz(by) - 0.012, badge); }   // the badge on the tail
+}
+
+// the wheels the garage fits (the first is each model's own)
+export const WHEEL_STYLES = [["", "Stock"], ["alloy", "Five-spoke"], ["blackAlloy", "Black five-spoke"], ["sport", "Fine spoke"], ["mesh", "Mesh"], ["dish", "Deep dish"], ["star", "Gold star"], ["steel", "Steelies"]];
+/* the garage's kit: a lip spoiler (1) or a wing on stands (2) at the tail, or over the hatch on a hatchback or estate.
+   In the car's paint (aPaint) with dark stands. Not offered on vans and pickups (null) */
+const KITS = new Map();
+export const kitFits = (m) => !m.cargo && !m.bed && !m.livery;
+export function kitGeometry(m, kit) {
+  if (!kit || !kitFits(m)) return null;
+  const key = m.id + ":" + kit; if (KITS.has(key)) return KITS.get(key);
+  const P = new Parts(), c = m.cab, hw = m.W / 2, zTail = m.outline[m.outline.length - 1][0], DARK = [0.05, 0.05, 0.055], BODY = [1, 1, 1];
+  // the top of the body at z: the highest point of the outline there
+  const topAt = (z) => { let y = 0; const o = m.outline; for (let i = 0; i < o.length - 1; i++) { const [z0, y0] = o[i], [z1, y1] = o[i + 1]; if ((z0 - z) * (z1 - z) > 0 || z0 === z1) continue; y = Math.max(y, y0 + (y1 - y0) * (z - z0) / (z1 - z0)); } return y; };
+  if (c.hatch) {   // over the hatch, off the back of the roof
+    const z = c.zrr - 0.08, y = c.roof + 0.02, w = 2 * (hw - c.inset) - 0.1;
+    if (kit === 1) P.box(w, 0.04, 0.26, 0, y + 0.01, z - 0.06, BODY, 1);
+    else { P.box(w + 0.06, 0.035, 0.3, 0, y + 0.12, z - 0.12, BODY, 1); for (const s of [-1, 1]) P.box(0.04, 0.12, 0.12, s * (w / 2 - 0.08), y + 0.05, z - 0.06, DARK); }
+  } else {
+    const z = zTail + 0.22, y = topAt(z);
+    if (kit === 1) P.box(m.W - 0.3, 0.05, 0.2, 0, y + 0.03, z, BODY, 1);
+    else {
+      P.box(m.W - 0.12, 0.035, 0.28, 0, y + 0.3, z - 0.02, BODY, 1);   // the blade
+      for (const s of [-1, 1]) { P.box(0.03, 0.14, 0.32, s * (hw - 0.04), y + 0.3, z - 0.02, BODY, 1); P.box(0.05, 0.27, 0.1, s * (hw - 0.38), y + 0.14, z, DARK); }   // end plates, stands
+    }
+  }
+  const g = bake(P.list, 0); KITS.set(key, g); return g;
+}
+
 /* a wheel: tyre, rim, the hub (radius 1, width 0.62, axle along x). Three kinds: alloy (five spokes), steel (a
    pressed wheel with a hubcap), sport (fine spokes, a polished lip); steelBlack the police's plain black steel */
 const WHEEL = {};
@@ -498,9 +591,18 @@ export function wheelGeometry(style = "alloy") {
     for (const s of [-1, 1]) P.add(new THREE.CircleGeometry(0.66, 12).rotateY(s * Math.PI / 2).translate(s * 0.27, 0, 0), rim);
     if (!black) for (const s of [-1, 1]) { P.add(new THREE.CylinderGeometry(0.5, 0.56, 0.06, 12).rotateZ(Math.PI / 2).translate(s * 0.3, 0, 0), [0.72, 0.73, 0.76]); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; P.box(0.02, 0.1, 0.06, s * 0.335, Math.sin(a) * 0.36, Math.cos(a) * 0.36, [0.2, 0.2, 0.22]); } }
     else for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; P.box(0.04, 0.06, 0.06, 0.31, Math.sin(a) * 0.2, Math.cos(a) * 0.2, [0.5, 0.5, 0.52]); }
-  } else {
-    for (const s of [-1, 1]) P.add(new THREE.CircleGeometry(0.66, 10).rotateY(s * Math.PI / 2).translate(s * 0.27, 0, 0), [0.5, 0.51, 0.54]);
-    for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; P.add(new THREE.BoxGeometry(0.08, 0.56, 0.12).translate(0, 0.3, 0).rotateX(a).translate(0.3, 0, 0), [0.7, 0.71, 0.74]); }
+  } else if (style === "mesh") {   // a cross-laced mesh with a polished lip
+    for (const s of [-1, 1]) { P.add(new THREE.RingGeometry(0.62, 0.68, 14, 1).rotateY(s * Math.PI / 2).translate(s * 0.3, 0, 0), [0.84, 0.85, 0.88]); P.add(new THREE.CircleGeometry(0.62, 12).rotateY(s * Math.PI / 2).translate(s * 0.22, 0, 0), [0.09, 0.09, 0.1]); }
+    for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; for (const t of [0.35, -0.35]) P.add(new THREE.BoxGeometry(0.03, 0.58, 0.03).translate(0, 0.3, 0).rotateZ(0).rotateX(a).applyMatrix4(new THREE.Matrix4().makeRotationX(t * 0.5)).translate(0.27, 0, 0), [0.66, 0.67, 0.7]); }
+  } else if (style === "dish") {   // a deep polished dish, six round vents
+    for (const s of [-1, 1]) { P.add(new THREE.CylinderGeometry(0.66, 0.6, 0.1, 14).rotateZ(Math.PI / 2).translate(s * 0.27, 0, 0), [0.8, 0.81, 0.84]); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; P.add(new THREE.CylinderGeometry(0.09, 0.09, 0.02, 8).rotateZ(Math.PI / 2).translate(s * 0.325, Math.sin(a) * 0.4, Math.cos(a) * 0.4), [0.06, 0.06, 0.07]); } }
+  } else if (style === "star") {   // six fat gold spokes on black
+    for (const s of [-1, 1]) P.add(new THREE.CircleGeometry(0.66, 12).rotateY(s * Math.PI / 2).translate(s * 0.25, 0, 0), [0.06, 0.06, 0.065]);
+    for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; P.add(new THREE.BoxGeometry(0.1, 0.56, 0.17).translate(0, 0.3, 0).rotateX(a).translate(0.3, 0, 0), [0.78, 0.62, 0.26]); }
+  } else {   // alloy (five spokes), or black alloy
+    const dark = style === "blackAlloy";
+    for (const s of [-1, 1]) P.add(new THREE.CircleGeometry(0.66, 10).rotateY(s * Math.PI / 2).translate(s * 0.27, 0, 0), dark ? [0.1, 0.1, 0.11] : [0.5, 0.51, 0.54]);
+    for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; P.add(new THREE.BoxGeometry(0.08, 0.56, 0.12).translate(0, 0.3, 0).rotateX(a).translate(0.3, 0, 0), dark ? [0.13, 0.13, 0.14] : [0.7, 0.71, 0.74]); }
   }
   P.add(new THREE.CylinderGeometry(0.15, 0.15, 0.71, 6).rotateZ(Math.PI / 2), [0.32, 0.32, 0.34]);   // proud of the spoke/hubcap faces (covers where the spokes overlap; no shared plane)
   WHEEL[style] = bake(P.list, 0); return WHEEL[style];

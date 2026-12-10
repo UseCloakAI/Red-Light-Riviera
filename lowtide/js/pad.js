@@ -134,7 +134,7 @@
     var aiming = pad.l2 > 0.3;
     if (ctx === "ui") return { 0: ["Enter"], 1: ["Backspace"], 2: ["Space"], 3: ["KeyE"], 12: ["ArrowUp"], 13: ["ArrowDown"], 14: ["ArrowLeft"], 15: ["ArrowRight"] };
     if (ctx === "dead") return { 0: ["Enter"], 2: ["Space"] };
-    if (ctx === "car") return { 2: ["Space"], 5: ["Space"], 3: ["KeyE"], 12: ["KeyL"] };
+    if (ctx === "car") return { 2: ["Space"], 5: ["Space"], 3: ["KeyE"], 12: ["KeyL"], 13: ["KeyG"] };   // d-pad down: pull into the customs shop
     return {
       0: ["Space"], 1: ["KeyF"], 2: ["KeyX"], 3: ["KeyE"], 4: ["Tab"], 5: ["KeyR"], 6: ["Mouse2"], 7: ["Mouse0"],
       11: ["KeyQ"], 12: ["KeyL"], 13: ["KeyG"], 14: aiming ? ["KeyZ"] : [], 15: aiming ? ["KeyC"] : []

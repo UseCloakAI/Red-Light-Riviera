@@ -11,7 +11,7 @@
      cheaper car, and there's no limit on how many are hurt.
    - Wheels sit on the road under each corner and turn with the steering and the speed; the body rides above them. */
 import * as THREE from "three";
-import { MODELS, STYLE, buildModel, wheelGeometry, driverGeometry, bodyMaterial, glassMaterial, wheelMaterial } from "./carmodels.js?v=dev";
+import { MODELS, STYLE, buildModel, wheelGeometry, driverGeometry, bodyMaterial, glassMaterial, wheelMaterial, kitGeometry } from "./carmodels.js?v=dev";
 let _seat, _seatM;
 import { flat } from "./ps1.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
@@ -69,6 +69,10 @@ class Detail {
     this.doorPanes = G.doorGlass.userData.ranges.map((r) => ({ ...r, ok: true }));
     this.doorPanes2 = G.doorGlass2.userData.ranges.map((r) => ({ ...r, ok: true }));
     this.dirty = false; this.charred = false; this.gone = new Set(); this.knock = {};
+    // the garage's work: a spoiler in the car's paint, tinted glass
+    const mods = c.mods || {}, kit = kitGeometry(m, mods.kit);
+    if (kit) { const km = new THREE.Mesh(kit, this.mat); km.frustumCulled = false; this.group.add(km); }
+    if (mods.tint) { const tm = fleet.tint(mods.tint); for (const g of [gm, dg, dg2]) g.material = tm; this.glassMat = tm; }
   }
   set paint(v) { this.mat.userData.u.uPaint.value.set(v); }
   place(M, open, open2 = 0) {
@@ -271,7 +275,7 @@ export class Fleet {
   }
   // the body's world matrix: position on its springs, heading, the ground's slope and the body's pitch and roll
   matrix(c, out = new THREE.Matrix4()) {
-    const flat = c.flats ? -0.06 : 0;
+    const flat = (c.flats ? -0.06 : 0) - (c.mods && c.mods.lower ? 0.035 * c.mods.lower : 0);   // the garage's lowered springs
     _e.set((c.pitch || 0) - (c.gp || 0), c.a + (c.bend || 0) * 0.5, (c.roll || 0) + (c.gr || 0) + (c.bend || 0) + (c.flip || 0));
     _q.setFromEuler(_e);
     _p.set(c.x, (c.y || 0) + (c.heave || 0) + (c.lift || 0) + flat, c.z);
@@ -291,6 +295,12 @@ export class Fleet {
     return c.detail;
   }
   warm(m) { buildModel(m, FINE); }
+  // tinted glass for the garage: 1 light, 2 limo
+  tint(k) { this.tints = this.tints || {}; if (!this.tints[k]) { const g = glassMaterial(); g.color.set(k > 1 ? 0x05080b : 0x0c1218); g.opacity = k > 1 ? 0.95 : 0.86; this.tints[k] = g; } return this.tints[k]; }
+  // a kind of wheel, made the first time a car wants it (the garage's wheels)
+  wheelSet(st) { if (!this.wheelSets[st]) { this.wheelSets[st] = { im: this.inst(wheelGeometry(st), this.wheels.material, 4 * 32), n: 0 }; this.meshes = this.meshList(); } return this.wheelSets[st]; }
+  // the garage changed the car: build its own body again (and with it the kit and the glass)
+  refit(c) { this.drop(c); if (c.mods && (c.mods.kit || c.mods.tint)) this.detail(c); }
   drop(c) { if (c.detail) { this.details.delete(c.detail); c.detail.dispose(this.scene); c.detail = null; } }
   /* draw. cars: every car; cam: the camera; opts.real: a set of cars whose driver is a real person (no dummy) */
   render(cars, cam, dt) {
@@ -310,7 +320,7 @@ export class Fleet {
       _sp.center.set(c.x, (c.y || 0) + 0.8, c.z); _sp.radius = c.S ? c.S.hl + 0.6 : 3;
       if (!_fr.intersectsSphere(_sp)) { if (c.detail) c.detail.hide(); continue; }
       const M = this.matrix(c, _w), m = c.m, G = this.byId[m.id].G;
-      if ((c.door > 0.01 || c.door2 > 0.01) && !c.detail) this.detail(c);
+      if ((c.door > 0.01 || c.door2 > 0.01 || (c.mods && (c.mods.kit || c.mods.tint))) && !c.detail) this.detail(c);
       if (c.detail) c.detail.place(M, c.door || 0, c.door2 || 0);
       else {
         let b = this.byId[m.id]; if (b.n >= b.cap) { b.cap *= 2; this.grow(b, "body", b.cap); this.grow(b, "glass", b.cap); }
@@ -334,7 +344,7 @@ export class Fleet {
         }
       }
       // the wheels, on the road under each corner
-      const WS = this.wheelOf[m.id] || this.wheelSets.alloy;
+      const WS = c.mods && c.mods.wheel ? this.wheelSet(c.mods.wheel) : this.wheelOf[m.id] || this.wheelSets.alloy;
       if ((!vlow || d2 < 60 * 60) && WS.n + 4 <= WS.im.instanceMatrix.count) {
         const sn = Math.sin(c.a), cs = Math.cos(c.a), Rw = m.wheelR * (c.flats ? 0.86 : 1);
         for (let i = 0; i < 4; i++) {
