@@ -83,6 +83,15 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 .vk-s,.vk-w{transform-box:fill-box;transform-origin:50% 50%}
 .vk-line{fill:#FFE9D6;opacity:0;transform-box:fill-box;transform-origin:50% 50%}
 .ow-mark{fill:none}
+/* the title's light: a flare along the waterline and a sweep across the letters (logoReveal in js/intro.js) */
+.ow-flare{position:absolute;left:-12%;right:-12%;height:2px;margin-top:-1px;opacity:0;pointer-events:none;background:linear-gradient(90deg,transparent 6%,rgba(255,226,204,.28) 30%,#FFF6EC 50%,rgba(255,226,204,.28) 70%,transparent 94%)}
+.ow-flare::before{content:"";position:absolute;left:30%;width:40%;top:-34px;height:70px;background:radial-gradient(50% 50% at 50% 50%,rgba(255,176,128,.42),rgba(255,140,90,0))}
+.ow-flare::after{content:"";position:absolute;left:46%;width:8%;top:-7px;height:16px;border-radius:50%;background:radial-gradient(50% 50% at 50% 50%,#fff,rgba(255,236,220,0))}
+.ow-glint{position:absolute;inset:0;pointer-events:none;--band:linear-gradient(100deg,transparent 42%,#000 50%,transparent 58%);-webkit-mask:var(--band) 100% 0/300% 100% no-repeat;mask:var(--band) 100% 0/300% 100% no-repeat}
+.ow-glint svg{filter:none}
+.ow-glint path{fill:#fff}
+.ow-glint .vk-line{display:none}
+body.low-ui .ow-glint,body.low-ui .ow-flare::before{display:none}
 .vk-the{position:absolute;left:.4%;top:-1.9em;font:700 clamp(10px,.95vw,14px)/1 var(--fu);letter-spacing:.5em;text-transform:uppercase;color:#FFE9D6;opacity:.9}
 .ow-tag{margin-top:clamp(36px,5.2vw,80px);font:500 clamp(11px,1.05vw,14px)/1 var(--fu);letter-spacing:.42em;padding-left:.42em;text-transform:uppercase;color:#FFE9D6;opacity:.82;text-align:center}
 

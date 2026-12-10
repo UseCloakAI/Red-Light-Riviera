@@ -31,10 +31,19 @@
     var g = el.lockup.cloneNode(true); g.classList.add("glint", k); g.setAttribute("aria-hidden", "true");
     el.kick.appendChild(g); return g;
   });
+  // the title's own light: a flare that runs along the waterline, and a sweep across the letters (a white copy
+  // of the wordmark under a moving mask band). Both are transform/opacity only; low-ui hides them
+  el.flare = document.createElement("i"); el.flare.className = "ow-flare"; el.flare.setAttribute("aria-hidden", "true"); el.wrap.appendChild(el.flare);
+  el.glint = (function () {
+    var d = document.createElement("div"), svg = el.ow.querySelector("svg").cloneNode(true);
+    d.className = "ow-glint"; d.setAttribute("aria-hidden", "true");
+    Array.prototype.forEach.call(svg.querySelectorAll("[id]"), function (n) { n.removeAttribute("id"); });   // its letters clip with the originals'
+    d.appendChild(svg); el.ow.appendChild(d); return d;
+  })();
   var items = $$(".main-menu li"), tabs = $$(".p-tabs button"), panels = $$(".p-panel");
   // V E L A K E Y S: each letter is a sky half and a sea half, clipped at the waterline.
   // They rise and sink out of the horizon from the middle outward; the A (the sail) is the mark
-  var sky = $$(".ow .vk-s"), sea = $$(".ow .vk-w"), SAIL = 3, CUTY = 0.61;   // CUTY: waterline, as a share of the svg's height
+  var sky = $$(".ow > svg .vk-s"), sea = $$(".ow > svg .vk-w"), SAIL = 3, CUTY = 0.61;   // CUTY: waterline, as a share of the svg's height
 
   var RENDER = new URLSearchParams(location.search).get("render"), VCLOCK = null, pending = [];
   function clock() { return VCLOCK === null ? performance.now() : VCLOCK; }
@@ -75,6 +84,7 @@
   function placeLogo() {   // the wordmark sits in the sky, its baseline a little above the horizon
     fitBars();
     el.wrap.style.top = (horizonY() - el.ow.offsetHeight * CUTY) + "px";   // the waterline sits on the real horizon
+    el.flare.style.top = (el.ow.offsetTop + el.ow.offsetHeight * CUTY) + "px";
   }
 
   /* ---- 1 · Cloak Studios: a cold open ----
@@ -148,16 +158,27 @@
     pressIn(C.press);
   }
   function spread(i) { return Math.abs(i - 3.5) - 0.5; }   // 0 for A and K, 3 for V and S
-  // the reveal: a line of light opens along the horizon on the hit, then the letters
-  // rise out of it above and sink out of it below, middle first, and the line fades
+  /* The reveal, cut like a title sequence. On the hit: the camera is a touch wide and low and settles in over
+     three seconds; a line of light draws out from the middle of the horizon and a flare runs along it; the
+     sail (the A) breaks the waterline first, then the letters rise out of it above and sink out of it below,
+     middle outward, each overshooting a hair and settling; "The" tracks in; a sweep of light crosses the
+     finished word; then the whole thing breathes, very slowly, until you press Enter. Every move is a
+     transform or opacity (cheap on Chromebooks); the sweep and flare are hidden on low-ui. */
   function logoReveal(s) {
-    play(el.line, [{ opacity: 0, transform: "scaleX(0)" }, { opacity: 1, transform: "scaleX(1)", offset: 0.55 }, { opacity: 0, transform: "scaleX(1.02)" }], 1300, s, E.out);
+    play(el.wrap, [{ scale: "1.085", translate: "0 1.8%" }, { scale: "1", translate: "0 0" }], 3400, s, "cubic-bezier(.12,.75,.2,1)");
+    play(el.line, [{ opacity: 0, transform: "scaleX(0)" }, { opacity: 1, transform: "scaleX(.7)", offset: 0.3 }, { opacity: 0.85, transform: "scaleX(1)", offset: 0.62 }, { opacity: 0, transform: "scaleX(1.03)" }], 1700, s, E.out);
+    play(el.flare, [{ opacity: 0, transform: "translateX(-46%) scaleX(.35)" }, { opacity: 1, transform: "translateX(-8%) scaleX(1)", offset: 0.35 }, { opacity: 0, transform: "translateX(48%) scaleX(.5)" }], 1700, s + 0.04, "cubic-bezier(.3,.1,.2,1)");
     sky.forEach(function (p, i) {
-      var d = s + 0.16 + spread(i) * 0.07;
-      play(p, [{ transform: "translateY(100%)" }, { transform: "translateY(0)" }], 1150, d, E.out);
-      play(sea[i], [{ transform: "translateY(-100%)" }, { transform: "translateY(0)" }], 1150, d + 0.03, E.out);
+      var d = s + (i === SAIL ? 0.1 : 0.26 + spread(i) * 0.085), ms = i === SAIL ? 1450 : 1250;
+      play(p, [{ transform: "translateY(100%)", opacity: 0 }, { opacity: 1, offset: 0.22 }, { transform: "translateY(-3.5%)", offset: 0.66 }, { transform: "translateY(0)", opacity: 1 }], ms, d, "cubic-bezier(.22,.9,.28,1)");
+      play(sea[i], [{ transform: "translateY(-100%)", opacity: 0 }, { opacity: 1, offset: 0.22 }, { transform: "translateY(3.5%)", offset: 0.66 }, { transform: "translateY(0)", opacity: 1 }], ms, d + 0.05, "cubic-bezier(.22,.9,.28,1)");
     });
-    play(el.the, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 0.9, transform: "none" }], 900, s + 0.7, E.out);
+    play(el.the, [{ opacity: 0, transform: "translateX(-18px)", letterSpacing: "1.1em" }, { opacity: 0.9, transform: "none", letterSpacing: ".5em" }], 1300, s + 0.85, E.out);
+    play(el.glint, [{ maskPosition: "100% 0", webkitMaskPosition: "100% 0" }, { maskPosition: "0% 0", webkitMaskPosition: "0% 0" }], 1350, s + 1.75, "cubic-bezier(.42,.05,.3,1)");
+    if (!RM) {   // the slow breath, after it lands (cleared with everything else on Enter)
+      var br = el.ow.animate([{ scale: "1" }, { scale: "1.012" }], { duration: 9000, delay: wait(s + 3.2), direction: "alternate", iterations: Infinity, easing: "ease-in-out" });
+      if (RENDER) br.pause(); live.push(br);
+    }
   }
   // Enter: the same move in reverse, outside in. Every letter but the sail goes back
   // under the horizon; the sail stays and flies to the corner (menuLogo)
@@ -282,7 +303,7 @@
     V.intro.pause();
     play(el.flash, [{ opacity: 0.55 }, { opacity: 0 }], 900, 0, E.out, "forwards");
     play(V.bg, [{ transform: "scale(1.045)" }, { transform: "scale(1)" }], 1500, 0, E.out, "forwards");
-    logoReveal(0); tagIn(1.3, 1600); pressIn(2.6);
+    logoReveal(0); tagIn(1.75, 1700); pressIn(3.0);
     cue(0.05, function () { state = "title"; });
   }
 
@@ -871,7 +892,7 @@
     filmed = true; el.title.classList.add("filmed");
     V.bg.src = MEDIA + "ocean.mp4"; V.bg.play().catch(function () {});
     show("title"); placeLogo(); state = "title";
-    if (q === "reveal") { T0 = clock(); logoReveal(0.3); tagIn(1.6, 1600); pressIn(2.9); }
+    if (q === "reveal") { T0 = clock(); logoReveal(0.3); tagIn(2.05, 1700); pressIn(3.3); }
     else if (q !== "title") openMenu(true);
     if (q === "pause") openPause(0);
     var menuAudStarted = false;

@@ -420,7 +420,7 @@ export function buildModel(m, fine = 0.22) {
 /* the touches that make each model itself: wipers, shut lines, the fuel filler (where the tank is), repeaters, and
    per model a spoiler and scoop, flares and a roll bar, roof rails, rub strips, the police spotlight... */
 function details(m, P, D, V, o) {
-  const { c, hw, hr, zEnd, zTail, zDoor0, dz0, dz1, roofF, roofR, BODY, PAINT, police, fz, rz, hy, hx, hz, ty, tx, tz } = o;
+  const { c, hw, hr, zEnd, zTail, dz0, dz1, roofF, roofR, BODY, PAINT, police, rz } = o;
   const ST = STYLE[m.id] || {}, DARK = [0.035, 0.035, 0.04], R = m.wheelR, AMBER = [1, 0.55, 0.1], dim = BODY.map((x) => x * 0.82);
   // Helper: split any side trim/rub strip cleanly around BOTH wheel arches AND put the front-door span on D so it swings with the door!
   const sideStrip = (y, h, thick, col) => {

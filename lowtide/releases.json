@@ -1,11 +1,27 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": [
-      "Bank: the police kick in the locked staff door to get to you, so you can't hide in the back hallway."
-    ]
+    "notes": []
   },
   "releases": [
+    {
+      "version": "0.4.0-beta",
+      "date": "2026-12-10",
+      "title": "Beta: cars, customs, garages, street life, new title",
+      "notes": [
+        "Bank: the police kick in the locked staff door to get to you, so you can't hide in the back hallway.",
+        "Fixes: about 35 crashes, softlocks and stuck states fixed, plus tighter driving, shooting and on-foot handling.",
+        "Beta build: everything here is for testing on Ludo's beta channel first.",
+        "Cars: the gap in every car's rear side windows is gone; bodies have rounded shoulders; six made-up makers (Varo, Pico, Halvard, Bulwark, Ardent, Ostra), each with its own grille, lamps and badges.",
+        "Salt Line Customs: drive up to the shop door and press G (d-pad down) for paint, seven new wheel sets, lowered springs, spoilers, window tint and repairs. Previews live; leave without paying and it all goes back.",
+        "Garages: the old chop shop is now Salt Line Customs inside and out (lift with a car up, covered bay, tyre rack, tool wall, shop lights). The Pier 9 parking garage has level colours, painted stalls, parked cars, deck lights, a clearance bar and a pay booth.",
+        "People: witnesses stop and take it in before doing anything. Most stare, mutter or walk on; only some call the police, and only after a beat. Small stuff can go unreported.",
+        "Street encounters: odd moments now turn up on their own near you. Go and find them.",
+        "Strong language: people on the street swear now. Settings > Strong language turns it off (no slurs either way).",
+        "TV: the shows are set up to be re-shot with the new character models.",
+        "Title screen: the Vela Keys wordmark reveal is reanimated (camera settle, waterline flare, letters rise and sink with a settle, light sweep)."
+      ]
+    },
     {
       "version": "0.3.5-alpha",
       "date": "2026-12-06",
