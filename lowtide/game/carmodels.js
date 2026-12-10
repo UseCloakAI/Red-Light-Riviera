@@ -314,13 +314,22 @@ export function buildModel(m, fine = 0.22) {
   }
   const zDoor = c.zB !== undefined ? c.zB : (c.zr + c.zf) / 2;
   const lerpTop = (z) => { if (z >= roofF) return c.belt + (c.roof - c.belt) * Math.max(0, 1 - (z - roofF) / Math.max(0.01, c.zf - roofF)); if (z <= roofR) return c.belt + (c.roof - c.belt) * Math.max(0, 1 - (roofR - z) / Math.max(0.01, roofR - c.zr)); return c.roof; };
+  // a side window that fills the whole opening: along the belt, up each end, and under the roof line, following the
+  // C-pillar's slope (and the roof's corners) instead of cutting straight across from one corner to the other
+  const pane = (s, z0, z1) => {
+    const yb = c.belt + 0.01, top = (z) => Math.max(yb, Math.min(c.roof, lerpTop(z)) - 0.04), pts = [[z0, yb], [z1, yb], [z1, top(z1)]];
+    for (const k of [roofF, roofR]) if (k < z1 - 0.01 && k > z0 + 0.01) pts.push([k, top(k)]);
+    pts.push([z0, top(z0)]);
+    const out = []; for (const [z, y] of pts) { const u = (y - c.belt) / Math.max(0.01, c.roof - c.belt), x = (hw - 0.022) + ((hr - 0.022) - (hw - 0.022)) * u; const p = gl(s * x, y, z); if (!out.length || out[out.length - 1].distanceTo(p) > 1e-4) out.push(p); }
+    return out;
+  };
   for (const s of [-1, 1]) {
     const front = side(s, zDoor + 0.03, c.zf - 0.06, lerpTop(zDoor) - 0.04, c.roof - 0.04);
     if (s > 0) DG.poly(front, [1, 1, 1]);
     if (!m.cargo && zDoor - c.zr > 0.4) {
       const z0 = c.zB2 !== undefined ? c.zB2 + 0.03 : c.zr + 0.14, z1 = zDoor - 0.03;
-      G.poly(side(s, z0, z1, lerpTop(z0) - 0.04, lerpTop(z1) - 0.04), [1, 1, 1]);
-      if (c.zB2 !== undefined) G.poly(side(s, c.zr + 0.12, c.zB2 - 0.03, lerpTop(c.zr + 0.12) - 0.04, lerpTop(c.zB2 - 0.03) - 0.04), [1, 1, 1]);
+      G.poly(pane(s, z0, z1), [1, 1, 1]);
+      if (c.zB2 !== undefined) G.poly(pane(s, c.zr + 0.12, c.zB2 - 0.03), [1, 1, 1]);
     }
   }
   // the driver's door: flush zero-bloat skin, recessed interior trim, subtle inner window frame, handle & mirror
