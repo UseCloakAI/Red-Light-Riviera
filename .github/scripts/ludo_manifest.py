@@ -10,7 +10,7 @@ With --releases, the manifest's `version` is the newest release in that file (e.
 its release notes; <build> (the CI run) goes in `build`. Ludo only offers an update when `version` changes,
 so work merged between releases reaches new installs but never shows up as an update. Without it,
 `version` is <build> (the old behaviour).
-With --beta (a test build from the beta branch, served from /beta/), `version` gets "+beta.<build>" on the end,
+With --beta (a test build from the beta branch, published privately as beta.json), `version` gets "+beta.<build>" on the end,
 so every beta push is a new update for testers and never matches the regular build's version (Ludo's own beta
 builds are versioned the same way)."""
 import hashlib, json, os, sys, time
