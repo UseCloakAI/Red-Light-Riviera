@@ -64,6 +64,7 @@ def main():
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--out", default=None)
     ap.add_argument("--resume", default=None)
+    ap.add_argument("--gate", type=float, default=0.5)   # mean step reward needed before hits get harder
     a = ap.parse_args()
     out = a.out or f"runs/{a.size}"
     os.makedirs(out, exist_ok=True)
@@ -135,7 +136,8 @@ def main():
         if fin_len:
             ml = float(np.mean(fin_len[-2000:])); fr = float(np.mean(fin_fell[-2000:]))
             # curriculum: harder hits and more injuries once they mostly stay up
-            if ml > 0.7 * E.EP_LEN and fr < 0.35: curr = min(1.0, curr + 0.01)
+            # ...and stay up well (a squat that merely avoids the ground doesn't count: mean reward over the gate)
+            if ml > 0.7 * E.EP_LEN and fr < 0.35 and float(B_r.mean()) > a.gate: curr = min(1.0, curr + 0.01)
             rec = dict(it=it, min=round((time.time() - t_start) / 60, 2), samples=it * N * T, ret=round(float(np.mean(fin_ret[-2000:])), 2),
                        len=round(ml, 1), fell=round(fr, 3), curr=round(curr, 3), std=round(float(agent.logstd.exp().mean()), 3),
                        r=round(float(B_r.mean()), 3))

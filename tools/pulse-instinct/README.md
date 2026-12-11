@@ -8,7 +8,7 @@ takes over. Two sizes:
 | Model | Net | MACs / decision | For |
 |---|---|---|---|
 | `light` | 148-64-64-16 ELU, tanh out | 14.6 k | Chromebooks, low/verylow quality |
-| `heavy` | 148-256-256-256-16 ELU, tanh out | ~170 k | everything stronger |
+| `heavy` | 148-256-256-256-16 ELU, tanh out (shipped as float16) | 173 k | everything stronger |
 
 Decides at 30 Hz (every 3rd physics substep at 90 Hz). Runtime is plain synchronous JS in
 `lowtide/lge/pulse/instinct.js` (no ONNX Runtime download, no async). Models ship as
