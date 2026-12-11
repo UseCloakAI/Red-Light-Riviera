@@ -205,8 +205,11 @@
 
   /* ---- gate → intro ---- */
   function beginLive() {   // fallback when the film can't load: run the whole intro live
+    var ctx = null;
+    try { ctx = LT.init(); } catch (e) { console.warn("Offshore: audio", e); }
+    if (!ctx) { show("title"); placeLogo(); state = "title"; return; }
     state = "intro";
-    var ctx = LT.init(), lead = 0.15, lat = ctx.outputLatency || ctx.baseLatency || 0.01;
+    var lead = 0.15, lat = ctx.outputLatency || ctx.baseLatency || 0.01;
     T0 = clock() + (lead + lat) * 1000;
     if (RM) return reduced(ctx.currentTime + lead);
     LT.cue.intro(ctx.currentTime + lead);
@@ -230,8 +233,8 @@
   function prepMedia() {
     V.intro.src = MEDIA + "intro.mp4"; V.bg.src = MEDIA + "ocean.mp4";
     V.intro.load(); V.bg.load();
-    LT.init();   // created suspended; resumed by the key press
-    var aud = LT.loadBaked({ intro: MEDIA + "intro.flac", loop: MEDIA + "theme.mp3?v=dev" });
+    try { LT.init(); } catch (e) { console.warn("Offshore: audio", e); }   // created suspended; resumed by the key press
+    var aud = LT.ctx ? LT.loadBaked({ intro: MEDIA + "intro.flac", loop: MEDIA + "theme.mp3?v=dev" }) : Promise.resolve();
     // the loading screen's song, stinger, pause music, and art: fetched behind the intro, never holding it up
     aud.then(function () { preloadSlides(); return LT.loadBaked({ song: MEDIA + "loading.mp3?v=dev" }); })
       .then(function () { if (LT.song.wanted) LT.song.play(1); }).catch(function (e) { console.warn("Offshore: loading song", e); })
@@ -245,7 +248,7 @@
     var timeout = new Promise(function (res, rej) { setTimeout(function () { rej(new Error("media timeout")); }, 15000); });
     ready = Promise.race([Promise.all([aud, vid]), timeout]).then(function () { return true; }, function (e) { console.warn("Offshore film unavailable, running live:", e); return false; });
     el.gateBtn.textContent = "Loading";
-    ready.then(function () { el.gateBtn.textContent = "Press any key"; });
+    ready.then(function () { el.gateBtn.textContent = "Press any key"; }, function () { el.gateBtn.textContent = "Press any key"; });
   }
   // Offshore is a desktop experience: keyboard, a wide screen, a real pointer
   function desktop() { return innerWidth >= 900 && !(matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches); }
@@ -261,31 +264,39 @@
     if (state !== "gate") return;
     fullscreen();
     state = "loading";
-    LT.init();   // resume audio inside the gesture
+    try { LT.init(); } catch (e) { console.warn("Offshore: audio", e); }   // resume audio inside the gesture
     ready.then(function (ok) {
-      if (!ok) return beginLive();
+      if (!ok || !LT.ctx) return beginLive();
       FILM.ok = true;
       if (RM) { LT.startTitle(); return toTitleFromFilm(); }
       playFilm();
-    });
+    }).catch(function (e) { console.warn(e); beginLive(); });
   }
-  function lat() { var c = LT.ctx; return c.outputLatency || c.baseLatency || 0.01; }
+  function lat() { var c = LT.ctx; return c ? (c.outputLatency || c.baseLatency || 0.01) : 0.01; }
   function playFilm() {
     state = "intro"; show("film");
-    var v = V.intro; v.currentTime = 0;
+    var v = V.intro, started = false;
+    try { v.currentTime = 0; } catch (e) { /* not seekable yet */ }
+    // ChromeOS hardware decode rejects H.264 above level 4.1 and never fires "playing",
+    // which used to leave this black frame up forever.
+    var giveUp = setTimeout(function () { if (started) return; started = true; beginLive(); }, 8000);
     v.addEventListener("playing", function go() {
       v.removeEventListener("playing", go);
+      clearTimeout(giveUp);
+      if (started) return;
+      started = true;
+      if (!LT.ctx) return beginLive();
       var n = LT.ctx.currentTime, L = lat();
       FILM.T = n - v.currentTime - L;              // audio-clock time of film frame 0
       LT.playIntro(n, v.currentTime + L);          // buffer time p is heard when the film shows p
       requestAnimationFrame(filmTick);
       T0 = clock();
     });
-    var p = v.play(); if (p && p.catch) p.catch(function () { beginLive(); });
+    var p = v.play(); if (p && p.catch) p.catch(function () { if (started) return; started = true; clearTimeout(giveUp); beginLive(); });
   }
   // keep the picture slaved to the audio clock; arm the drop just ahead of time
   function filmTick() {
-    if (state !== "intro") return;
+    if (state !== "intro" || !LT.ctx) return;
     var v = V.intro, want = LT.ctx.currentTime - lat() - FILM.T;
     if (!FILM.armed && want >= C.hit - 0.3) { FILM.armed = true; LT.startTitle(FILM.T + C.hit + lat()); }
     if (want >= C.hit - 0.008 || v.ended) return toTitleFromFilm();
@@ -401,17 +412,27 @@
     }, 200);
     function attemptLoad() {
       var gl = $("#gl");
-      while (gl && gl.firstChild) gl.removeChild(gl.firstChild);
+      while (gl && gl.firstChild) {
+        if (gl.firstChild.__disposeGL) { try { gl.firstChild.__disposeGL(); } catch (e) { /* already gone */ } }
+        gl.removeChild(gl.firstChild);
+      }
       real = 0;
       var q = fails ? "game/main.js?v=dev&retry=" + fails + "_" + Date.now() : "game/main.js?v=dev";
-      return import(new URL(q, document.baseURI).href).then(function (m) {
-        return m.start({
-          mount: gl, hud: $("#game .hud"),
-          progress: function (p) { real = p; },
-          sfx: LT.sfx, onLock: onLock, character: character
-        });
-      }).catch(function (e) {
+      var timed = new Promise(function (_, rej) {
+        setTimeout(function () { var e = new Error("Loading timed out"); e.timeout = true; rej(e); }, 240000);
+      });
+      return Promise.race([
+        import(new URL(q, document.baseURI).href).then(function (m) {
+          return m.start({
+            mount: gl, hud: $("#game .hud"),
+            progress: function (p) { real = p; },
+            sfx: LT.sfx, onLock: onLock, character: character
+          });
+        }),
+        timed
+      ]).catch(function (e) {
         console.warn("Vela Keys load attempt " + (fails + 1) + " failed:", e);
+        if (e && e.timeout) throw e;
         fails++;
         if (fails <= 3) {
           return new Promise(function (r) { setTimeout(r, 900 * fails); }).then(attemptLoad);
@@ -898,7 +919,7 @@
     if (q === "pause") openPause(0);
     var menuAudStarted = false;
     var startMenuAudio = function () {
-      if (!LT.ctx) LT.init();
+      try { if (!LT.ctx) LT.init(); } catch (e) { console.warn("Offshore: audio", e); }
       if (LT.ctx && LT.ctx.state === "suspended") LT.ctx.resume().catch(function () {});
       if (menuAudStarted) return;
       menuAudStarted = true;

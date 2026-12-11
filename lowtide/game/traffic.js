@@ -466,6 +466,7 @@ export class Traffic {
         c.wreck = false; c.charred = false;
       }
     }
+    this.copBumps(dt);
     if (this.threat > 0) this.threat -= dt;
     this.sirens.length = 0; for (const c of this.cars) if (c.active && c.cop && c.siren && c.speed > 3) this.sirens.push(c);
     for (const c of this.cars) {
@@ -707,6 +708,39 @@ export class Traffic {
     c.next = this.chooseNext(c);
     if (!c.cop && !c.park && c.w.slots && c.w.slots.length && c.style !== "aggro" && this.R() < (arrived ? 0.7 : PARK)) {
       const sl = c.w.slots.find((q) => !q.car && q.s > c.s + 18 && q.s < c.w.L - 6); if (sl) { sl.car = c; c.park = { slot: sl, w: null }; }
+    }
+  }
+  /* A cruiser on a chase is solid to the cars around it: it shoves them aside (and loses speed doing it), they
+     sit there stunned and lean on the horn, both take the knock. Pairs only within 7 m, so it costs nothing. */
+  copBumps(dt) {
+    const V = this.V;
+    const L = this.cars;
+    for (let i = 0; i < L.length; i++) {
+      const c = L[i];
+      if (!c.active || !c.cop || !c.pursue || !c.S || c.hidden || c.wreck) continue;
+      const cfx = Math.sin(c.a), cfz = Math.cos(c.a);
+      for (let j = 0; j < L.length; j++) {
+        const o = L[j];
+        if (o === c || !o.active || o.hidden || !o.S || !o.ai || o.held || (V && (o === V.car || V.dyn.has(o)))) continue;
+        if (o.cop && o.pursue && j < i) continue;   // two cruisers: once
+        const dx = o.x - c.x, dz = o.z - c.z; if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue;
+        if (!this.overlap(c, o) && !this.overlap(o, c)) continue;
+        const d = Math.hypot(dx, dz) || 1e-3, nx = dx / d, nz = dz / d;
+        const ofx = Math.sin(o.a), ofz = Math.cos(o.a);
+        const vrel = (cfx * c.speed - ofx * o.speed) * nx + (cfz * c.speed - ofz * o.speed) * nz;
+        // out of each other: the civilian car gives most of the way
+        const push = Math.min(0.5, 0.08 + Math.max(0, vrel) * dt * 1.2), mine = o.cop ? 0.5 : 0.25;
+        o.x += nx * push * (1 - mine); o.z += nz * push * (1 - mine); c.x -= nx * push * mine; c.z -= nz * push * mine;
+        if (vrel > 0.5) {
+          c.speed *= o.cop ? 0.75 : 0.82;
+          if (!o.cop) { o.speed *= 0.35; o.stun = Math.max(o.stun || 0, 1.2 + Math.min(2, vrel * 0.15)); o.a += (Math.random() - 0.5) * Math.min(0.5, vrel * 0.03); }
+          if (vrel > 2.5 && this.onImpact && (o.bumpT || 0) < this.t) {
+            o.bumpT = this.t + 0.4;
+            this.onImpact(o, o.x - nx * o.S.hw, o.z - nz * o.S.hw, nx, nz, Math.min(16, vrel));
+            this.onImpact(c, c.x + nx * c.S.hw, c.z + nz * c.S.hw, -nx, -nz, Math.min(12, vrel * 0.7));
+          }
+        }
+      }
     }
   }
   overlap(a, b) { const sa = Math.sin(a.a), ca = Math.cos(a.a), dx = b.x - a.x, dz = b.z - a.z, lx = dx * ca - dz * sa, lz = dx * sa + dz * ca; return Math.abs(lx) < a.S.hw + b.S.hw && Math.abs(lz) < a.S.hl + b.S.hl - 0.3; }

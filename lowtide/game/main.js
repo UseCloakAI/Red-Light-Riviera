@@ -11,6 +11,7 @@ import { Player, CamRig, Input } from "./player.js?v=dev";
 import { Hud } from "./hud.js?v=dev";
 import { spawnPeds } from "./peds.js?v=dev";
 import { Arsenal } from "./weapons.js?v=dev";
+import { Holdup } from "./gunpoint.js?v=dev";
 import { Carry } from "./carry.js?v=dev";
 import { Vehicles } from "./vehicles.js?v=dev";
 import { Customs } from "./customs.js?v=dev";
@@ -33,7 +34,7 @@ import { DebugMenu } from "./debug.js?v=dev";
 import { Feel } from "./feel.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
 import { PS1, configure, setPs1Grit, applyPS1, makeBlit, crunch } from "./ps1.js?v=dev";
-import { ROOMS_ON } from "./city/build.js?v=dev";
+import { ROOMS_ON, setRoomDetail } from "./city/build.js?v=dev";
 import { Heist } from "./heist.js?v=dev";
 import { MentalState } from "./mental.js?v=dev";
 import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex active ragdolls (tier follows Graphics quality)
@@ -64,27 +65,37 @@ export async function start(o) {
   const ps1Load = SET.get("ps1") !== false;
   const gritLoad = ps1Load ? (SET.get("ps1Grit") || "classic") : "off";
   const isChromebook = !!SET.isChromebook || /\bCrOS\b/i.test(navigator.userAgent || "");
+  configure(innerWidth / innerHeight, gritLoad);
+  // One context only. A throwaway canvas that calls loseContext() before this one is created
+  // drops the real context on ChromeOS (the GPU process is still tearing the first one down),
+  // and powerPreference "high-performance" asks for a GPU these machines don't have.
+  // logarithmicDepthBuffer=false preserves hardware Early-Z / TBDR HSR.
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: isChromebook ? "default" : "high-performance", logarithmicDepthBuffer: false, stencil: false });
+  let contextLost = false;
+  renderer.domElement.addEventListener("webglcontextlost", (ev) => { ev.preventDefault(); contextLost = true; console.warn("Offshore: WebGL context lost"); });
+  renderer.domElement.__disposeGL = () => { try { renderer.dispose(); } catch (e) { /* already gone */ } };
+  const gl0 = renderer.getContext();
   const hw = (() => {
     try {
-      const c = document.createElement("canvas"), gl = c.getContext("webgl2") || c.getContext("webgl");
-      const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
-      const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "") : "";
-      gl && gl.getExtension("WEBGL_lose_context") && gl.getExtension("WEBGL_lose_context").loseContext();
+      const ext = gl0 && gl0.getExtension("WEBGL_debug_renderer_info");
+      const name = ext ? String(gl0.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "") : "";
       const cores = navigator.hardwareConcurrency || 8;
       const mem = navigator.deviceMemory || 8;
       const sw = /SwiftShader|llvmpipe|Software|Basic Render/i.test(name);
       const weak = sw || (/Intel|Iris|HD Graphics|UHD Graphics|Radeon (HD|R[579] M|Pro [45]\d\d)|GeForce (GT|9\d\d|[3-7]\d\dM)|Mali|Adreno|PowerVR|Mesa/i.test(name) && !/Apple M|Radeon Pro [5-9]\d{3}/i.test(name)) || cores <= 2;
       const veryWeak = sw || (isChromebook && (cores <= 4 || mem <= 4 || /Celeron|Pentium|Mali|PowerVR|UHD Graphics 600|HD Graphics 500|HD Graphics 400/i.test(name))) || cores <= 2;
-      return { weak: weak || isChromebook, veryWeak };
-    } catch (e) { return { weak: isChromebook, veryWeak: isChromebook }; }
+      return { weak: weak || isChromebook, veryWeak, name };
+    } catch (e) { return { weak: isChromebook, veryWeak: isChromebook, name: "" }; }
   })();
+  const lost = () => contextLost || !gl0 || gl0.isContextLost();
+  if (lost()) throw new Error("WebGL context lost");
   try { localStorage.removeItem("lowtide_slow"); } catch (e) { /* private window */ }
   const qLoad = SET.get("quality") || (isChromebook ? "low" : "auto");
   const veryLowLoad = qLoad === "verylow" || (qLoad === "auto" && hw.veryWeak);
   const lowLoad = veryLowLoad || qLoad === "low" || (qLoad === "auto" && hw.weak);
-  configure(innerWidth / innerHeight, gritLoad);
-  // logarithmicDepthBuffer=false preserves hardware Early-Z / TBDR HSR (major GPU speedup on Apple Silicon & Chromebooks)
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", logarithmicDepthBuffer: false, stencil: false });
+  // the shop-window raymarch is a very large fragment shader; compiling it on a Chromebook
+  // (or anything on SwiftShader) wedges the GPU process and the tab stays black
+  setRoomDetail(isChromebook || hw.veryWeak ? "simple" : "full");
   const ratio = 1;
   renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = false;
@@ -93,17 +104,29 @@ export async function start(o) {
   // Render target matched 1:1 to display on High (no wasted 2.25x Retina supersampling) and scaled down on Low/Very Low
   const rtScale = veryLowLoad ? 0.58 : lowLoad ? 0.72 : 1;
   const rtW = Math.max(320, Math.round(innerWidth * rtScale)), rtH = Math.max(200, Math.round(innerHeight * rtScale));
-  // HDR target on every tier when the GPU can render to it: an 8-bit linear target clips highlights before ACES
-  // and crushes the darks, so Low/Very Low looked dark and off-colour next to High
-  const hdrOk = renderer.capabilities.isWebGL2 && (renderer.extensions.has("EXT_color_buffer_half_float") || renderer.extensions.has("EXT_color_buffer_float"));
-  const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: hdrOk || !lowLoad ? THREE.HalfFloatType : THREE.UnsignedByteType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });
+  // HDR target when the framebuffer is actually complete. Advertising EXT_color_buffer_float
+  // is not enough: a half-float target that fails the completeness check draws black.
+  const halfFloat = (() => {
+    try {
+      // EXT_color_buffer_float does not mean a half-float target can be drawn.
+      // An incomplete one blits black, which is what Chromebooks were showing.
+      if (!renderer.capabilities.isWebGL2) return false;
+      const probe = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: true });
+      renderer.setRenderTarget(probe);
+      const ok = gl0.checkFramebufferStatus(gl0.FRAMEBUFFER) === gl0.FRAMEBUFFER_COMPLETE;
+      renderer.setRenderTarget(null);
+      probe.dispose();
+      return ok;
+    } catch (e) { renderer.setRenderTarget(null); return false; }
+  })();
+  const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });
   const blit = makeBlit(); blit.mat.uniforms.tSrc.value = rt.texture;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.2, veryLowLoad ? 650 : lowLoad ? 900 : 2200);
   await step(0.12);
 
   const charP = loadCharacter(o.character);   // download while the city builds
-  const sky = buildSky(scene, renderer);
+  const sky = buildSky(scene, renderer, { low: lowLoad || isChromebook });
   await step(0.25);
   const world = await buildWorld(scene, {});
   await step(0.7);
@@ -179,10 +202,15 @@ export async function start(o) {
   police = new Police({ scene, world, player, peds, traffic, vehicles, life, hud, input, sfx: o.sfx || {}, fx: arsenal.fx, arsenal, cops, camera, rig, sky, root: o.hud,
     outfit: () => (player.human && player.human.p && player.human.p.outfit) || "",
     say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "angry", { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); } });
+  police.perp = player.human && player.human.p && player.human.p.sex < 0.5 ? "woman" : "man";   // how witnesses describe you
   vehicles.onCarDestroyed = (c) => police.carDestroyed(c);
   // what the street knows about you: every moving car (for people crossing) and whether you've a gun out (people and drivers react)
   const armedNow = () => { const w = arsenal.weapon; return !!(w && !w.melee); };
   if (peds && peds.bind) peds.bind({ cars: () => vehicles.all().filter((c) => !c.hidden && (c.ai || c === vehicles.car || vehicles.dyn.has(c))), armed: armedNow, onDriverKilled: (c) => vehicles.driverKilled(c) });
+  // gunpoint: someone going for your gun (the struggle), throwing it, or turning it on you
+  const holdup = new Holdup({ scene, world, player, peds, arsenal, hud, root: o.hud, sfx: o.sfx || {}, fx: arsenal.fx, life, rig,
+    say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "angry", { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); } });
+  if (peds && peds.bind) peds.bind({ grab: (pd) => !interiors || !interiors.inside ? holdup.grab(pd) : false });
   traffic.armed = armedNow;
   traffic.life = life; vehicles.life = life; life.gore = gore; if (peds) peds.fx = arsenal.fx;
   traffic.onImpact = (c, x, z, dx, dz, v) => vehicles.impactCar(c, x, z, dx, dz, v);
@@ -211,14 +239,14 @@ export async function start(o) {
     stats.shots++;
     shot0(pos, hit);
     if (interiors && interiors.inside) interiors.reportCrime("shots");
-    else if (police) police.crime("shots", pos);
+    else if (police) police.crime("shots", pos, { weapon: arsenal.weapon ? arsenal.weapon.id : "gun" });
   };
   wrap(vehicles, "explode", () => stats.wrecks++);
   wrap(vehicles, "breakLamp", () => stats.lamps++);
   wrap(vehicles, "breakHydrant", () => stats.hydrants++);
   wrap(vehicles, "enter", (c) => { if (c && c.ai !== undefined) stats.hijacks++; });
   wrap(life, "die", () => stats.deaths++);
-  if (life && life.respawn) { const r0 = life.respawn.bind(life); life.respawn = () => { const jail = !!life.busted; r0(); stats.bills += jail ? 300 : 150; }; }
+  if (life && life.respawn) { const r0 = life.respawn.bind(life); life.respawn = () => { const jail = !!life.busted; holdup.reset(); r0(); stats.bills += jail ? 300 : 150; }; }
   if (peds && peds.damage) { const d0 = peds.damage.bind(peds);
   const before = (pd) => ({ was: pd.dead, wasHostile: !!(pd.cop || (pd.free && pd.free.mode === "fight") || (pd.anger || 0) >= 2.2), wasHelpless: !!(pd.incap || pd.ko || (pd.hands || 0) > 0 || (pd.cower || 0) > 0) });
   // the bookkeeping after a hit: stats, the mental state, the crime. Also used for kills that skip damage() (a car crushing someone on the ground)
@@ -231,7 +259,13 @@ export async function start(o) {
     if (hit && hit.byPlayer && !was) {
       const crimeKind = pd.dead ? (pd.cop ? "copkill" : "murder") : (pd.cop ? "copassault" : "assault");
       if (interiors && interiors.inside) interiors.reportCrime(crimeKind);
-      else if (police) police.crime(crimeKind, pd.rag ? pd.rag.p[0] : pd.h.group.position);
+      else if (police) {
+        // what a witness saw: what it was done with, to whom, and how (witness.js puts the words together)
+        const w = arsenal.weapon;
+        const weapon = hit.car ? "car" : hit.blast ? "blast" : hit.melee ? (hit.blade ? "machete" : w && w.id === "melee" ? "bat" : "fists") : w && !w.melee ? w.id : "gun";
+        police.crime(crimeKind, pd.rag ? pd.rag.p[0] : pd.h.group.position, { weapon, dead: !!pd.dead, decap: !!(hit.decap || (pd.dead && pd.headless)), fight: wasHostile && !pd.cop,
+          victim: pd.cop ? "cop" : pd.voice && pd.voice.female ? "woman" : "man" });
+      }
     }
   };
   peds.damage = (pd, hit) => { const b = before(pd); const r = d0(pd, hit); after(pd, hit, b); return r; };
@@ -400,17 +434,47 @@ export async function start(o) {
     renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
   };
   await step(0.96, "people");
+  if (lost()) throw new Error("WebGL context lost");
+  // compileAsync waits on KHR_parallel_shader_compile's completion bit. On ChromeOS that bit
+  // stays false forever (a lost context, or a shader the driver never finishes), so the
+  // loading screen never leaves. Those machines draw the view once; a desktop GPU still
+  // warms every material, and gives up if a batch runs long.
+  const easyGpu = !isChromebook && !hw.veryWeak;
   const travelWarm = travel.warm();
   for (const m of travelWarm) m.visible = true;
-  renderer.setRenderTarget(rt);
-  if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera);
+  if (easyGpu && renderer.compileAsync) {
+    renderer.setRenderTarget(rt);
+    await Promise.race([
+      renderer.compileAsync(scene, camera),
+      new Promise((r) => setTimeout(r, 8000))
+    ]);
+    renderer.setRenderTarget(null);
+  }
   for (const m of travelWarm) m.visible = false;
-  renderer.setRenderTarget(null); await step(0.97, "shaders");
-  { const all = []; scene.traverse((m) => { if ((m.isMesh || m.isLine || m.isPoints || m.isSprite) && m.visible) all.push(m); });
+  await step(0.97, "shaders");
+  if (easyGpu) {
+    const all = []; scene.traverse((m) => { if ((m.isMesh || m.isLine || m.isPoints || m.isSprite) && m.visible) all.push(m); });
     all.forEach((m) => (m.visible = false));
     renderer.setRenderTarget(rt);
-    for (let i = 0; i < all.length; i += 6) { const t0 = performance.now(); for (let k = i; k < Math.min(all.length, i + 6); k++) all[k].visible = true; renderer.render(scene, camera); if (TIMING && performance.now() - t0 > 300) console.info("lowtide load slow batch", Math.round(performance.now() - t0), all.slice(i, i + 6).map((m) => (m.material && m.material.type) + ":" + (m.name || m.parent && m.parent.name)).join(", ")); await frame(); }
-    renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam); }
+    const tBudget = performance.now();
+    for (let i = 0; i < all.length; i += 6) {
+      if (lost()) throw new Error("WebGL context lost");
+      const t0 = performance.now();
+      for (let k = i; k < Math.min(all.length, i + 6); k++) all[k].visible = true;
+      renderer.render(scene, camera);
+      if (TIMING && performance.now() - t0 > 300) console.info("lowtide load slow batch", Math.round(performance.now() - t0), all.slice(i, i + 6).map((m) => (m.material && m.material.type) + ":" + (m.name || m.parent && m.parent.name)).join(", "));
+      if (o.progress && i % 24 === 0) o.progress(0.97 + 0.02 * (i / Math.max(1, all.length)));
+      if (performance.now() - tBudget > 20000) { for (let k = i + 6; k < all.length; k++) all[k].visible = true; break; }
+      await frame();
+    }
+    renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
+  } else {
+    // one frame of what's actually in front of the camera. Walking the whole city a
+    // handful of meshes at a time is what pinned ChromeOS's GPU process.
+    renderer.setRenderTarget(rt); renderer.render(scene, camera);
+    renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
+  }
+  if (lost()) throw new Error("WebGL context lost");
   await step(0.99, "warm-up");
   draw();
   await step(1);
@@ -686,7 +750,8 @@ export async function start(o) {
     life.update(dt, input, dw); gore.update(dw);
     // E picks up a severed part or a body; a part is thrown with click or E, a body set down with E
     carry.update(dw, input, input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0));
-    const hands = carry.holding;
+    holdup.update(dw, input);
+    const hands = carry.holding || holdup.busy;
     // hold G to talk to someone (now works on indoor patrons & clerks too)
     const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0), indoors });
     encounters.update(dw, input.locked && !indoors && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !busyMenu && !(police && police.wanted));
@@ -712,7 +777,7 @@ export async function start(o) {
     else if (interiors.watching) { interiors.watchStep(dt); player.animate(dw); interiors.poseWatcher(dt); }
     else if (interiors.grabbing) { interiors.grabStep(dt); player.animate(dw); interiors.poseGrab(dt); }
     else if (menuNow && !inCar) { player.animate(dw); }
-    else if (input.locked && !inCar && !down && !vehicles.busy) { player.update(dw, input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
+    else if (input.locked && !inCar && !down && !vehicles.busy) { player.update(dw, holdup.busy ? NO_INPUT : input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
     else if (!inCar && !down && !vehicles.busy) player.animate(dw);
     if (peds && !indoors) peds.update(dw, player);
     debug.update(dt);
@@ -798,6 +863,7 @@ export async function start(o) {
   };
   window.__offshore = window.__lowtide = api;   // __lowtide kept for older scripts   // handy in the console; tests drive the player through it
   input.onLock = (locked) => { if (o.onLock) o.onLock(locked); };
+  if (lost()) throw new Error("WebGL context lost");
   api.resume();
   return api;
 }
