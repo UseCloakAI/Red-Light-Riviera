@@ -1,11 +1,12 @@
 /* The debug menu. Hold 1, 2, 3, 8, 9 and 0 together for three seconds to open it; the arrows move and change,
    Enter picks, Esc (or Backspace) closes. While it's open the game doesn't see the keyboard. */
+const HORROR = ["watcher", "psst", "footsteps", "voice"];   // mental state events, fired on Enter to test them
 const COMBO = ["Digit1", "Digit2", "Digit3", "Digit8", "Digit9", "Digit0"], HOLD = 3;
 
 export class DebugMenu {
   constructor(o) {
     Object.assign(this, o);   // root, input, police, arsenal, life, hud
-    this.open = false; this.held = 0; this.sel = 0;
+    this.open = false; this.held = 0; this.sel = 0; this.hSel = 0;
     this.flags = { rapid: false, god: false, ammo: false };
     // invincible: the damage never lands
     if (this.life) { const d0 = this.life.damage.bind(this.life); this.life.damage = (a, h) => (this.flags.god ? undefined : d0(a, h)); }
@@ -13,6 +14,7 @@ export class DebugMenu {
       { label: "Wanted level", value: () => "★".repeat(this.police.level) + "☆".repeat(Math.max(0, 5 - this.police.level)), left: () => this.want(-1), right: () => this.want(1), enter: () => this.want(1, true) },
       { label: "Player level", value: () => (this.getLevel ? "Lv " + this.getLevel() : "—"), left: () => this.stepLevel(-1), right: () => this.stepLevel(1), enter: () => this.stepLevel(5, true) },
       { label: "Mental state", value: () => { if (!this.mental) return "—"; const s = this.mental.getState(); return `${s.label} (${s.score > 0 ? "+" : ""}${s.score})`; }, left: () => this.stepMental(-10), right: () => this.stepMental(10), enter: () => this.stepMental(0, true) },
+      { label: "Horror test", value: () => HORROR[this.hSel], left: () => { this.hSel = (this.hSel + HORROR.length - 1) % HORROR.length; }, right: () => { this.hSel = (this.hSel + 1) % HORROR.length; }, enter: () => this.mental && this.mental.debugEvent(HORROR[this.hSel]) },
       { label: "Weather", value: () => (this.sky ? this.sky.weatherName : "—"), left: () => this.stepWeather(-1), right: () => this.stepWeather(1), enter: () => this.stepWeather(1) },
       { label: "Time of day", value: () => (this.getClock ? this.getClock() : "—"), left: () => this.advanceTime && this.advanceTime(-120), right: () => this.advanceTime && this.advanceTime(120), enter: () => this.advanceTime && this.advanceTime(120) },
       { label: "Rapid fire (pistol)", value: () => (this.flags.rapid ? "On" : "Off"), toggle: "rapid" },

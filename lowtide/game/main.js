@@ -110,7 +110,10 @@ export async function start(o) {
   const input = new Input(renderer.domElement);
   const rig = new CamRig(camera, world, player.yaw);
   const hud = new Hud(o.hud, world, o.sfx);
-  player.onStep = (n, surface) => o.sfx && (surface === "water" ? o.sfx.splash && o.sfx.splash(6 - n * 3) : o.sfx.step && o.sfx.step(0.45 + n * 0.55, surface));
+  player.onStep = (n, surface) => {
+    if (surface !== "water" && mental) mental.onStep();   // something may be walking in step with you
+    if (o.sfx) surface === "water" ? o.sfx.splash && o.sfx.splash(6 - n * 3) : o.sfx.step && o.sfx.step(0.45 + n * 0.55, surface);
+  };
   player.onLand = (v) => o.sfx && o.sfx.step && o.sfx.step(Math.min(1.4, v / 6), player.surface);
   // the water: a plunge going in, strokes while swimming, a splash climbing out; a tip the first time
   player.onPlunge = (k) => { if (o.sfx && o.sfx.plunge) o.sfx.plunge(0.25 + k * 0.5); if (rig) rig.shake = Math.max(rig.shake || 0, k * 0.4); };
@@ -717,7 +720,7 @@ export async function start(o) {
     rig.update(dt, input, player); interiors.watchCam(camera, dt); homeLife.cam(camera, dt);
     syncAtmosphere(dt, indoors);
     feel.update(dt);
-    mental.update(dt, { indoors, paused: !input.locked || life.down || menuNow || homeLife.active || interiors.watching || interiors.grabbing, inCar });
+    mental.update(dt, { indoors, paused: !input.locked || life.down || menuNow || homeLife.active || interiors.watching || interiors.grabbing, inCar, night: sky.nightFactor || 0, swimming: !!player.swim });
     hud.update(player, rig.yaw);
     if (player.swim && !inCar) {
       hud.tipOnce("swim", "Swimming. {Shift} swims faster. {Space} at a wall or a pool edge climbs out.");
