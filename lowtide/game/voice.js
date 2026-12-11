@@ -204,7 +204,7 @@ export function makeVoice(sfx) {
         { variant, pitch, speed, amplitude: 115, wordgap: 3 + ((R() * 3) | 0) },
         1, 0,
         (pcm, rate) => {
-          const played = sfx.pcm(pcm, rate, 0.92, 0, pan, { hallucination: true, depth });
+          const played = sfx.pcm(pcm, rate, 0.92 * ((opt && opt.vol) || 1), 0, pan, { hallucination: true, depth });
           if (played && onPlay) onPlay();
         });
       return true;

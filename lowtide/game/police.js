@@ -1249,6 +1249,7 @@ export class Police {
       if (goal) {
         const gx = goal.x - g.position.x, gz = goal.z - g.position.z, gd = Math.hypot(gx, gz) || 1, step = Math.min(gd, speed * dt);
         const q = { x: g.position.x + gx / gd * step, z: g.position.z + gz / gd * step }; this.world.grid.resolve(q, 0.3, g.position.y + 0.2, 1.6);
+        { const wq = this.world.waterAt && this.world.waterAt(q.x, q.z); if (wq && wq.y - wq.bed > 0.9) { q.x = g.position.x; q.z = g.position.z; } }   // people stop at the water's edge (they don't swim)
         pd.vx = (q.x - g.position.x) / Math.max(dt, 1e-4); pd.vz = (q.z - g.position.z) / Math.max(dt, 1e-4);
         g.position.set(q.x, this.world.heightAt(q.x, q.z), q.z);
         if (!aiming) face = Math.atan2(gx, gz);

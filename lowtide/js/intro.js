@@ -96,18 +96,18 @@
     var r = el.wm.getBoundingClientRect();   // the streak runs through the middle of the letters
     el.streak.style.top = (r.top + r.height * 0.52) + "px";
 
-    // in the dark: the line opens slowly, then races out to the edges and blows out on the hit
+    // in the dark: the line opens slowly, then races out to the edges and fades on the hit (no blow-out flash)
     track(el.streak, [
       { t: c.flare, opacity: 0, transform: "scale(.04,1)", easing: "cubic-bezier(.55,0,.85,.35)" },
       { t: s - 0.03, opacity: 1, transform: "scale(1,1)", easing: "linear" },
-      { t: s, opacity: 1, transform: "scale(1.08,2.6)", easing: E.out },
+      { t: s, opacity: 0.7, transform: "scale(1.04,1.2)", easing: E.out },
       { t: s + 0.6, opacity: 0, transform: "scale(1.2,.6)" }
     ]);
 
-    // the hit: a hard cut in, over-exposed and split for a few frames, a small kick and shake
+    // the hit: a hard cut in, a touch bright and split for a few frames, a small kick and shake (no flash)
     play(el.kick, [{ opacity: 0 }, { opacity: 1 }], 1, s, "linear");
     track(el.kick, [
-      { t: s, transform: "scale(1.035)", filter: "brightness(2.3) blur(1.6px) drop-shadow(6px 0 0 rgba(255,70,40,.5)) drop-shadow(-6px 0 0 rgba(70,200,255,.42))", easing: E.out },
+      { t: s, transform: "scale(1.035)", filter: "brightness(1.18) blur(1px) drop-shadow(4px 0 0 rgba(255,70,40,.35)) drop-shadow(-4px 0 0 rgba(70,200,255,.3))", easing: E.out },
       { t: s + 0.16, transform: "scale(1.012)", filter: "brightness(1.22) blur(0px) drop-shadow(1px 0 0 rgba(255,70,40,.12)) drop-shadow(-1px 0 0 rgba(70,200,255,.1))", easing: E.out },
       { t: s + 0.8, transform: "scale(1)", filter: "brightness(1) blur(0px) drop-shadow(0px 0 0 rgba(255,70,40,0)) drop-shadow(0px 0 0 rgba(70,200,255,0))" }
     ]);
@@ -153,7 +153,7 @@
     play(el.credit, [{ opacity: 0.86 }, { opacity: 0 }], 700, C.creditOut, E.in, "forwards");
     logoReveal(C.hit);
     play(el.sea, [{ transform: "scale(1.045)" }, { transform: "scale(1)" }], 1500, C.hit, E.out, "forwards");
-    cue(C.hit, function () { S.flash(); state = "title"; });
+    cue(C.hit, function () { state = "title"; });   // no flash on the drop (Weston, Dec 11): the punch-in carries it
     tagIn(C.tagline, 1600);
     pressIn(C.press);
   }
@@ -293,7 +293,7 @@
     if (Math.abs(d) > 0.12) v.currentTime = want; else v.playbackRate = 1 + Math.max(-0.05, Math.min(0.05, d));
     requestAnimationFrame(filmTick);
   }
-  // the drop: the cut to the live title is hidden under a flash and a camera punch
+  // the drop: the cut to the live title is hidden under a short dip from dark and a camera punch (no white flash)
   function toTitleFromFilm() {
     state = "title-in"; clearAll(false);
     filmed = true; el.title.classList.add("filmed");
@@ -301,7 +301,7 @@
     T0 = clock();
     show("title"); placeLogo();
     V.intro.pause();
-    play(el.flash, [{ opacity: 0.55 }, { opacity: 0 }], 900, 0, E.out, "forwards");
+    play(el.flash, [{ opacity: 0.6 }, { opacity: 0 }], 650, 0, E.out, "forwards");
     play(V.bg, [{ transform: "scale(1.045)" }, { transform: "scale(1)" }], 1500, 0, E.out, "forwards");
     logoReveal(0); tagIn(1.75, 1700); pressIn(3.0);
     cue(0.05, function () { state = "title"; });

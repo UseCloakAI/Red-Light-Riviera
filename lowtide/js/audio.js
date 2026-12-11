@@ -1306,6 +1306,23 @@
       var n = noise("white", t, 0.25), bp = F("bandpass", 2200, 0.7), g = G(0); perc(g, t, 0.003, 0.22 * v, 0.16); chain(n, bp, g, p);
       for (var i = 0; i < 3; i++) { var at = t + 0.02 + rnd() * 0.08, o = O("sine", 900 + rnd() * 900, at), og = G(0); o.frequency.exponentialRampToValueAtTime(1800 + rnd() * 800, at + 0.04); perc(og, at, 0.002, 0.05 * v, 0.04); chain(o, og, p); o.start(at); o.stop(at + 0.06); }
     },
+    // a body or a car going into water: a deep plop, a wash, then bubbles (size 0..1: a jump in to a car)
+    plunge: function (size) {
+      if (!ctx) return; var t = now(), s = Math.max(0.2, Math.min(1, size || 0.5));
+      var n = noise("white", t, 1.2), lp = F("lowpass", 1500 - s * 800, 0.6), g = G(0); perc(g, t, 0.004, 0.3 * s + 0.08, 0.45 + s * 0.7); chain(n, lp, g, B.sfx);
+      var o = O("sine", 150 - s * 70, t), og = G(0); o.frequency.exponentialRampToValueAtTime(46, t + 0.35); perc(og, t, 0.003, 0.24 * s + 0.04, 0.3); chain(o, og, B.sfx); o.start(t); o.stop(t + 0.5);
+      for (var i = 0; i < 4 + s * 7; i++) { var at = t + 0.15 + rnd() * (0.5 + s), b = O("sine", 300 + rnd() * 500, at), bg = G(0); b.frequency.exponentialRampToValueAtTime(700 + rnd() * 600, at + 0.05); perc(bg, at, 0.002, 0.03, 0.05); chain(b, bg, B.sfx); b.start(at); b.stop(at + 0.08); }
+    },
+    // one swim stroke: a soft wash
+    stroke: function (vol) {
+      if (!ctx) return; var t = now(), v = vol || 0.6;
+      var n = noise("white", t, 0.4), bp = F("bandpass", 800 + rnd() * 500, 0.8), g = G(0); perc(g, t, 0.05, 0.05 * v, 0.3); chain(n, bp, g, P((rnd() - 0.5) * 0.3), B.sfx);
+    },
+    // under water: a few slow bubbles rising past the ears
+    bubbles: function (n) {
+      if (!ctx) return; var t = now();
+      for (var i = 0; i < (n || 3); i++) { var at = t + rnd() * 0.6, b = O("sine", 220 + rnd() * 260, at), bg = G(0), lp = F("lowpass", 900); b.frequency.exponentialRampToValueAtTime(520 + rnd() * 300, at + 0.09); perc(bg, at, 0.004, 0.05, 0.09); chain(b, lp, bg, B.sfx); b.start(at); b.stop(at + 0.12); }
+    },
     // the log: two hollow wooden knocks, "tung, tung"
     tung: function (dist, pan) {
       if (!ctx) return; var t = now(), v = 1 / (1 + (dist || 0) / 10), p = P(pan || 0); p.connect(B.sfx); send(p, street(), 0.15);
@@ -1651,7 +1668,7 @@
         return;
       }
       // negative ding: scale horror with severity (1 = mild, 2 = moderate, 3 = severe violin screech, 4 = extreme shriek)
-      if (sev >= 3) duck(sev >= 4 ? 2.2 : 1.4, sev >= 4 ? 0.32 : 0.48);
+      if (sev >= 4) duck(1.6, 0.45);
       // 1. dark sub-bass drop / dread pulse
       var subDur = 0.65 + sev * 0.32;
       var sub = O("sine", 62 - sev * 5, t), sg = G(0);
@@ -1672,14 +1689,9 @@
         o.start(t); o.stop(t + d + 0.05);
       });
 
-      // 3. severe & extreme: piercing horror violin screeches (Psycho / Silent Hill bowed harmonics)
-      if (sev >= 3) {
-        var voices = sev >= 4 ? [
-          { f0: 1480, f1: 1760, delay: 0.0, dur: 1.45, pan: -0.55, amp: 0.11 },
-          { f0: 1568, f1: 1410, delay: 0.03, dur: 1.55, pan: 0.5, amp: 0.105 },
-          { f0: 2217, f1: 2489, delay: 0.14, dur: 1.35, pan: -0.25, amp: 0.085 },
-          { f0: 2093, f1: 1865, delay: 0.22, dur: 1.65, pan: 0.35, amp: 0.08 }
-        ] : [
+      // 3. only the worst acts: a short bowed screech (kept rare so it still lands)
+      if (sev >= 4) {
+        var voices = [
           { f0: 1397, f1: 1568, delay: 0.0, dur: 1.05, pan: -0.35, amp: 0.095 },
           { f0: 1480, f1: 1319, delay: 0.04, dur: 1.15, pan: 0.35, amp: 0.085 }
         ];
@@ -1696,7 +1708,7 @@
           var bp = F("bandpass", 2300 + rnd() * 600, 3.6);
           var hp = F("highpass", 900);
           var g = G(0), p = P(vc.pan);
-          var peak = vc.amp * (1 + dread * 0.45);
+          var peak = vc.amp * 0.7 * (1 + dread * 0.3);
           g.gain.setValueAtTime(0.0001, t0);
           g.gain.linearRampToValueAtTime(peak, t0 + 0.045);
           g.gain.linearRampToValueAtTime(peak * 0.62, t0 + d * 0.42);
@@ -1707,12 +1719,12 @@
         // rosin bow-scrape & metallic horror noise burst
         var sc = noise("white", t, sev >= 4 ? 0.95 : 0.6), sbp = F("bandpass", 3400, 5.5), scg = G(0);
         sbp.frequency.exponentialRampToValueAtTime(1600, t + (sev >= 4 ? 0.9 : 0.55));
-        scg.gain.setValueAtTime(0.0001, t); scg.gain.linearRampToValueAtTime((sev >= 4 ? 0.14 : 0.085) * (1 + dread * 0.4), t + 0.03);
+        scg.gain.setValueAtTime(0.0001, t); scg.gain.linearRampToValueAtTime(0.085 * (1 + dread * 0.3), t + 0.03);
         scg.gain.exponentialRampToValueAtTime(0.0001, t + (sev >= 4 ? 0.92 : 0.58));
         chain(sc, sbp, scg, B.sfx); send(scg, hall, 0.4);
       }
       // 4. extreme or deeply fractured mind: haunting heartbeat double-thud tail
-      if (sev >= 4 || (sev >= 3 && dread > 0.45)) {
+      if (sev >= 4) {
         [0.42, 0.68].forEach(function (off, i) {
           var hb = O("sine", i ? 48 : 56, t + off), hbg = G(0);
           hb.frequency.exponentialRampToValueAtTime(28, t + off + 0.22);
@@ -1720,6 +1732,42 @@
           chain(hb, hbg, B.sfx); hb.start(t + off); hb.stop(t + off + 0.26);
         });
       }
+    },
+    // "pssst": someone right by one ear trying to get your attention. A lip pop, then a hiss, dry and close with a little room behind it
+    psst: function (pan, vol, twice) {
+      if (!ctx) return; var t = now(), v = vol || 0.6, p = P(Math.max(-0.95, Math.min(0.95, pan || 0)));
+      chain(p, B.sfx); send(p, hall, 0.22);
+      var one = function (t0, k) {
+        var pp = noise("white", t0, 0.03), pb = F("bandpass", 900, 1.2), pg = G(0); perc(pg, t0, 0.001, 0.05 * v * k, 0.018); chain(pp, pb, pg, p);
+        var d = 0.42 + rnd() * 0.22, s = noise("white", t0 + 0.035, d + 0.1), hp = F("highpass", 3600), bp = F("bandpass", 5600 + rnd() * 900, 1.4), sg = G(0);
+        sg.gain.setValueAtTime(0.0001, t0 + 0.035); sg.gain.linearRampToValueAtTime(0.07 * v * k, t0 + 0.09);
+        sg.gain.linearRampToValueAtTime(0.05 * v * k, t0 + 0.035 + d * 0.7); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.035 + d);
+        chain(s, hp, bp, sg, p);
+      };
+      one(t, 1); if (twice) one(t + 0.95 + rnd() * 0.3, 0.8);
+    },
+    // a footstep that isn't yours: muffled, a few metres behind, with the street around it
+    ghostStep: function (vol, pan) {
+      if (!ctx) return; var t = now(), v = vol || 0.4, p = P(Math.max(-0.9, Math.min(0.9, pan || 0)));
+      chain(p, B.sfx); send(p, hall, 0.35);
+      var n = noise("white", t, 0.09), hp = F("highpass", 120), lp = F("lowpass", 760, 0.7), g = G(0);
+      perc(g, t, 0.003, 0.085 * v, 0.07); chain(n, hp, lp, g, p);
+      var o = O("sine", 78, t), og = G(0); perc(og, t, 0.003, 0.06 * v, 0.06); chain(o, og, p); o.start(t); o.stop(t + 0.12);
+    },
+    // slow dread: a low swell you feel more than hear, when you notice something you shouldn't
+    dreadSwell: function (k) {
+      if (!ctx) return; var t = now(), a = Math.max(0.2, Math.min(1, k || 0.5)), d = 4.2;
+      var s = O("sine", 41, t), sg = G(0); s.frequency.linearRampToValueAtTime(36, t + d);
+      sg.gain.setValueAtTime(0.0001, t); sg.gain.linearRampToValueAtTime(0.12 * a, t + d * 0.55); sg.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      chain(s, sg, B.sfx); s.start(t); s.stop(t + d + 0.05);
+      var n = noise("brown", t, d), lp = F("lowpass", 180, 0.8), ng = G(0);
+      ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(0.09 * a, t + d * 0.6); ng.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      chain(n, lp, ng, B.sfx);
+      [233.1, 246.9].forEach(function (f, i) {   // two cold tones a semitone apart, barely there
+        var o = O("triangle", f, t + 0.6), g = G(0), pp = P(i ? 0.4 : -0.4);
+        g.gain.setValueAtTime(0.0001, t + 0.6); g.gain.linearRampToValueAtTime(0.012 * a, t + 2.4); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+        chain(o, g, pp, B.sfx); send(g, hall, 0.6); o.start(t + 0.6); o.stop(t + d + 0.05);
+      });
     },
     // eerie sting when a 3D hallucination figure glitches and vanishes as you look at it
     hallucinationSting: function (intensity, pan) {
