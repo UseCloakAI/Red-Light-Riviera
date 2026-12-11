@@ -25,6 +25,7 @@ a missing light model to Reflex.
   (`--resume runs/light/ckpt.pt` to continue). Logs to `log.jsonl`.
 - `export.py` — `python3 export.py runs/light/ckpt.pt ../../lowtide/lge/pulse/instinct-light.json --onnx light.onnx`
   (JSON for the game, ONNX with the normalizer folded in for other engines).
+- `eval.py` — share of 10 s episodes that end on their feet, brain vs no brain: `python3 eval.py runs/light/ckpt.pt --hits 1.0`
 - `ref_run.py` + `check.mjs` — run the same model in Python and on the real `rig.js` in Node and
   compare; also times the network and a full ragdoll second with and without the brain:
   `python3 ref_run.py runs/light/ckpt.pt /tmp/ref.json && node --import ./three-loader.mjs check.mjs ../../lowtide/lge/pulse/instinct-light.json /tmp/ref.json`
