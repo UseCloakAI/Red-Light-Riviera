@@ -4,11 +4,12 @@
 import fs from "node:fs";
 import * as THREE from "three";
 import { Ragdoll, RAG_PTS } from "../../lowtide/game/rig.js?v=dev";
-import { Model, Instinct } from "../../lowtide/game/pulse/instinct.js?v=dev";
+import { Model, Instinct } from "../../lowtide/lge/pulse/instinct.js?v=dev";
 
 const world = { heightAt: () => 0, grid: { resolve() {} } };
 export function makeRag(P0) {
   const r = Object.create(Ragdoll.prototype);
+  r.iter = Number(process.env.ITER || 8); r.ctl = null;
   r.w = world; r.t = 0; r.sleep = 0; r.acc = 0; r.writhing = false; r.beh = null; r.gY = 0;
   r.p = P0.map((q) => new THREE.Vector3(...q)); r.o = r.p.map((p) => p.clone());
   const MASS = { hips: 9.0, spine: 6.5, chest: 7.5, neck: 3.0, top: 4.5, shL: 2.2, shR: 2.2, elL: 1.4, elR: 1.4, haL: 0.65, haR: 0.65, thL: 5.0, thR: 5.0, knL: 3.0, knR: 3.0, anL: 1.2, anR: 1.2, toL: 0.4, toR: 0.4 };

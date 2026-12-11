@@ -175,7 +175,7 @@ export function motel(kit, F, W, D, R, o = {}) {
   for (const au of [W * 0.3, W * 0.62]) F.box(B.concrete, B.roof, au, au + 1.6, v0 + 4, v0 + 5.2, H + 0.7, H + 1.6, C("#a8a59e"), C("#6a6660"), 4, 4);
   // lit courtyard pool in the front lot, with coping and a diving board
   const pu0 = W * 0.52, pu1 = Math.min(W - 3, pu0 + 10), pv0 = 5, pv1 = Math.max(pv0 + 5, v0 - 6);
-  const pool = (pu1 - pu0 > 5 && pv1 - pv0 > 4) ? { u0: pu0, u1: pu1, v0: pv0, v1: pv1 } : null;
+  const pool = (pu1 - pu0 > 5 && pv1 - pv0 > 4) ? { u0: pu0, u1: pu1, v0: pv0, v1: pv1, y: 0.19 } : null;
   if (pool) {
     F.skirt(B.concrete, pool.u0 - 0.5, pool.u1 + 0.5, pool.v0 - 0.5, pool.v1 + 0.5, sk);
     F.slab(B.concrete, B.concrete, pool.u0 - 0.5, pool.u1 + 0.5, pool.v0 - 0.5, pool.v1 + 0.5, 0, 0.18, C("#c4bcb0"));

@@ -11,9 +11,9 @@ takes over. Two sizes:
 | `heavy` | 148-256-256-256-16 ELU, tanh out | ~170 k | everything stronger |
 
 Decides at 30 Hz (every 3rd physics substep at 90 Hz). Runtime is plain synchronous JS in
-`lowtide/game/pulse/instinct.js` (no ONNX Runtime download, no async). Models ship as
-`lowtide/game/pulse/instinct-<light|heavy>.json`. The player picks it in Settings > Ragdoll engine
-(`ragdoll`: `reflex` default, `auto`, `light`, `heavy`); a missing heavy model falls back to light,
+`lowtide/lge/pulse/instinct.js` (no ONNX Runtime download, no async). Models ship as
+`lowtide/lge/pulse/instinct-<light|heavy>.json`. The player picks it in Settings > Ragdolls
+(`ragdoll`: `on` = Pulse Reflex default, `auto`, `light`, `heavy`, `off` = Classic); a missing heavy model falls back to light,
 a missing light model to Reflex.
 
 ## Files
@@ -23,11 +23,11 @@ a missing light model to Reflex.
   model, injuries (per limb group, pain, blood loss), curriculum on hit strength.
 - `train.py` — PPO on CPU (torch). `python3 train.py light --minutes 70 --out runs/light`
   (`--resume runs/light/ckpt.pt` to continue). Logs to `log.jsonl`.
-- `export.py` — `python3 export.py runs/light/ckpt.pt ../../lowtide/game/pulse/instinct-light.json --onnx light.onnx`
+- `export.py` — `python3 export.py runs/light/ckpt.pt ../../lowtide/lge/pulse/instinct-light.json --onnx light.onnx`
   (JSON for the game, ONNX with the normalizer folded in for other engines).
 - `ref_run.py` + `check.mjs` — run the same model in Python and on the real `rig.js` in Node and
   compare; also times the network and a full ragdoll second with and without the brain:
-  `python3 ref_run.py runs/light/ckpt.pt /tmp/ref.json && node --import ./three-loader.mjs check.mjs ../../lowtide/game/pulse/instinct-light.json /tmp/ref.json`
+  `python3 ref_run.py runs/light/ckpt.pt /tmp/ref.json && node --import ./three-loader.mjs check.mjs ../../lowtide/lge/pulse/instinct-light.json /tmp/ref.json`
 
 ## Interface (what the brain sees and does)
 - Observation (148): 19 point positions and velocities in the hips' heading frame, pelvis and ribcage

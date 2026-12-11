@@ -101,6 +101,7 @@ export function playerHouse(kit, F, W, D, R, o = {}) {
     F.box(B.concrete, B.concrete, ppu0, ppu1, ppv0, ppv1, pyMin - 0.4, pTop, C("#D2CBBE"), C("#D2CBBE"), 4, 4);
     F.top(B.water, pool.u0, pool.u1, pool.v0, pool.v1, pTop + 0.04, C("#ffffff"), 4);
     platforms.push([ppu0, ppu1, ppv0, ppv1, pTop]);
+    pool.y = pTop + 0.04;   // the water surface, for swimming (world.waterAt)
   }
   return {
     h: H + 2.6, pool: pool.v1 - pool.v0 > 2.5 ? pool : null, yard: true, solid, platforms,

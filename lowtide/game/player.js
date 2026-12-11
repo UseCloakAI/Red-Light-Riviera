@@ -66,6 +66,8 @@ function makeFigure() {
 }
 
 const WALK = 2.0, RUN = 5.0, SPRINT = 7.4, JUMP = 5.0, GRAV = 18, R = 0.32, TALL = 1.8;
+// swimming: feet this far under the surface keeps the head and shoulders out; wading below this depth
+const SWIM = 1.6, SWIM_FAST = 2.8, FLOAT = 1.3, WADE = 0.45;
 const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /* ---------- controller ---------- */
@@ -91,8 +93,16 @@ export class Player {
     this.sprinting = wl > 0 && !aiming && !this.burden && !this.bag && input.down("ShiftLeft", "ShiftRight");   // the heist bag: no running with it
     // burden: a body over the shoulder (carry.js) slows you to a heavy trudge
     const pace = stick > 0.02 ? WALK * Math.min(1, 0.45 + stick / 0.35 * 0.55) + (RUN - WALK) * THREE.MathUtils.clamp((stick - 0.35) / 0.5, 0, 1) : RUN;
-    const target = (wl ? (aiming ? 2.3 * Math.max(0.5, stick || 1) : this.sprinting ? SPRINT : input.down("AltLeft", "ControlLeft") ? WALK : pace) : 0) * (this.burden ? 0.55 : this.bag ? 0.88 : 1);
-    const acc = this.ground ? (target > this.speed ? 22 : 30) : 4;
+    // water here: the sea, the marina, a pool (null on dry land)
+    const wt = this.w.waterAt ? this.w.waterAt(this.pos.x, this.pos.z) : null;
+    const deep = wt ? wt.y - wt.bed : 0, wasSwim = this.swim;
+    this.swim = !!wt && deep > FLOAT + 0.15 && this.pos.y <= wt.y - FLOAT + 0.35 && !this.burden;
+    this.wade = !this.swim && wt && this.ground ? THREE.MathUtils.clamp((wt.y - this.pos.y - 0.15) / (FLOAT - 0.15), 0, 1) : 0;
+    if (this.swim) this.sprinting = wl > 0 && input.down("ShiftLeft", "ShiftRight");
+    let target = (wl ? (aiming ? 2.3 * Math.max(0.5, stick || 1) : this.sprinting ? SPRINT : input.down("AltLeft", "ControlLeft") ? WALK : pace) : 0) * (this.burden ? 0.55 : this.bag ? 0.88 : 1);
+    if (this.swim) target = wl ? (this.sprinting ? SWIM_FAST : SWIM * Math.max(0.5, stick || 1)) : 0;
+    else if (this.wade > 0) target *= 1 - this.wade * 0.6;   // wading: the water drags at your legs
+    const acc = this.swim ? 3.2 : this.ground ? (target > this.speed ? 22 : 30) : 4;
     const k = 1 - Math.exp(-acc * dt * 0.35);
     this.vel.x += (wx * target - this.vel.x) * k; this.vel.z += (wz * target - this.vel.z) * k;
     this.speed = Math.hypot(this.vel.x, this.vel.z);
@@ -104,21 +114,53 @@ export class Player {
       this.lean += (THREE.MathUtils.clamp(-d * 0.6, -0.25, 0.25) * (this.speed / SPRINT) - this.lean) * Math.min(1, dt * 8);
     } else this.lean *= 1 - Math.min(1, dt * 8);
 
-    if (this.ground && !this.burden && input.down("Space") && !this._jumpHeld) { this.vel.y = JUMP; this.ground = false; }
+    const jumpNow = input.down("Space") && !this._jumpHeld;
+    if (this.ground && !this.swim && !this.burden && jumpNow && this.wade < 0.6) { this.vel.y = JUMP; this.ground = false; }
     this._jumpHeld = input.down("Space");
-    this.vel.y -= GRAV * dt;
-
     const p = this.pos;
+    if (this.swim) {
+      // afloat: the water holds you at the surface, with a slow bob; a fall in sinks you a little first
+      this.swimT = (this.swimT || 0) + dt;
+      const want = wt.y - FLOAT + Math.sin(this.swimT * 2.1) * 0.05;
+      this.vel.y += ((want - p.y) * 9 - this.vel.y * 4.5) * dt;
+      // out past the edge of the map: a current turns you back toward the island
+      if (wt.far > 0) { const l = Math.hypot(p.x, p.z) || 1; this.vel.x -= p.x / l * wt.far * 6 * dt; this.vel.z -= p.z / l * wt.far * 6 * dt; this.farT = (this.farT || 0) + dt; }
+      if (jumpNow) this.climbOut();   // Space at a quay, a pool edge or a jetty: pull yourself out
+      if (this.speed > 0.3 && (this.strokeT = (this.strokeT || 0) - dt) <= 0) { this.strokeT = this.sprinting ? 0.55 : 0.85; if (this.onStroke) this.onStroke(this.sprinting ? 0.9 : 0.6); }
+    } else { this.vel.y -= GRAV * dt; this.swimT = 0; }
+    if (this.swim && !wasSwim && this.onPlunge && this._fallV > 2.5) this.onPlunge(Math.min(1, this._fallV / 14));
+    this._fallV = Math.max(0, -this.vel.y);
+
     p.x += this.vel.x * dt; p.z += this.vel.z * dt; p.y += this.vel.y * dt;
     this.w.grid.resolve(p, R, p.y + 0.35, TALL);
-    const g = this.w.heightAt(p.x, p.z);
-    if (p.y <= g + (this.ground ? 0.4 : 0)) {   // stick to the ground and step up curbs
+    const w2 = this.w.waterAt ? this.w.waterAt(p.x, p.z) : null;
+    // over water the floor is the bottom of it (a pool's deck reads as solid ground otherwise)
+    const g = w2 ? Math.min(this.w.heightAt(p.x, p.z), w2.bed) : this.w.heightAt(p.x, p.z);
+    if (this.swim && w2 && p.y > g + 0.05) { this.ground = false; }
+    else if (p.y <= g + (this.ground ? 0.4 : 0)) {   // stick to the ground and step up curbs
       if (!this.ground && this.vel.y < -6 && this.onLand) this.onLand(-this.vel.y);
       p.y = g; this.vel.y = Math.max(0, this.vel.y); this.ground = this.vel.y === 0;
       if (this.vel.y > 0) this.ground = false;
     } else this.ground = false;
-    this.surface = this.w.districtAt(p.x, p.z) === "pier" ? "wood" : g < -0.01 ? "sand" : "stone";
+    this.surface = w2 ? "water" : this.w.districtAt(p.x, p.z) === "pier" ? "wood" : g < -0.01 ? "sand" : "stone";
     this.animate(dt);
+  }
+  // swimming, at a wall: if there's dry footing just ahead and not too high, climb up onto it
+  climbOut() {
+    const p = this.pos, fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), wt = this.w.waterAt(p.x, p.z);
+    if (!wt) return false;
+    for (const d of [0.9, 1.4, 2.0]) {
+      const x = p.x + fx * d, z = p.z + fz * d;
+      if (this.w.waterAt(x, z)) continue;
+      const h = this.w.heightAt(x, z);
+      if (h - wt.y > 2.3 || h < wt.y - 0.3) return false;
+      const q = new THREE.Vector3(x, h, z); this.w.grid.resolve(q, R, h + 0.35, TALL);
+      if (Math.hypot(q.x - x, q.z - z) > 0.05) continue;   // something in the way up there
+      p.set(x, h, z); this.vel.set(fx * 1.2, 0, fz * 1.2); this.swim = false; this.ground = true;
+      if (this.onClimb) this.onClimb();
+      return true;
+    }
+    return false;
   }
   rig(scene, { scene: obj, clips }) {
     this.model = obj;
@@ -146,10 +188,13 @@ export class Player {
     if (v > 0.4 && this.ground && (crossed(this.lastPh, ph, 0.02) || crossed(this.lastPh, ph, 0.52)) && this.onStep) this.onStep(Math.min(1, v / SPRINT), this.surface);
     this.lastPh = ph;
     this.model.position.copy(this.pos);
-    this.model.rotation.set(0, this.yaw, this.lean * 0.6);
+    // in the water: lie forward into a stroke when moving, upright and treading when still
+    if (this.swimLay > 0.01) { this.model.position.y += this.swimLay * 0.85; }
+    this.model.rotation.set(this.swimLay * 1.15, this.yaw, this.lean * 0.6, "YXZ");
     if (this.afterPose) { this.model.updateMatrixWorld(true); this.afterPose(dt); }
   }
   animate(dt) {
+    this.swimLay = (this.swimLay || 0) + (((this.swim ? (this.speed > 0.4 ? 1 : 0.25) : 0)) - (this.swimLay || 0)) * Math.min(1, dt * 4);
     if (this.mixer) return this.animateRig(dt);
     const F = this.fig, n = Math.min(1, this.speed / SPRINT), moving = this.speed > 0.25;
     const prev = Math.sin(this.phase);
@@ -170,8 +215,8 @@ export class Player {
     F.torso.rotation.x = 0.03 + n * 0.22 + (moving ? 0 : Math.sin(t * 1.6) * 0.012);
     F.torso.rotation.y = moving ? -sw * 0.12 * amp : 0;
     F.hips.position.y = 0.96 - n * 0.05 + (moving ? Math.abs(Math.cos(this.phase)) * (0.03 + n * 0.05) : Math.sin(t * 1.6) * 0.004);
-    F.root.position.copy(this.pos);
-    F.root.rotation.set(0, this.yaw, this.lean);
+    F.root.position.copy(this.pos); F.root.position.y += this.swimLay * 0.85;
+    F.root.rotation.set(this.swimLay * 1.15, this.yaw, this.lean, "YXZ");
   }
 }
 
@@ -265,7 +310,8 @@ export class CamRig {
     // footstep bob + landing spring (weighted, tuned for third person, quiet while aiming)
     const bobScale = (1 - this.aim * 0.88) * (this.shakeMul > 0 ? 1 : 0.22);
     if (!this.car) {
-      if (!player.ground) this._airVy = Math.min(this._airVy, player.vel.y);
+      if (player.swim) { this._airVy = 0; this._wasGround = true; }   // afloat: no landing dip when you climb out
+      else if (!player.ground) this._airVy = Math.min(this._airVy, player.vel.y);
       else {
         if (!this._wasGround && this._airVy < -1.8) {
           this.landVel -= Math.min(0.95, Math.max(0.16, -this._airVy * 0.085)) * (this.shakeMul > 0 ? 1 : 0.3);
@@ -298,7 +344,12 @@ export class CamRig {
     const carH = this.car ? ((this.car.m && this.car.m.cab ? this.car.m.cab.roof * 0.86 : 1.3) + 0.18) : 0;
     const carVib = this.car && this.shakeMul > 0 ? Math.sin(this.carVibT) * Math.min(0.012, Math.max(0, (Math.abs(this.car.speed || 0) - 20) * 0.0005)) : 0;
     const ax = this.car ? this.car.x : player.pos.x;
-    const ay = this.car ? (this.car.y || player.pos.y) + carH + carVib : player.pos.y + 1.54 - this.aim * 0.05 + bobY;
+    let ay = this.car ? (this.car.y || player.pos.y) + carH + carVib : player.pos.y + 1.54 - this.aim * 0.05 + bobY;
+    // swimming: the pivot rides a little above the waterline so you see the water ahead, not a wall of it
+    this.swimK = (this.swimK || 0) + ((!this.car && player.swim ? 1 : 0) - (this.swimK || 0)) * Math.min(1, dt * 3);
+    if (this.swimK > 0.01) ay += this.swimK * 0.55;
+    // a car gone under: keep watching from the surface
+    if (this.car && this.w.waterAt) { const wt = this.w.waterAt(this.car.x, this.car.z); if (wt && ay < wt.y + 0.6) ay = wt.y + 0.6; }
     const az = this.car ? this.car.z : player.pos.z;
     // clamp lookAhead against walls so pushing into a building NEVER pushes the pivot inside the wall!
     _tmpB.set(ax, ay, az);
@@ -389,6 +440,8 @@ export class CamRig {
       shR = n(fq * 0.8, 4.1) * amp * 0.022; shP = n(fq * 0.9, 2.6) * amp * 0.012;
       if (!this.bounds) this.w.grid.resolve(this.cam.position, wallPad * 0.85, this.cam.position.y - 0.18, 0.36);
     }
+    // never under the water's surface: the sea and pools are only drawn from above
+    if (this.w.waterAt) { const wt = this.w.waterAt(this.cam.position.x, this.cam.position.z); if (wt && this.cam.position.y < wt.y + 0.3) this.cam.position.y = wt.y + 0.3; }
     this.cam.lookAt(look);
     if (shP) this.cam.rotateX(shP);
     if (shR) this.cam.rotateZ(shR);

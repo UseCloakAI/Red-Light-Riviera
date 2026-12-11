@@ -36,6 +36,7 @@ import { PS1, configure, setPs1Grit, applyPS1, makeBlit, crunch } from "./ps1.js
 import { ROOMS_ON } from "./city/build.js?v=dev";
 import { Heist } from "./heist.js?v=dev";
 import { MentalState } from "./mental.js?v=dev";
+import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex active ragdolls (tier follows Graphics quality)
 
 // the player: custom low-poly PS1 character (game/human.js); Mixamo fallback only if something unexpected fails
 async function loadCharacter(params) {
@@ -110,8 +111,15 @@ export async function start(o) {
   const input = new Input(renderer.domElement);
   const rig = new CamRig(camera, world, player.yaw);
   const hud = new Hud(o.hud, world, o.sfx);
-  player.onStep = (n, surface) => o.sfx && o.sfx.step && o.sfx.step(0.45 + n * 0.55, surface);
+  player.onStep = (n, surface) => {
+    if (surface !== "water" && mental) mental.onStep();   // something may be walking in step with you
+    if (o.sfx) surface === "water" ? o.sfx.splash && o.sfx.splash(6 - n * 3) : o.sfx.step && o.sfx.step(0.45 + n * 0.55, surface);
+  };
   player.onLand = (v) => o.sfx && o.sfx.step && o.sfx.step(Math.min(1.4, v / 6), player.surface);
+  // the water: a plunge going in, strokes while swimming, a splash climbing out; a tip the first time
+  player.onPlunge = (k) => { if (o.sfx && o.sfx.plunge) o.sfx.plunge(0.25 + k * 0.5); if (rig) rig.shake = Math.max(rig.shake || 0, k * 0.4); };
+  player.onStroke = (v) => o.sfx && o.sfx.stroke && o.sfx.stroke(v);
+  player.onClimb = () => o.sfx && o.sfx.splash && o.sfx.splash(2);
   await step(0.82);
   // Stage 2: the people of Vela Keys
   let peds = null;
@@ -529,6 +537,7 @@ export async function start(o) {
     else if (q === "verylow") { tier = 2; fpsCap = perf.cap30 ? 30 : 0; crowd(3); }
     else { tier = perf.stage >= 3 ? 2 : perf.stage >= 2 ? 1 : 0; fpsCap = perf.stage >= 4 ? 30 : 0; crowd(perf.stage); }
     low = tier >= 1; veryLow = tier >= 2;
+    Pulse.setTier(tier);
     applyRes(); lowKit(tier);
   };
   SET.on((k, v, S) => {
@@ -713,8 +722,12 @@ export async function start(o) {
     rig.update(dt, input, player); interiors.watchCam(camera, dt); homeLife.cam(camera, dt);
     syncAtmosphere(dt, indoors);
     feel.update(dt);
-    mental.update(dt, { indoors, paused: !input.locked || life.down || menuNow || homeLife.active || interiors.watching || interiors.grabbing, inCar });
+    mental.update(dt, { indoors, paused: !input.locked || life.down || menuNow || homeLife.active || interiors.watching || interiors.grabbing, inCar, night: sky.nightFactor || 0, swimming: !!player.swim });
     hud.update(player, rig.yaw);
+    if (player.swim && !inCar) {
+      hud.tipOnce("swim", "Swimming. {Shift} swims faster. {Space} at a wall or a pool edge climbs out.");
+      if (player.farT > 0 && !player._farTold) { player._farTold = true; hud.tip("The current's too strong out here. It's turning you back.", 4200); }
+    } else if (player.farT) { player.farT = 0; player._farTold = false; }
     { const m = Math.hypot(player.pos.x - px0, player.pos.z - pz0); if (m < 20) stats[inCar ? "drive" : "foot"] += m; }
     draw(); work.ms += performance.now() - w0; work.n++;
     adapt(dt);

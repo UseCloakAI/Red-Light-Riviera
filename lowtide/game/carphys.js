@@ -312,7 +312,7 @@ export function ride(c, h, heightAt) {
   }
   c.wyP = c.wyP || [0, 0, 0, 0]; for (let i = 0; i < 4; i++) { c.wyP[i] = _gy[i]; c.bump[i] *= Math.exp(-h * 9); }
   if (c.airT > 0) {   // in the air: ballistic until the ground comes back up to meet it
-    c.vy -= G * h; c.y += c.vy * h; c.airT += h;
+    if (!c.wet) c.vy -= G * h; c.y += c.vy * h; c.airT += h;   // wet: in the water, vehicles.js sets the sink rate itself
     if (c.y <= gy) { landed = -c.vy; c.y = gy; c.hv -= Math.min(4, Math.max(0, -c.vy)) * 0.5; c.pv += (c.gp - gp) * 3; c.vy = 0; c.airT = 0; for (let i = 0; i < 4; i++) c.bump[i] = Math.min(1, landed / 6); }
     else { c.gp += (gp * 0.2 - c.gp) * h; for (let i = 0; i < 4; i++) c.wy[i] = c.y - 0.08; return 0; }
   } else {

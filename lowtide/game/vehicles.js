@@ -22,11 +22,13 @@ import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpee
 import { Damage, dmgOf } from "./cardamage.js?v=dev";
 import { Seats, person } from "./occupants.js?v=dev";
 import { Ragdoll } from "./rig.js?v=dev";
+import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex: a car hitting someone already in a ragdoll
 import { Boom } from "./boom.js?v=dev";
 
 const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
 const HZ = 120, REST = { thr: 0, brk: 0, steer: 0, hand: true, park: true }, COAST = { thr: 0, brk: 0.06, steer: 0, hand: false };
-const WRECK = { thr: 0, brk: 0.28, steer: 0, hand: false };   // a burnt-out shell: no handbrake, just dragging on its rims
+const WRECK = { thr: 0, brk: 0.28, steer: 0, hand: false };
+const FLOODED = { thr: 0, brk: 0.1, steer: 0, hand: false };   // the sea got in   // a burnt-out shell: no handbrake, just dragging on its rims
 const SHIRTS = [0x3a4a6a, 0x6a3a3a, 0x2f2f33, 0xd8d2c4, 0x4a6a4a, 0x8a6a3a, 0x5a4a6a, 0x7a8a9a, 0xa04a3a, 0x2a5a6a];
 const hash = (x, z) => { const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return s - Math.floor(s); };
 const seeded = (x, z) => { let k = 0; return () => hash(x + (k += 1.618), z - k * 0.7); };
@@ -78,7 +80,7 @@ export class Vehicles {
   }
   // a car's model, paint and physical state
   init(c, m, paint) {
-    c.i = this.nextI++; initPhys(c, m); c.paint = paint; c.health = c.health ?? 100; c.door = 0; c.hidden = false; c.dmg = null; c.stalled = false; c.pwr = 1; c.miss = 0; c.mods = null; c.factory = undefined;   // a fresh car: no garage work on it
+    c.i = this.nextI++; initPhys(c, m); c.paint = paint; c.health = c.health ?? 100; c.door = 0; c.hidden = false; c.dmg = null; c.stalled = false; c.flood = false; c.inWater = false; c.wet = false; c.pwr = 1; c.miss = 0; c.mods = null; c.factory = undefined;   // a fresh car: no garage work on it
     c.shirt = SHIRTS[(Math.random() * SHIRTS.length) | 0];
     return c;
   }
@@ -398,6 +400,7 @@ export class Vehicles {
           ctl = c.runaway.crashed ? { thr: 0, brk: 0.75, steer: 0 } : { thr: c.runaway.thr, brk: 0, steer: c.runaway.steer };
         } else if (c.occ && !c.occ.dead) ctl = { thr: 0, brk: c.stun > 0 ? 0.5 : 0.25, steer: 0 };
         else ctl = c.wreck ? WRECK : c.coast ? COAST : REST;
+        if (c.flood) ctl = FLOODED;   // water in the engine: nothing answers
         if (Math.abs(c.flip || 0) > 1.1) this.slide(c, h); else step(c, ctl, h, this.env);
         if (c !== this.car) c.brake = ctl.brk > 0.15;
       }
@@ -405,6 +408,7 @@ export class Vehicles {
     }
     for (const c of list) {
       if (c !== this.car && this.peds && Math.hypot(c.vx, c.vz) > 3) this.runDown(c, false);
+      this.water(c, dt);
       const land = ride(c, dt, this.world.heightAt);
       // rolling over in the air; on the ground it falls onto whichever is nearest: wheels, a side, or the roof (and stays there)
       // on its side or roof with you in it: hold the throttle (or rock the wheel) and it rolls back onto its wheels
@@ -433,6 +437,45 @@ export class Vehicles {
         c.restT = still ? c.restT + dt : 0;
         if (c.restT > 0.7 && c.dynT > 1) this.settle(c);
       }
+    }
+  }
+  /* the sea, the marina, a pool: a car that goes in floats for a few seconds (air in the cabin), then
+     sinks to the bottom; the water drags it to a stop and floods the engine for good. You, inside: once
+     the cabin goes under you're holding your breath, and then you drown. Get out ({E}) and swim up. */
+  water(c, dt) {
+    const wt = this.world.waterAt && this.world.waterAt(c.x, c.z);
+    const sub = wt ? wt.y - (c.y || 0) : 0, roof = c.m ? c.m.cab.roof : 1.5;
+    if (!wt || sub < 0.25) { c.wet = false; if (!wt) c.inWater = false; if (c === this.car) this.breath = 8; return; }
+    if (!c.inWater) {   // going in
+      c.inWater = true; c.floatT = 0;
+      const sp = Math.hypot(c.vx, c.vz, Math.min(0, c.vy || 0));
+      if (this.sfx.plunge) this.sfx.plunge(Math.min(1, 0.5 + sp / 20));
+      if (c === this.car && this.rig) this.rig.shake = Math.max(this.rig.shake || 0, Math.min(1, 0.3 + sp / 25));
+    }
+    c.floatT += dt;
+    // water over the intake: the engine's done
+    if (!c.flood && sub > 0.85) { c.flood = true; c.stalled = true; c.pwr = 0; }
+    // drag: the deeper it sits, the harder the water holds it
+    const k = Math.exp(-dt * (0.5 + 2.4 * Math.min(1, sub / 1.2)));
+    c.vx *= k; c.vz *= k; c.om *= k;
+    // afloat, then down: only while it's above the bottom (on the bed, the ground takes over)
+    if (c.y > wt.bed + 0.03) {
+      c.wet = true; c.airT = Math.max(c.airT || 0, 0.06);
+      const want = c.floatT < 3.2 ? THREE.MathUtils.clamp((wt.y - roof * 0.55 - c.y) * 2.2, -2.5, 1.2) : -0.8 - Math.min(0.6, (c.floatT - 3.2) * 0.15);
+      c.vy = (c.vy || 0) + (want - (c.vy || 0)) * Math.min(1, dt * 2.5);
+      c.flipV = (c.flipV || 0) * (1 - Math.min(1, dt * 3));
+      if (Math.random() < dt * 3 && this.sfx.bubbles && c === this.car) this.sfx.bubbles(2);
+    } else c.wet = false;
+    // you, in it
+    if (c === this.car) {
+      const under = wt.y - (c.y + roof * 0.7);
+      if (this.breath == null) this.breath = 8;
+      if (under > 0) {
+        if (!this.toldDrown) { this.toldDrown = true; if (this.hud && this.hud.notify) this.hud.notify("You're going under. Get out: {E}", 5000); }
+        this.breath -= dt;
+        if (this.breath < 0 && this.life && (this.drownT = (this.drownT || 0) - dt) <= 0) { this.drownT = 0.5; this.life.damage(9, { force: 0, cause: "drown" }); if (this.sfx.bubbles) this.sfx.bubbles(5); }
+      } else this.breath = Math.min(8, this.breath + dt * 2);
+      this.underK = THREE.MathUtils.clamp(under / 1.2, 0, 1);
     }
   }
   // on its roof (or side): it slides and scrapes to a stop
@@ -514,6 +557,9 @@ export class Vehicles {
 
   /* ---- the frame ---- */
   update(dt, input) {
+    // in a sunk car: the picture goes murky green-blue as the water closes over the windows
+    if (!this.uwEl && this.hud && this.hud.root) { const d = document.createElement("div"); d.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;transition:opacity .5s;background:radial-gradient(ellipse at 50% 42%,rgba(28,82,86,.38),rgba(4,24,30,.92))"; this.hud.root.appendChild(d); this.uwEl = d; }
+    { const uk = this.car && !this.act ? (this.underK || 0) : 0; if (this.uwEl && Math.abs(uk - (this._uk || 0)) > 0.02) { this._uk = uk; this.uwEl.style.opacity = uk.toFixed(2); } if (!this.car) { this.underK = 0; this.toldDrown = false; } }
     this.burn(dt); this.fall(dt); this.geyser(dt); this.boomFx(dt);
     if (this.damage) this.damage.update(dt, this.camera ? this.camera.position : null);
     for (const c of this.cars) if (c.obb && !c.obb.car) c.obb.car = c;
@@ -633,7 +679,9 @@ export class Vehicles {
     this.act = null; const P = this.player, g = this.player.model.position;
     P.pos.set(g.x, this.world.heightAt(g.x, g.z), g.z); P.yaw = this.player.model.rotation.y; P.vel.set(0, 0, 0); P.speed = 0;
     if (this.player.model) this.player.model.rotation.set(0, P.yaw, 0);
-    c.speed = 0; c.vx = c.vz = c.om = 0; c.door = 0;
+    c.door = 0;
+    if (c.inWater) { this.wake(c); return; }   // still going down: the water keeps working on it
+    c.speed = 0; c.vx = c.vz = c.om = 0;
     // a car left standing: solid again
     if (!c.obb) { c.obb = this.world.grid.obb(c.x, c.z, c.S.hw, c.S.hl, -c.a, (c.y || 0) + c.m.cab.roof); c.obb.car = c; }
   }
@@ -679,7 +727,7 @@ export class Vehicles {
     // the throttle is a key, but the foot isn't: it squeezes in over a fifth of a second and comes off quicker
     // (the brake pedal's pressure builds in the physics)
     let thr = 0;
-    if (this.leaving) { thr = 0; ctl.brk = 1; ctl.rev = false; if (sp < 0.6 && !(c.airT > 0)) { this.leaving = false; this.exit(); return true; } }
+    if (this.leaving) { thr = 0; ctl.brk = 1; ctl.rev = false; if ((sp < 0.6 && !(c.airT > 0)) || (c.inWater && sp < 2.5)) { this.leaving = false; this.exit(); return true; }   // in the water: the door opens as soon as it's slowed }
     else if (c.gear < 0) { ctl.rev = S || u < -0.5; thr = S ? aS : 0; ctl.brk = W ? aW : 0; if (W && u > -0.6) { ctl.rev = false; thr = aW; ctl.brk = 0; } }
     else { thr = W ? aW : 0; ctl.brk = S && u > 0.8 ? aS : 0; ctl.rev = S && u <= 0.8; if (ctl.rev) { thr = aS; ctl.brk = 0; } }
     ctl.thr = thr > ctl.thr ? Math.min(thr, ctl.thr + dt * 5) : Math.max(thr, ctl.thr - dt * 9);
@@ -727,15 +775,24 @@ export class Vehicles {
     const S = c.S, co = Math.cos(c.a), sn = Math.sin(c.a);
     if (this.peds.crush) this.peds.crush(c, byPlayer);   // anyone already on the ground goes under the tyres
     for (let i = 0; i < this.peds.peds.length; i++) {
-      const pd = this.peds.peds[i]; if (pd.dead || pd.down > 0 || pd.inCar || !pd.h.group.visible) continue;
-      const g = pd.h.group.position, rx = g.x - c.x, rz = g.z - c.z, lx = rx * co - rz * sn, lz = rx * sn + rz * co;
+      const pd = this.peds.peds[i]; if (pd.inCar || pd.carried || pd.stowedIn || !pd.h.group.visible) continue;
+      // someone already in a ragdoll (stumbling, bracing, getting up, down, dead): the car meets their body, not where
+      // they last stood. Only while the hips are above tyre height; lower down the tyres have them (peds.crush)
+      const rag = pd.rag; if (!rag && (pd.dead || pd.down > 0)) continue;
+      const g = rag ? rag.p[0] : pd.h.group.position, rx = g.x - c.x, rz = g.z - c.z, lx = rx * co - rz * sn, lz = rx * sn + rz * co;
+      if (rag && g.y - (c.y || 0) < 0.42) continue;
       if (Math.abs(lx) > S.hw + 0.25 || Math.abs(lz) > S.hl + 0.25) continue;
       if (pd.hitBy === c && performance.now() / 1000 - (pd.hitT || 0) < 1.5) continue; pd.hitBy = c; pd.hitT = performance.now() / 1000;
       const vx = c.vx + c.om * rz, vz = c.vz - c.om * rx, v = Math.hypot(vx, vz); if (v < 2) continue;
       // struck at the knees: the legs go, the body folds onto the bonnet (rig.js lets them land on the car)
       const dir = new THREE.Vector3(vx / v, 0.25, vz / v).normalize();
-      this.peds.damage(pd, { point: new THREE.Vector3(g.x, g.y + 0.45, g.z), dir, damage: v * 9, from: { x: c.x, z: c.z }, force: Math.min(11, v * 0.75), byPlayer, car: c, speed: v });
-      if (pd.rag) { pd.rag.carry(c); }
+      const at = rag ? new THREE.Vector3(g.x, Math.min(g.y, (c.y || 0) + 0.7), g.z) : new THREE.Vector3(g.x, g.y + 0.45, g.z);
+      this.peds.damage(pd, { point: at, dir, damage: v * 9, from: { x: c.x, z: c.z }, force: Math.min(11, v * 0.75), byPlayer, car: c, speed: v, zone: rag ? "chest" : undefined });
+      if (pd.rag) {
+        // into LGE: Pulse Reflex: the body takes the car's push, and whatever it was doing (balance, rise) turns into a fall
+        if (rag && !pd.dead) { pd.rag.impulse(at, dir, Math.min(11, v * 0.75), "pelvis"); if (Pulse.ctl(pd)) Pulse.drive(pd, { hard: v }); }
+        pd.rag.carry(c);
+      }
       c.vx *= 0.96; c.vz *= 0.96; if (this.sfx.impact) this.sfx.impact("flesh", 0, 0);
       this.peds.alarm(c.x, c.z, 35, true, "car");
       if (v > 5) this.hit(c, [g.x, g.z], [-vx / v, -vz / v], Math.min(v * 0.35, 5), null, (c.y || 0) + 0.7);

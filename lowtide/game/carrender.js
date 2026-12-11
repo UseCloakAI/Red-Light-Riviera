@@ -16,7 +16,7 @@ let _seat, _seatM;
 import { flat } from "./ps1.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
 
-const FINE = 0.3;
+const FINE = 0.3, NEAR = 32;   // NEAR: past this a car is drawn with its light model
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, "YXZ"), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _v = new THREE.Vector3(), _c = new THREE.Color();
 const _o = new THREE.Vector3(), _s2 = new THREE.Vector3(), _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere(), _w = new THREE.Matrix4(), _l = new THREE.Matrix4();
 
@@ -215,9 +215,12 @@ export class Fleet {
     const inst = (geo, mat, n, order = 0) => { const im = new THREE.InstancedMesh(geo, mat, n); im.frustumCulled = false; im.count = 0; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.renderOrder = order; scene.add(im); return im; };
     this.inst = inst;
     this.batches = MODELS.map((m) => {
+      // two looks a model: the whole car up close, a lighter one (same outline, fewer faces, no cabin) past NEAR m
       const G = buildModel(m, 0), body = join([G.body, G.door, G.door2]), glass = join([G.glass, G.doorGlass, G.doorGlass2]);
-      const b = { m, G, cap: 32, body: inst(body, bodyMaterial(true), 32), glass: inst(glass, this.glassMat, 32, 3), n: 0 };
-      b.body.setColorAt(0, _c.set(0xffffff)); b.body.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      const F = buildModel(m, 0, 1), bodyF = join([F.body, F.door, F.door2]), glassF = join([F.glass, F.doorGlass, F.doorGlass2]);
+      const bm = bodyMaterial(true);
+      const b = { m, G, cap: 32, capF: 32, body: inst(body, bm, 32), glass: inst(glass, this.glassMat, 32, 3), bodyF: inst(bodyF, bm, 32), glassF: inst(glassF, this.glassMat, 32, 3), n: 0, nF: 0 };
+      for (const k of ["body", "bodyF"]) { b[k].setColorAt(0, _c.set(0xffffff)); b[k].instanceColor.setUsage(THREE.DynamicDrawUsage); }
       return b;
     });
     this.byId = Object.fromEntries(this.batches.map((b) => [b.m.id, b]));
@@ -254,7 +257,7 @@ export class Fleet {
     this.shadows = inst(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shMat, 256, 1);
     this.meshes = this.meshList();
   }
-  meshList() { return [...this.batches.flatMap((b) => [b.body, b.glass]), ...Object.values(this.wheelSets).map((w) => w.im), this.shadows, this.brakes, this.inds, this.barR, this.barB, ...this.dummies.map((d) => d.im)]; }
+  meshList() { return [...this.batches.flatMap((b) => [b.body, b.glass, b.bodyF, b.glassF]), ...Object.values(this.wheelSets).map((w) => w.im), this.shadows, this.brakes, this.inds, this.barR, this.barB, ...this.dummies.map((d) => d.im)]; }
   setNight(nf) {
     this.nf = nf || 0;
     const g = 0.55 + 1.15 * Math.max(0, Math.min(1, nf || 0));
@@ -264,7 +267,7 @@ export class Fleet {
   // grow a batch that's run out of room (rare: lots of one model in view)
   grow(b, key, cap2) {
     const old = b[key], im = this.inst(old.geometry, old.material, cap2, old.renderOrder);
-    const prev = b.n || 0;
+    const prev = (key === "bodyF" || key === "glassF" ? b.nF : b.n) || 0;
     if (prev > 0) im.instanceMatrix.array.set(old.instanceMatrix.array.subarray(0, prev * 16));
     if (old.instanceColor) {
       im.setColorAt(0, _c.set(0xffffff)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -307,7 +310,7 @@ export class Fleet {
     this.t += dt;
     cam.updateMatrixWorld(); _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm);
     const cx = cam.position.x, cz = cam.position.z, R2 = this.range * this.range;
-    for (const b of this.batches) b.n = 0; for (const d of this.dummies) d.n = 0;
+    for (const b of this.batches) b.n = b.nF = 0; for (const d of this.dummies) d.n = 0;
     let ns = 0, nb = 0, ni = 0, nbar = 0;
     for (const k in this.wheelSets) this.wheelSets[k].n = 0;
     const lit = Math.max(0, Math.min(1, (this.nf - 0.3) / 0.45));
@@ -323,8 +326,11 @@ export class Fleet {
       if ((c.door > 0.01 || c.door2 > 0.01 || (c.mods && (c.mods.kit || c.mods.tint))) && !c.detail) this.detail(c);
       if (c.detail) c.detail.place(M, c.door || 0, c.door2 || 0);
       else {
-        let b = this.byId[m.id]; if (b.n >= b.cap) { b.cap *= 2; this.grow(b, "body", b.cap); this.grow(b, "glass", b.cap); }
-        b.body.setMatrixAt(b.n, M); b.glass.setMatrixAt(b.n, M); b.body.setColorAt(b.n, _c.set(c.paint ?? 0xffffff)); b.n++;
+        const b = this.byId[m.id];
+        if (d2 < NEAR * NEAR) { if (b.n >= b.cap) { b.cap *= 2; this.grow(b, "body", b.cap); this.grow(b, "glass", b.cap); }
+          b.body.setMatrixAt(b.n, M); b.glass.setMatrixAt(b.n, M); b.body.setColorAt(b.n, _c.set(c.paint ?? 0xffffff)); b.n++; }
+        else { if (b.nF >= b.capF) { b.capF *= 2; this.grow(b, "bodyF", b.capF); this.grow(b, "glassF", b.capF); }
+          b.bodyF.setMatrixAt(b.nF, M); b.glassF.setMatrixAt(b.nF, M); b.bodyF.setColorAt(b.nF, _c.set(c.paint ?? 0xffffff)); b.nF++; }
       }
       const vlow = !!this.veryLow;
       // grounded contact shadow underneath the car
@@ -374,7 +380,7 @@ export class Fleet {
       if (!c.charred && (!vlow || d2 < 50 * 50) && nb + 2 <= this.brakes.instanceMatrix.count) for (let k = 0; k < 2; k++) {
         if (lamps && !lamps["tail" + k]) continue;
         const [tx, ty, tz] = G.tails[k];
-        _l.compose(_v.set(tx, ty, tz - 0.012), _q.identity(), _p.set(0.36, 0.11, 0.03)); _m.multiplyMatrices(M, _l);
+        const tb = G.tailBox || [0.36, 0.11]; _l.compose(_v.set(tx, ty, tz - 0.012), _q.identity(), _p.set(tb[0], tb[1], 0.03)); _m.multiplyMatrices(M, _l);
         this.brakes.setMatrixAt(nb, _m); this.brakes.setColorAt(nb, c.brake ? _c.setRGB(1, 0.12, 0.06) : _c.setRGB(0.42, 0.04, 0.03)); nb++;
       }
       // indicators: front and back on the side it's turning (+1 right is -x), both for hazards
@@ -392,7 +398,7 @@ export class Fleet {
         nbar++;
       }
     }
-    for (const b of this.batches) { b.body.count = b.glass.count = b.n; b.body.visible = b.glass.visible = b.n > 0; if (b.n) { b.body.instanceMatrix.needsUpdate = b.glass.instanceMatrix.needsUpdate = true; b.body.instanceColor.needsUpdate = true; } }
+    for (const b of this.batches) for (const [bo, gl, n] of [[b.body, b.glass, b.n], [b.bodyF, b.glassF, b.nF]]) { bo.count = gl.count = n; bo.visible = gl.visible = n > 0; if (n) { bo.instanceMatrix.needsUpdate = gl.instanceMatrix.needsUpdate = true; bo.instanceColor.needsUpdate = true; } }
     for (const d of this.dummies) { d.im.count = d.n; d.im.visible = d.n > 0; if (d.n) { d.im.instanceMatrix.needsUpdate = true; d.im.instanceColor.needsUpdate = true; } }
     const fin = (im, n) => { im.count = n; im.visible = n > 0; if (n) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; } };
     for (const k in this.wheelSets) fin(this.wheelSets[k].im, this.wheelSets[k].n); fin(this.shadows, ns); fin(this.brakes, nb); fin(this.inds, ni); fin(this.barR, nbar); fin(this.barB, nbar);

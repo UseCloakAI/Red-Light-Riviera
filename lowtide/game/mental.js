@@ -2,11 +2,17 @@
    Tracks the player's psychological composure from -100 (Fractured) to +100 (Lucid),
    deliberately difficult to push to extremes so it genuinely reflects sustained behavior.
    Features:
-   - Spring-damped on-brand HUD meter, micro-tip notifications, and escalating horror SFX
+   - Spring-damped on-brand HUD meter, micro-tip notifications, impact SFX on brutal acts
    - Dynamic crime memory, agitation, passive composure recovery, and spree tracking
-   - Progressive psychological visuals (vignette, cold desaturation, chromatic glitch pulses)
-   - Contextual creepy eSpeak hallucination voices panned in stereo
-   - Pooled 3D shadow apparitions that appear in peripheral vision and vanish when looked at */
+   - Horror that builds slowly instead of firing constantly. A "dread" level eases up with how far gone
+     you are, the dark, and bodies nearby, and darkens the screen edges. A director spaces out rare events
+     (one at a time, with a long quiet gap after each):
+       the watcher: a tall still figure far off (30–60 m), placed out of view so it's simply there when you
+         turn; it never moves; look away and it's gone; deep down it can come back closer
+       pssst: a whisper in one ear trying to get your attention
+       footsteps: a few steps that follow yours and stop a beat after you do
+       a voice: at Fractured only, a quiet line about what you did
+   - Cheap: one pooled silhouette (8 meshes), a line-of-sight ray every 0.3 s while it stands, no per-frame DOM writes */
 import * as THREE from "three";
 
 const STORAGE_KEY = "lowtide_mental";
@@ -122,16 +128,24 @@ export class MentalState {
     this.calmAccum = 0;        // seconds of uninterrupted calm for slow passive steadying
     this.tipped = false;
 
-    // Hallucination & visual state
+    // Horror director & visual state
     this._t = 0;
-    this._voiceCd = 18;
-    this._appCd = 24;
+    this._night = 0;
+    this.dread = 0;            // 0..1, slow: what the screen edges and the odds of an event follow
+    this._grace = 75;          // nothing in the first minute or so of a session
+    this._gap = 0;             // quiet time left after the last event, before any other can happen
+    this._cd = { watcher: 150 + Math.random() * 90, psst: 220 + Math.random() * 140, follow: 300 + Math.random() * 160, voice: 360 + Math.random() * 200 };
+    this._next = null;         // a watcher coming back closer
+    this._later = null;        // one delayed beat (a whisper after the last watcher)
     this._lastLine = "";
-    this._filterOn = false;
-    this._app = null;          // lazy-built pooled 3D shadow apparition
+    this._vig = -1;            // last vignette opacity written (writes only on change)
+    this._deadT = 0; this._nearDead = false;
+    this._fig = null;          // lazily built watcher silhouette
+    this._follow = null;       // footsteps following yours
     this._vFwd = new THREE.Vector3();
-    this._vRight = new THREE.Vector3();
-    this._vTo = new THREE.Vector3();
+    this._vA = new THREE.Vector3();
+    this._vB = new THREE.Vector3();
+    if (this.canvas && this.canvas.style.filter) this.canvas.style.filter = "";
 
     this._buildDom();
   }
@@ -151,13 +165,6 @@ export class MentalState {
     dread.setAttribute("aria-hidden", "true");
     this.root.appendChild(dread);
     this.dreadEl = dread;
-
-    // Subtle ghostly peripheral whisper text (only at Unstable / Fractured when a voice speaks)
-    const echo = document.createElement("div");
-    echo.className = "mental-whisper-echo";
-    echo.setAttribute("aria-hidden", "true");
-    this.root.appendChild(echo);
-    this.echoEl = echo;
 
     // On-brand top-right HUD widget placed right near the cash counter (.hud-tr)
     const tr = this.root.querySelector(".hud-tr") || this.root;
@@ -266,17 +273,16 @@ export class MentalState {
       this.sfx.mental(delta, severity, this.score);
     }
 
-    // Physical/camera impact on severe/extreme acts
-    if (isNeg && severity >= 3 && this.rig) {
-      this.rig.shake = Math.max(this.rig.shake || 0, severity >= 4 ? 0.42 : 0.26);
+    // Physical/camera impact on the worst acts only
+    if (isNeg && severity >= 4 && this.rig) {
+      this.rig.shake = Math.max(this.rig.shake || 0, 0.3);
     }
 
-    // Dread edge vignette pulse for severe/extreme acts
-    if (isNeg && severity >= 3 && this.dreadEl) {
+    // Dread edge vignette pulse for the worst acts only
+    if (isNeg && severity >= 4 && this.dreadEl) {
       this.dreadEl.classList.remove("pulse", "extreme");
       void this.dreadEl.offsetWidth;
       this.dreadEl.classList.add("pulse");
-      if (severity >= 4) this.dreadEl.classList.add("extreme");
     }
 
     if (!this.el) return;
@@ -439,10 +445,11 @@ export class MentalState {
     else if (kind === "part") this.shift(-0.8, { reason: "Cold — remains stowed in trunk", severity: 1 });
   }
 
-  /* ---- dynamic frame update: visuals, creepy hallucination voices, 3D shadow apparitions ---- */
-  update(dt, { indoors = false, paused = false, inCar = false } = {}) {
+  /* ---- frame update: dread, the screen edges, and the horror director ---- */
+  update(dt, { indoors = false, paused = false, inCar = false, night = 0, swimming = false } = {}) {
     if (!dt || dt <= 0) return;
     this._t += dt;
+    this._night = night;
 
     // 1. Decay temporary agitation and allow very slow passive steadying after long calm periods
     this.agitation = Math.max(0, this.agitation - dt * 0.028);
@@ -455,66 +462,78 @@ export class MentalState {
       }
     }
 
-    // 2. Psychological intensity curves (gated high so they are NOT easy to reach!)
-    //    Stage 1 (score <= -38): subtle peripheral vignette + rare distant whispers
-    //    Stage 2 (score <= -58): 3D shadow apparitions + contextual creepy voices + chromatic/cold visual tint
-    //    Stage 3 (score <= -80): intense fractured hallucinations + layered whispers + deeper visual dread
-    const depth = Math.max(0, Math.min(1, (-this.score - 36) / 64)); // 0 above -36, 1 at -100
-    const effDepth = Math.min(1, depth * (1 + this.agitation * 0.25));
+    // 2. How far gone (0 above -30, 1 at -100), and dread, which follows it slowly: more in the dark,
+    //    more with a body nearby, a little more while something is watching you
+    const depth = clamp01((-this.score - 30) / 70);
+    this._deadT -= dt;
+    if (this._deadT <= 0) { this._deadT = 2; this._nearDead = depth > 0 && this._nearCorpse(); }
+    let target = depth > 0 ? depth * (0.5 + 0.3 * night + (this._nearDead ? 0.15 : 0)) + this.agitation * 0.12 * depth : 0;
+    if (this._fig && this._fig.active && this._fig.noticed) target += 0.12;
+    target = Math.min(1, target);
+    this.dread += (target - this.dread) * Math.min(1, dt * (target > this.dread ? 0.05 : 0.025));
 
-    // Update persistent vignette & subtle canvas desaturation
+    // 3. The screen edges darken with it. No pulsing, and the style is only written when the value moves
     if (this.psycheEl) {
-      if (effDepth > 0.01 && !paused) {
-        const pulse = 0.85 + 0.15 * Math.sin(this._t * (1.2 + effDepth * 2.4));
-        const op = Math.min(0.82, effDepth * 0.72 * pulse);
-        this.psycheEl.style.opacity = op.toFixed(3);
-      } else {
-        this.psycheEl.style.opacity = "0";
-      }
-    }
-    if (this.canvas) {
-      if (this.score <= -45 && !paused) {
-        const k = Math.max(0, Math.min(1, (-this.score - 45) / 55));
-        const sat = (1 - k * 0.34).toFixed(3);
-        const con = (1 + k * 0.11).toFixed(3);
-        this.canvas.style.filter = `saturate(${sat}) contrast(${con})`;
-        this._filterOn = true;
-      } else if (this._filterOn) {
-        this.canvas.style.filter = "";
-        this._filterOn = false;
-      }
+      const v = paused ? 0 : Math.round(Math.min(0.5, this.dread * 0.55) * 50) / 50;
+      if (v !== this._vig) { this._vig = v; this.psycheEl.style.opacity = String(v); }
     }
 
-    if (paused) {
-      this._hideApparition();
+    if (paused) { this._hideFig(); this._follow = null; return; }
+
+    const outside = !indoors && !inCar && !swimming;
+    if (this._fig && this._fig.active) this._updateFig(dt, !outside);
+    this._tickFollow(dt);
+    if (this._later) { this._later.t -= dt; if (this._later.t <= 0) { const fn = this._later.fn; this._later = null; fn(); } }
+
+    // 4. The director. Nothing in a sound mind, nothing early in a session, one thing at a time,
+    //    and a long quiet after each. Night and a deeper fall make things come sooner.
+    if (depth <= 0) { this._next = null; return; }
+    if (this._grace > 0) { this._grace -= dt; return; }
+    // a watcher you looked away from, standing closer this time
+    if (this._next) {
+      const n = this._next;
+      n.t -= dt;
+      if (n.t <= 0) {
+        if (outside && !(this._fig && this._fig.active) && this._spawnFig(n.depth, n)) this._next = null;
+        else if (++n.tries > 12) this._next = null;
+        else n.t = 2.5;
+      }
       return;
     }
+    const rate = (0.6 + depth * 0.9) * (0.75 + 0.6 * night) * (1 + this.agitation * 0.3);
+    for (const k in this._cd) this._cd[k] = Math.max(0, this._cd[k] - dt * rate);
+    if (this._gap > 0) { this._gap -= dt; return; }
+    if ((this._fig && this._fig.active) || this._follow || this._later) return;
+    // whichever are ready, one picked at random, so it isn't always the same thing first
+    const ready = [];
+    if (this._cd.watcher <= 0 && outside && this.score <= -35) ready.push("watcher");
+    if (this._cd.psst <= 0 && this.score <= -45 && !inCar) ready.push("psst");
+    if (this._cd.follow <= 0 && this.score <= -55 && !inCar && !swimming && this.player && this.player.speed > 0.8) ready.push("follow");
+    if (this._cd.voice <= 0 && this.score <= -70) ready.push("voice");
+    if (!ready.length) return;
+    let fired = ready[(Math.random() * ready.length) | 0];
+    if (fired === "watcher" && !this._spawnFig(depth, null)) { this._cd.watcher = 5; fired = null; }
+    else if (fired === "psst") this._psst(depth);
+    else if (fired === "follow") this._startFollow(depth);
+    else if (fired === "voice") this._whisper(depth, null);
+    if (fired) this._after(fired, depth);
+  }
 
-    // 3. Update active 3D shadow apparition (or spawn one when deeply Unstable / Fractured)
-    if (this._app && this._app.active) {
-      this._updateApparition(dt, indoors || inCar);
-    } else if (this.score <= -56 && !indoors && !inCar) {
-      this._appCd -= dt * (1 + this.agitation * 0.55);
-      if (this._appCd <= 0) {
-        if (this._spawnApparition(effDepth)) {
-          this._appCd = (this.score <= -80 ? 18 : 28) + Math.random() * 18;
-        } else {
-          this._appCd = 6;
-        }
-      }
-    }
+  // the next of the same kind waits a long time; any kind waits for the quiet gap
+  _after(kind, depth) {
+    const b = { watcher: [360, 190], psst: [600, 320], follow: [520, 260], voice: [600, 300] }[kind];
+    this._cd[kind] = (b[0] + (b[1] - b[0]) * depth) * (0.75 + Math.random() * 0.5);
+    this._gap = 110 + Math.random() * 60 - depth * 30;
+  }
 
-    // 4. Contextual creepy hallucination voices (only when score <= -38)
-    if (this.score <= -38) {
-      // Lingering near fresh bodies while unstable makes voices arrive slightly sooner
-      const nearDead = this._nearCorpse();
-      this._voiceCd -= dt * (1 + this.agitation * 0.45 + (nearDead ? 0.35 : 0));
-      if (this._voiceCd <= 0) {
-        this._triggerWhisper(effDepth, null);
-        const base = this.score <= -80 ? 11 : this.score <= -58 ? 17 : 27;
-        this._voiceCd = base + Math.random() * (base * 0.65);
-      }
-    }
+  // debug menu: fire one now (as if at least Unstable)
+  debugEvent(kind) {
+    const depth = Math.max(0.6, clamp01((-this.score - 30) / 70));
+    this._grace = 0;
+    if (kind === "watcher") { this._hideFig(); return this._spawnFig(depth, null); }
+    if (kind === "psst") return this._psst(depth);
+    if (kind === "footsteps") return this._startFollow(depth);
+    if (kind === "voice") return this._whisper(depth, null);
   }
 
   _nearCorpse() {
@@ -545,197 +564,167 @@ export class MentalState {
     return line;
   }
 
-  _pulseGlitch(strong = false) {
-    if (this.psycheEl) {
-      this.psycheEl.classList.remove("glitch");
-      void this.psycheEl.offsetWidth;
-      this.psycheEl.classList.add("glitch");
-    }
-    if (strong && this.rig) {
-      this.rig.shake = Math.max(this.rig.shake || 0, 0.14);
-    }
+  /* ---- pssst ---- */
+  _psst(depth) {
+    if (!this.sfx.psst) return;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    this.sfx.psst(side * (0.7 + Math.random() * 0.25), 0.55 + depth * 0.35, depth > 0.6 && Math.random() < 0.35);
   }
 
-  _showWhisperEcho(text, pan) {
-    if (!this.echoEl || this.score > -58) return;
-    // Place subtly in peripheral left/right region matching the stereo ear of the voice
-    const xPct = pan < -0.15 ? 20 + Math.random() * 14 : pan > 0.15 ? 66 + Math.random() * 14 : 38 + Math.random() * 24;
-    const yPct = 24 + Math.random() * 48;
-    this.echoEl.textContent = text;
-    this.echoEl.style.left = xPct.toFixed(1) + "%";
-    this.echoEl.style.top = yPct.toFixed(1) + "%";
-    this.echoEl.style.setProperty("--wx", "-50%");
-    this.echoEl.style.setProperty("--wy", "-50%");
-    this.echoEl.style.setProperty("--wdx", ((pan || 0) * 18).toFixed(1) + "px");
-    this.echoEl.classList.remove("show");
-    void this.echoEl.offsetWidth;
-    this.echoEl.classList.add("show");
-  }
-
-  _triggerWhisper(depth, forcedPan) {
+  /* ---- a quiet voice (Fractured only, or the debug menu) ---- */
+  _whisper(depth, pan) {
     if (!this.voice || !this.voice.speakHallucination) return;
-    const line = this._pickHallucinationLine();
-    const pan = typeof forcedPan === "number" ? forcedPan : (Math.random() < 0.5 ? -1 : 1) * (0.45 + Math.random() * 0.45);
-    this.voice.speakHallucination(line, {
-      depth,
-      pan,
-      onPlay: () => {
-        if (this.score <= -58) this._pulseGlitch(false);
-        this._showWhisperEcho(line, pan);
-      }
-    });
+    const p = typeof pan === "number" ? pan : (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.3);
+    this.voice.speakHallucination(this._pickHallucinationLine(), { depth, pan: p, vol: 0.55 + depth * 0.2 });
   }
 
-  /* ---- 3D Shadow Apparition (single pooled lightweight rig, zero leftover parts) ---- */
-  _ensureApparition() {
-    if (this._app || !this.scene) return this._app;
+  /* ---- footsteps that follow yours ---- */
+  _startFollow(depth) {
+    this._follow = { left: 5 + ((Math.random() * 5) | 0), q: [], quietT: 0, tail: false, pan: (Math.random() - 0.5) * 0.5, vol: 0.5 + depth * 0.4 };
+  }
+  // main.js calls this on each of your footsteps
+  onStep() {
+    const f = this._follow;
+    if (!f) return;
+    f.quietT = 0;
+    if (f.left > 0) { f.left--; f.q.push(0.16 + Math.random() * 0.1); }
+  }
+  _tickFollow(dt) {
+    const f = this._follow;
+    if (!f) return;
+    for (let i = f.q.length - 1; i >= 0; i--) {
+      f.q[i] -= dt;
+      if (f.q[i] <= 0) { f.q.splice(i, 1); if (this.sfx.ghostStep) this.sfx.ghostStep(f.vol, f.pan); }
+    }
+    f.quietT += dt;
+    // you stopped: it takes one more step a beat later, then nothing
+    if (f.quietT > 0.7 && !f.tail) { f.tail = true; f.left = 0; f.q.push(0.45); }
+    if ((f.left <= 0 && !f.q.length && f.quietT > 0.5) || f.quietT > 5) this._follow = null;
+  }
+
+  /* ---- the watcher: one pooled silhouette ---- */
+  _ensureFig() {
+    if (this._fig || !this.scene) return this._fig;
     const g = new THREE.Group();
     g.visible = false;
-    const bodyMat = new THREE.MeshBasicMaterial({ color: 0x050509, transparent: true, opacity: 0, depthWrite: false, fog: true });
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xdce6ee, transparent: true, opacity: 0, depthWrite: false, fog: false });
-
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 0.22), bodyMat);
-    torso.position.y = 1.18;
+    const mat = new THREE.MeshBasicMaterial({ color: 0x070709, transparent: true, opacity: 1, depthWrite: false, fog: true });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xc9d2d8, transparent: true, opacity: 0, depthWrite: false, fog: false });
+    const box = (w, h, d, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); b.position.set(x, y, z); g.add(b); return b; };
+    // a little too tall and too thin, arms hanging past the hips, head forward and tipped
+    box(0.36, 0.86, 0.2, 0, 1.36, 0);           // torso
+    box(0.13, 1.0, 0.14, -0.1, 0.5, 0);         // legs
+    box(0.13, 1.0, 0.14, 0.1, 0.5, 0);
+    box(0.085, 1.12, 0.09, -0.25, 1.16, 0.02);  // arms
+    box(0.085, 1.12, 0.09, 0.25, 1.16, 0.02);
     const head = new THREE.Group();
-    head.position.y = 1.66;
-    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.24), bodyMat);
-    const eyeL = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.018), eyeMat);
-    const eyeR = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.018), eyeMat);
-    eyeL.position.set(-0.055, 0.02, 0.125);
-    eyeR.position.set(0.055, 0.02, 0.125);
-    head.add(skull, eyeL, eyeR);
-
-    const armGeo = new THREE.BoxGeometry(0.11, 0.68, 0.11);
-    const armL = new THREE.Mesh(armGeo, bodyMat); armL.position.set(-0.29, 1.12, 0);
-    const armR = new THREE.Mesh(armGeo, bodyMat); armR.position.set(0.29, 1.12, 0);
-    const legGeo = new THREE.BoxGeometry(0.14, 0.84, 0.15);
-    const legL = new THREE.Mesh(legGeo, bodyMat); legL.position.set(-0.11, 0.42, 0);
-    const legR = new THREE.Mesh(legGeo, bodyMat); legR.position.set(0.11, 0.42, 0);
-
-    g.add(torso, head, armL, armR, legL, legR);
+    head.position.set(0, 1.93, 0.05);
+    head.add(new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.27, 0.22), mat));
+    const eL = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 0.014), eyeMat), eR = new THREE.Mesh(eL.geometry, eyeMat);
+    eL.position.set(-0.05, 0.02, 0.115); eR.position.set(0.05, 0.02, 0.115);
+    head.add(eL, eR);
+    g.add(head);
     this.scene.add(g);
-    this._app = {
-      group: g, head, bodyMat, eyeMat,
-      active: false, vanishing: false, vanishT: 0,
-      life: 0, maxLife: 12, stareT: 0, depth: 0.5,
-      baseX: 0, baseZ: 0, spoke: false
-    };
-    return this._app;
+    this._fig = { group: g, head, mat, eyeMat, active: false, x: 0, y: 0, z: 0, life: 0, seenT: 0, awayT: 0, noticed: false, los: false, losT: 0, fade: -1, eyes: 0, depth: 0.5, chain: 0 };
+    return this._fig;
   }
 
-  _hideApparition() {
-    if (!this._app) return;
-    this._app.active = false;
-    this._app.vanishing = false;
-    this._app.group.visible = false;
+  _hideFig() {
+    if (!this._fig) return;
+    this._fig.active = false;
+    this._fig.group.visible = false;
   }
 
-  _spawnApparition(depth) {
-    if (!this.scene || !this.player || !this.camera || !this.world) return false;
-    const app = this._ensureApparition();
-    if (!app) return false;
+  _inView(x, y, z) {
+    const v = this._vA.set(x, y + 1.2, z).project(this.camera);
+    return v.z < 1 && Math.abs(v.x) < 1.02 && Math.abs(v.y) < 1.05;
+  }
 
+  // nothing solid between the camera and its chest
+  _clear(x, y, z) {
+    this.camera.getWorldPosition(this._vB);
+    this._vA.set(x, y + 1.5, z);
+    return this.world.grid.hit(this._vB, this._vA).t >= 0.98;
+  }
+
+  // stand it somewhere you can't see right now but would if you turned: off to the side or behind,
+  // 30–60 m out (a follow-up comes closer, in the direction the last one stood)
+  _spawnFig(depth, from) {
+    if (!this.scene || !this.player || !this.camera || !this.world || !this.world.grid) return false;
+    const f = this._ensureFig();
+    if (!f) return false;
     this.camera.getWorldDirection(this._vFwd);
     this._vFwd.y = 0;
-    if (this._vFwd.lengthSq() < 0.001) return false;
+    if (this._vFwd.lengthSq() < 1e-4) return false;
     this._vFwd.normalize();
-
-    const baseAng = Math.atan2(this._vFwd.x, this._vFwd.z);
-    // Spawn in peripheral vision (50°–125° off center) so you catch it out of the corner of your eye
-    const side = Math.random() < 0.5 ? -1 : 1;
-    const off = side * (0.88 + Math.random() * 1.25);
-    const dist = (this.score <= -80 ? 10 : 13) + Math.random() * 10;
-    const x = this.player.pos.x + Math.sin(baseAng + off) * dist;
-    const z = this.player.pos.z + Math.cos(baseAng + off) * dist;
-    const y = this.world.heightAt ? this.world.heightAt(x, z) : this.player.pos.y;   // on the ground there (world.ground never existed)
-    if (this.world.grid) { const q = { x, z }; this.world.grid.resolve(q, 0.3, y + 0.5, 1.6); if (Math.hypot(q.x - x, q.z - z) > 0.05) return false; }   // not inside a wall or a car
-
-    app.baseX = x; app.baseZ = z;
-    app.group.position.set(x, y, z);
-    app.group.rotation.y = Math.atan2(this.player.pos.x - x, this.player.pos.z - z);
-    app.head.rotation.set(0, 0, (Math.random() - 0.5) * 0.36);
-    app.active = true;
-    app.vanishing = false;
-    app.vanishT = 0;
-    app.life = 0;
-    app.maxLife = 10 + Math.random() * 5;
-    app.stareT = 0;
-    app.depth = depth;
-    app.spoke = false;
-    app.bodyMat.opacity = 0;
-    app.eyeMat.opacity = 0;
-    app.group.visible = true;
-    return true;
+    const camA = Math.atan2(this._vFwd.x, this._vFwd.z), px = this.player.pos.x, pz = this.player.pos.z;
+    for (let tries = 0; tries < 6; tries++) {
+      let ang, dist;
+      if (from) { ang = from.ang + (Math.random() - 0.5) * 0.3; dist = from.dist; }
+      else { ang = camA + (Math.random() < 0.5 ? -1 : 1) * (1.1 + Math.random() * 1.9); dist = 32 + Math.random() * 26 - depth * 6; }
+      const x = px + Math.sin(ang) * dist, z = pz + Math.cos(ang) * dist;
+      if (this.world.waterAt && this.world.waterAt(x, z)) continue;
+      const y = this.world.heightAt ? this.world.heightAt(x, z) : this.player.pos.y;
+      if (Math.abs(y - this.player.pos.y) > 6) continue;              // not up on a roof or down a drop
+      const q = { x, z };
+      this.world.grid.resolve(q, 0.35, y + 0.5, 2.0);
+      if (Math.hypot(q.x - x, q.z - z) > 0.05) continue;             // inside a wall or a car
+      if (this._inView(x, y, z)) continue;                           // never pops in where you're looking
+      if (!this._clear(x, y, z)) continue;                           // you'd see it if you turned
+      f.x = x; f.y = y; f.z = z;
+      f.group.position.set(x, y, z);
+      f.group.rotation.y = Math.atan2(px - x, pz - z);
+      f.head.rotation.set(0.12, 0, (Math.random() - 0.5) * 0.3);
+      f.active = true; f.life = 0; f.seenT = 0; f.awayT = 0; f.noticed = false; f.los = false; f.losT = 0; f.fade = -1;
+      f.depth = depth; f.chain = from ? from.chain : 0;
+      f.eyes = this._night > 0.45 ? 0.5 : 0;   // faint eyes only after dark
+      f.mat.opacity = 1; f.eyeMat.opacity = f.eyes;
+      f.group.visible = true;
+      return true;
+    }
+    return false;
   }
 
-  _panTo(x, z) {
-    if (!this.camera || !this.player) return 0;
-    this.camera.getWorldDirection(this._vFwd);
-    this._vFwd.y = 0;
-    if (this._vFwd.lengthSq() < 0.001) return 0;
-    this._vFwd.normalize();
-    this._vRight.set(-this._vFwd.z, 0, this._vFwd.x);
-    this._vTo.set(x - this.player.pos.x, 0, z - this.player.pos.z).normalize();
-    return Math.max(-0.9, Math.min(0.9, this._vTo.dot(this._vRight)));
+  _updateFig(dt, forceHide) {
+    const f = this._fig;
+    if (forceHide || !this.player || !this.camera) { this._hideFig(); return; }
+    f.life += dt;
+    const dx = f.x - this.player.pos.x, dz = f.z - this.player.pos.z, dist = Math.hypot(dx, dz);
+    f.group.rotation.y = Math.atan2(-dx, -dz);   // it always faces you
+    if (f.fade >= 0) {                          // walked up on it: it just isn't there anymore
+      f.fade += dt;
+      const k = Math.max(0, 1 - f.fade / 1.4);
+      f.mat.opacity = k; f.eyeMat.opacity = k * f.eyes;
+      if (k <= 0) this._hideFig();
+      return;
+    }
+    f.losT -= dt;
+    if (f.losT <= 0) { f.losT = 0.3; f.los = this._inView(f.x, f.y, f.z) && this._clear(f.x, f.y, f.z); }
+    const seen = f.los && this._inView(f.x, f.y, f.z);
+    if (seen) { f.seenT += dt; f.awayT = 0; } else f.awayT += dt;
+    if (!f.noticed && f.seenT > 0.6) {
+      f.noticed = true;
+      if (this.sfx.dreadSwell) this.sfx.dreadSwell(0.45 + f.depth * 0.5);
+    }
+    if (f.depth > 0.6 && Math.random() < dt * 0.12) f.head.rotation.z = (Math.random() - 0.5) * 0.5;   // the odd slow tilt, deep down only
+    if (dist < 13) { f.fade = 0; return; }
+    if (f.noticed && f.awayT > 0.8) { this._figGone(dist); return; }
+    if (!f.noticed && f.life > 32) {           // you never turned round: it'll be back
+      this._hideFig();
+      this._cd.watcher = Math.min(this._cd.watcher, 50 + Math.random() * 40);
+    }
   }
 
-  _updateApparition(dt, forceHide) {
-    const app = this._app;
-    if (!app || !app.active) return;
-    if (forceHide || !this.player || !this.camera) { this._hideApparition(); return; }
-
-    app.life += dt;
-    const dx = app.baseX - this.player.pos.x, dz = app.baseZ - this.player.pos.z;
-    const dist = Math.hypot(dx, dz);
-
-    // Always turn to silently watch the player, with eerie slight head tilt/twitch
-    app.group.rotation.y = Math.atan2(-dx, -dz);
-    if (!app.vanishing) {
-      const fadeIn = Math.min(1, app.life / 0.9);
-      const fadeOut = app.life > app.maxLife - 1.2 ? Math.max(0, (app.maxLife - app.life) / 1.2) : 1;
-      const alpha = fadeIn * fadeOut * (0.62 + app.depth * 0.24);
-      app.bodyMat.opacity = alpha;
-      app.eyeMat.opacity = alpha * (0.45 + 0.35 * Math.sin(this._t * 5.2));
-      app.group.position.x = app.baseX;
-      app.group.position.z = app.baseZ;
-      if (Math.random() < dt * 1.4) {
-        app.head.rotation.z = (Math.random() - 0.5) * 0.42;
-      }
-
-      // Speak a creepy voice from the apparition's direction shortly after appearing
-      if (!app.spoke && app.life > 1.1) {
-        app.spoke = true;
-        this._triggerWhisper(app.depth, this._panTo(app.baseX, app.baseZ));
-        this._voiceCd = Math.max(this._voiceCd, 11);
-      }
-
-      // Check if player turned to look directly at it or got too close
-      this.camera.getWorldDirection(this._vFwd);
-      this._vFwd.y = 0; this._vFwd.normalize();
-      this._vTo.set(dx, 0, dz).normalize();
-      const lookDot = this._vFwd.dot(this._vTo);
-      if (lookDot > 0.87 && dist < 30) app.stareT += dt;
-      else app.stareT = Math.max(0, app.stareT - dt * 2);
-
-      if (app.stareT > 0.22 || dist < 6.5) {
-        app.vanishing = true;
-        app.vanishT = 0;
-        const pan = this._panTo(app.baseX, app.baseZ);
-        if (this.sfx && this.sfx.hallucinationSting) this.sfx.hallucinationSting(0.55 + app.depth * 0.45, pan);
-        this._pulseGlitch(true);
-      } else if (app.life >= app.maxLife) {
-        this._hideApparition();
-      }
-    } else {
-      // Brief glitch-stutter vanish
-      app.vanishT += dt;
-      const k = Math.max(0, 1 - app.vanishT / 0.26);
-      const flick = (Math.floor(app.vanishT * 42) % 2) ? 1 : 0.2;
-      app.bodyMat.opacity = k * 0.8 * flick;
-      app.eyeMat.opacity = k * flick;
-      app.group.position.x = app.baseX + (Math.random() - 0.5) * 0.35;
-      app.group.position.z = app.baseZ + (Math.random() - 0.5) * 0.35;
-      if (app.vanishT >= 0.26) this._hideApparition();
+  // you looked away and it's gone. Deep down, it can turn up again closer; after the closest one, a whisper
+  _figGone(dist) {
+    const f = this._fig;
+    const ang = Math.atan2(f.x - this.player.pos.x, f.z - this.player.pos.z), depth = f.depth;
+    this._hideFig();
+    if (depth > 0.45 && f.chain < 2 && dist > 24 && Math.random() < 0.4 + depth * 0.2) {
+      this._next = { t: 14 + Math.random() * 16, ang, dist: Math.max(17, dist * 0.62), chain: f.chain + 1, depth, tries: 0 };
+    } else if (f.chain >= 1 && depth > 0.65 && Math.random() < 0.5) {
+      this._later = { t: 2.5 + Math.random() * 2, fn: () => this._psst(depth) };
     }
   }
 }
+
+function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
