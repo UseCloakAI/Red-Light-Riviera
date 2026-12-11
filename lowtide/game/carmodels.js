@@ -737,6 +737,72 @@ export function kitGeometry(m, kit) {
   const g = bake(P.list, 0); KITS.set(key, g); return g;
 }
 
+/* the garage's other parts, each a small mesh of its own laid on the shell (it stands off what it sits on, so nothing
+   z-fights). kind: front (1 lip splitter, 2 race splitter with canards), skirt (1 side skirts), hood (1 scoop,
+   2 vents), exhaust (1 twin tips, 2 quad tips), roof (1 rack, 2 light bar). Paint where it's body (aPaint), else dark */
+const PARTS = new Map();
+export const PART_KINDS = {
+  front: ["Stock", "Lip splitter", "Race splitter"], skirt: ["Stock", "Side skirts"], hood: ["Stock", "Scoop", "Vents"],
+  exhaust: ["Stock", "Twin tips", "Quad tips"], roof: ["Stock", "Roof rack", "Light bar"]
+};
+export function partFits(m, kind) { return !m.livery && (kind !== "roof" || !m.bed) && (kind !== "hood" || !m.cargo); }
+export function partGeometry(m, kind, v) {
+  if (!v || !PART_KINDS[kind] || !partFits(m, kind)) return null;
+  const key = m.id + ":" + kind + ":" + v; if (PARTS.has(key)) return PARTS.get(key);
+  const P = new Parts(), c = m.cab, hw = m.W / 2, S = shellOf(m), BODY = [1, 1, 1], DARK = [0.05, 0.05, 0.055], V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const BO = m.cargo || m.bed ? 0.05 : 0.035, yB0 = m.clear + 0.02;
+  // the bonnet's top along the middle at z (the same drop the shell takes toward the nose)
+  const hy = (z) => { const t = clamp01((z - (S.edgeN - S.zoneN)) / S.zoneN); return S.topAt(z) - (S.nose.drop || 0) * t * t; };
+  if (kind === "front") {
+    const zf = S.faceXY(0, yB0, true) + BO, w = 2 * S.sx(yB0, S.hwEnd(true)) - 0.2;
+    P.box(w, 0.025, 0.16 + 0.06 * v, 0, yB0 - 0.02, zf - 0.04 + 0.03 * v, DARK);
+    if (v === 2) for (const s of [-1, 1]) {
+      const x = s * (w / 2 - 0.02), y = yB0 + 0.12, z = S.faceXY(x, y, true) + BO * 0.5;
+      P.box(0.16, 0.018, 0.12, x, y, z, DARK); P.box(0.14, 0.018, 0.1, x, y + 0.08, z - 0.01, DARK);   // canards
+      P.box(0.02, 0.08, 0.2, x, yB0 + 0.015, zf, DARK);   // the splitter's end plates
+    }
+  } else if (kind === "skirt") {
+    const z0 = m.axle[1] + S.archR + 0.04, z1 = m.axle[0] - S.archR - 0.04, y = m.clear + 0.07;
+    if (z1 - z0 > 0.3) for (const s of [-1, 1]) {
+      const x = S.sx(y + 0.05) + 0.022;
+      P.box(0.05, 0.12, z1 - z0, s * x, y, (z0 + z1) / 2, BODY, 1);
+      P.box(0.03, 0.03, z1 - z0 - 0.02, s * (x + 0.02), y - 0.055, (z0 + z1) / 2, DARK);
+    }
+  } else if (kind === "hood") {
+    const z0 = c.zf + 0.28, z1 = Math.min(S.edgeN - S.zoneN * 0.3, z0 + 0.95);
+    if (z1 - z0 > 0.3) {
+      if (v === 1) {   // a scoop: low at the front, its open mouth at the back
+        const w = Math.min(0.72, hw * 0.8), a = hy(z0), b = hy(z1), sink = 0.03;
+        P.prism(V(-w / 2, a - sink, z0), V(w / 2, a - sink, z0), V(w / 2 * 0.8, b - sink, z1), V(-w / 2 * 0.8, b - sink, z1),
+          V(-w / 2, a + 0.1, z0), V(w / 2, a + 0.1, z0), V(w / 2 * 0.8, b + 0.012, z1), V(-w / 2 * 0.8, b + 0.012, z1), BODY, 1);
+        P.box(w - 0.1, 0.06, 0.012, 0, a + 0.05, z0 - 0.007, DARK);   // its mouth, facing the windscreen
+      } else for (const s of [-1, 1]) {   // two vents, louvres in the bonnet
+        const x = s * hw * 0.42, zc = (z0 + z1) / 2, L = (z1 - z0) * 0.6;
+        for (let k = 0; k < 4; k++) { const z = zc - L / 2 + L * (k + 0.5) / 4; P.box(0.34, 0.02, 0.05, x, hy(z) + 0.012, z, DARK); }
+      }
+    }
+  } else if (kind === "exhaust") {
+    const y = m.clear + 0.06, CH = [0.72, 0.73, 0.76], xs = v === 2 ? [-0.36, -0.22, 0.22, 0.36] : [-0.28, 0.28];
+    for (const x of xs) {
+      const z = S.faceXY(x, y, false) - BO - 0.03;
+      P.add(new THREE.CylinderGeometry(0.048, 0.048, 0.2, 8).rotateX(Math.PI / 2).translate(x, y, z + 0.06), CH);
+      P.add(new THREE.CircleGeometry(0.036, 8).rotateY(Math.PI).translate(x, y, z - 0.04 - 0.002), DARK);
+    }
+  } else if (kind === "roof") {
+    const hr = hw - c.inset, y = c.roof + 0.02, z0 = c.zrr + 0.12, z1 = c.zrf - 0.08;
+    if (v === 1) {
+      for (const s of [-1, 1]) { P.box(0.04, 0.05, z1 - z0, s * (hr - 0.12), y + 0.05, (z0 + z1) / 2, DARK); for (const z of [z0 + 0.05, z1 - 0.05]) P.box(0.05, 0.05, 0.05, s * (hr - 0.12), y + 0.015, z, DARK); }
+      for (let k = 0; k < 3; k++) P.box(2 * (hr - 0.12) + 0.06, 0.03, 0.04, 0, y + 0.09, z0 + 0.1 + (z1 - z0 - 0.2) * k / 2, DARK);
+    } else {
+      const zb = z1 - 0.05;
+      P.box(2 * hr - 0.3, 0.08, 0.1, 0, y + 0.1, zb, DARK);
+      for (const s of [-1, 1]) P.box(0.04, 0.1, 0.06, s * (hr - 0.25), y + 0.035, zb, DARK);
+      for (let k = 0; k < 4; k++) P.box(0.16, 0.05, 0.012, (k - 1.5) * ((2 * hr - 0.5) / 4), y + 0.1, zb + 0.056, [1, 0.97, 0.86], 0, 1);
+    }
+  }
+  const g = P.list.length ? bake(P.list, 0) : null; PARTS.set(key, g); return g;
+}
+
 /* a wheel: tyre, rim, the hub (radius 1, width 0.62, axle along x). Three kinds: alloy (five spokes), steel (a
    pressed wheel with a hubcap), sport (fine spokes, a polished lip); steelBlack the police's plain black steel */
 const WHEEL = {};

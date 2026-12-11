@@ -1262,19 +1262,24 @@ export async function buildWorld(scene, opts = {}) {
      far: 0..1, how far out past the swim limit (a current pushes back) ---- */
   const _wt = { y: 0, bed: 0, pool: false, far: 0 };
   const waterAt = (x, z) => {
-    if (bridgeDeckY(x, z) !== null) return null;
-    if (x > PIER.x0 && x < PIER.x1 && z > PIER.z0 && z < PIER.z1) return null;
-    for (let i = 0; i < pools.length; i++) {
+    // only the sea round the island is the sea: the interiors (and anything else staged far off the map,
+    // at 4200, 4200) stand out there, and must never read as open water
+    if (x < EDGE.w - 600 || x > EDGE.e + 600 || z < EDGE.n - 600 || z > EDGE.s + 900) return null;
+    for (let i = 0; i < pools.length; i++) {   // pools first: some sit on a deck (the home's pool terrace)
       const q = pools[i];
       if (x < q.x0 || x > q.x1 || z < q.z0 || z > q.z1 || !inPoly(x, z, q.P)) continue;
       _wt.y = q.y; _wt.bed = q.bed; _wt.pool = true; _wt.far = 0; return _wt;
     }
+    // anything you walk on over the water is solid: the bridge, the pier, the boardwalk, docks, jetties, any deck
+    if (bridgeDeckY(x, z) !== null) return null;
+    if (x > PIER.x0 && x < PIER.x1 && z > PIER.z0 && z < PIER.z1) return null;
+    if (x >= BW_X0 && x <= BW_X1) { const pz = promenade(x); if (z >= pz + BW_N && z <= pz + BW_S) return null; }
+    if (platformY(x, z) > -1e6) return null;
     let bed;
     if (inMarina(x, z)) bed = MARINA_BED;
     else if (z > promenade(x)) { bed = Math.max(SEABED, beachY(x, z)); if (bed > SEA - 0.05) return null; }
     else if (land.get(x, z) !== 1) bed = SEABED;
     else return null;
-    if (platformY(x, z) > SEA) return null;   // a dock or a jetty over the water
     _wt.y = SEA; _wt.bed = bed; _wt.pool = false;
     const out = Math.max(EDGE.w - x, x - EDGE.e, EDGE.n - z, z - (promenade(x) + 230), 0);
     _wt.far = Math.min(1, Math.max(0, (out - 40) / 50));

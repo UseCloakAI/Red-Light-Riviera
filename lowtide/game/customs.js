@@ -1,70 +1,197 @@
-/* Salt Line Customs: drive up to the chop shop's door (the "garage" entrance) and stop, G opens the shop.
-   Paint, wheels, springs, a spoiler, window tint, and a fix-up, each previewed on the car as you browse (A/D) and
-   paid for with E; Esc or Space backs out and puts back anything you didn't pay for. Owns c.mods
-   ({ wheel, lower, kit, tint }) and c.paint on the player's car; carrender.js draws them. */
-import { WHEEL_STYLES, kitFits, carName } from "./carmodels.js?v=dev";
+/* Salt Line Customs: a drive-in. You can't walk in (interiors.js turns you away at the door); you drive in through
+   the open bay, the screen dips to dark and the car is in the shop's bay, a room of its own under the street. There you
+   change it part by part, each part tried on the car as you browse (A/D) and paid for with E, with the camera going
+   round the car (the mouse turns it, and it swings to whatever part you're on). Esc, or "Drive out", puts back
+   anything you didn't pay for and puts the car on the apron outside, facing the street.
+
+   Owns c.mods on the player's car: { wheel, lower, kit, tint, front, skirt, hood, exhaust, roof, lamps, glow, engine,
+   brakes, tyres } and c.paint. carrender.js draws the looks, carphys.js tune() the engine, brakes and tyres. */
+import * as THREE from "three";
+import { WHEEL_STYLES, kitFits, carName, PART_KINDS, partFits } from "./carmodels.js?v=dev";
+import { tune } from "./carphys.js?v=dev";
 
 const COLOURS = [["Factory", null], ["Signal Red", 0xC23B2A], ["Harbor Blue", 0x2F5D8C], ["Bone", 0xE8E2D6], ["Gloss Black", 0x141416], ["Gunmetal", 0x4a4d52],
-  ["Mangrove", 0x3F7A4A], ["Mustard", 0xD9A441], ["Plum", 0x6a2a4a], ["Flamingo", 0xE07A92], ["Key Lime", 0x9ccf4a], ["Tangerine", 0xE0701E], ["Pearl", 0xf4f2ee], ["Teal Glass", 0x1f8a8a]];
+  ["Mangrove", 0x3F7A4A], ["Mustard", 0xD9A441], ["Plum", 0x6a2a4a], ["Flamingo", 0xE07A92], ["Key Lime", 0x9ccf4a], ["Tangerine", 0xE0701E], ["Pearl", 0xf4f2ee], ["Teal Glass", 0x1f8a8a],
+  ["Midnight", 0x1b2340], ["Copper", 0x9a5a34], ["Sand", 0xc9b38a], ["Racing Green", 0x1f4a32]];
 const SPRINGS = ["Stock", "Lowered", "Slammed"], KITS = ["None", "Lip spoiler", "Wing"], TINTS = ["Clear", "Light tint", "Limo tint"];
+const LAMPS = ["Clear", "Yellow", "Smoked"], GLOWS = ["None", "Cyan", "Red", "Green", "Purple", "White"];
+const TUNE = { engine: ["Stock", "Street", "Sport", "Race"], brakes: ["Stock", "Street", "Sport", "Race"], tyres: ["Stock", "Sport", "Semi-slick", "Race"] };
+// where the camera goes for each part: angle round the car (0 = in front of it), height
+const VIEW = { paint: [0.7, 1.5], wheel: [1.45, 0.9], kit: [2.6, 1.9], front: [0.35, 0.85], skirt: [1.57, 0.8], hood: [0.25, 2.3], exhaust: [2.85, 0.8],
+  roof: [0.9, 2.9], tint: [1.2, 1.4], lamps: [0.3, 1.1], glow: [0.9, 0.7], lower: [1.57, 0.9], engine: [0.5, 1.6], brakes: [1.3, 0.8], tyres: [1.5, 0.8], fix: [0.8, 1.6], out: [3.14, 1.6] };
+const DEEP = 40;   // the bay sits this far under the street, out of everything's way
+const BW = 10.5, BD = 13, BH = 4.8;   // the room: across, deep, high
 
 export class Customs {
-  constructor({ world, vehicles, hud, sfx, root }) {
-    this.world = world; this.vehicles = vehicles; this.hud = hud; this.sfx = sfx || {}; this.root = root || document.body;
+  constructor({ world, vehicles, hud, sfx, root, rig, police }) {
+    this.world = world; this.vehicles = vehicles; this.hud = hud; this.sfx = sfx || {}; this.root = root || document.body; this.rig = rig; this.police = police;
     this.doors = (world.entrances || []).filter((e) => e.kind === "garage" && !/Pier 9/.test(e.name || ""));
-    this.open = null; this.tipT = 0;
+    this.open = null; this.bay = null; this.tipT = 0; this.fade = null; this.scene = null;
   }
-  // the garage door the car is stopped at, if any
-  at(c) { for (const e of this.doors) if (Math.hypot(c.x - e.x, c.z - e.z) < 8) return e; return null; }
+  get inBay() { return !!this.bay; }
+  // the door's own frame: where it is and which way is in
+  frame(e) { const f = e.frame || {}, nx = f.nx ?? Math.sin(e.yaw), nz = f.nz ?? Math.cos(e.yaw); return { x: e.x, z: e.z, nx, nz, tx: nz, tz: -nx }; }
+  // driving in: the car's nose reaching the open bay, pointed in, moving in
+  arriving(c) {
+    for (const e of this.doors) {
+      const F = this.frame(e), rx = c.x - F.x, rz = c.z - F.z;
+      if (rx * rx + rz * rz > 14 * 14) continue;
+      const along = rx * F.nx + rz * F.nz, lat = rx * F.tx + rz * F.tz, fx = Math.sin(c.a), fz = Math.cos(c.a), fn = fx * F.nx + fz * F.nz;
+      const vin = (c.vx || 0) * F.nx + (c.vz || 0) * F.nz, hl = c.S ? c.S.hl : 2.3;
+      if (Math.abs(lat) < 2.6 && fn > 0.55 && along + hl * fn > 0.55 && along < 2.5 && vin > 0.3) return { e, near: false };
+      if (Math.abs(lat) < 6 && along > -12 && along < 2.5) return { e, near: true };
+    }
+    return null;
+  }
   update(dt, input) {
-    if (this.open) { this.keys(input); return true; }
-    const c = this.vehicles.car; this.tipT -= dt;
-    if (!c || c.wreck || c.m.livery || !this.at(c)) return false;
-    if (Math.hypot(c.vx || 0, c.vz || 0) > 2.5) return false;
-    if (this.tipT <= 0) { this.hud.tip("Salt Line Customs. Press G (d-pad down) to pull in.", 2200); this.tipT = 6; }
-    if (input.hit("KeyG")) this.show(c);
-    return false;
+    if (this.fade) { this.stepFade(dt); return true; }
+    if (this.open) { this.keys(input, dt); return true; }
+    const V = this.vehicles, c = V.driving ? V.car : null; this.tipT -= dt;
+    if (!c || c.wreck || !c.m) return false;
+    const a = this.arriving(c); if (!a) return false;
+    if (c.m.livery) { if (this.tipT <= 0) { this.hud.tip("Salt Line doesn't touch police cars or cabs.", 2200); this.tipT = 6; } return false; }
+    if (this.police && this.police.wanted) { if (this.tipT <= 0) { this.hud.tip("Salt Line Customs won't open up with the cops on you.", 2200); this.tipT = 6; } return false; }
+    if (a.near) { if (this.tipT <= 0) { this.hud.tip("Salt Line Customs. Drive into the open bay.", 2200); this.tipT = 8; } return false; }
+    this.go(() => this.enter(c, a.e));
+    return true;
   }
+  /* ---- the dip to dark between the street and the bay ---- */
+  go(fn) {
+    if (!this.fadeEl) { const el = document.createElement("div"); el.style.cssText = "position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:29;transition:opacity .28s linear"; this.root.appendChild(el); this.fadeEl = el; }
+    this.fadeEl.style.opacity = "1"; this.fade = { t: 0, fn, done: false };
+    if (this.sfx.door) this.sfx.door();
+  }
+  stepFade(dt) {
+    const F = this.fade; F.t += dt;
+    if (!F.done && F.t >= 0.3) { F.done = true; try { F.fn(); } finally { this.fadeEl.style.opacity = "0"; } }
+    if (F.t >= 0.62) this.fade = null;
+  }
+  /* ---- the bay ---- */
+  room() {
+    if (this.scene) return this.scene;
+    // one merged mesh: floor, walls, ceiling, the shut roller door, benches and racks (lit by the room's light),
+    // and one of light strips, all in the bay's own frame (+z into the room, the door at z = 0)
+    const solid = [], glow = [], C = (h) => new THREE.Color(h);
+    const box = (L, x0, x1, y0, y1, z0, z1, col) => { const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).toNonIndexed(); const c = C(col), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(a, i * 3); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); g.deleteAttribute("uv"); L.push(g); };
+    const hw = BW / 2;
+    box(solid, -hw - 0.3, hw + 0.3, -0.3, 0, -0.3, BD + 0.3, "#5c5a56");   // floor
+    box(solid, -hw - 0.3, hw + 0.3, BH, BH + 0.3, -0.3, BD + 0.3, "#3c3e42");   // ceiling
+    box(solid, -hw - 0.3, -hw, 0, BH, -0.3, BD + 0.3, "#8e9088"); box(solid, hw, hw + 0.3, 0, BH, -0.3, BD + 0.3, "#8e9088");   // side walls
+    box(solid, -hw, hw, 0, BH, BD, BD + 0.3, "#8a8c84"); box(solid, -hw, hw, 0, BH, -0.3, 0, "#6a6c66");   // back wall, front wall
+    box(solid, -hw + 0.01, -hw + 0.02, 0, 1.2, 0, BD, "#4a4c4e"); box(solid, hw - 0.02, hw - 0.01, 0, 1.2, 0, BD, "#4a4c4e");   // a dark band low on the walls
+    box(solid, -2.4, 2.4, 0, 3.9, 0.01, 0.05, "#a4aaa0");   // the roller door, shut behind you
+    for (let y = 0.3; y < 3.9; y += 0.3) box(solid, -2.4, 2.4, y, y + 0.03, 0.05, 0.07, "#7e847c");
+    for (const x of [-2.1, 2.1]) box(solid, x - 0.06, x + 0.06, 0.008, 0.012, 1.2, BD - 1.2, "#e0b838");   // yellow bay lines on the floor
+    box(solid, -1.4, 1.4, 0.008, 0.013, BD / 2 - 3.2, BD / 2 - 3.05, "#e0b838");
+    box(solid, -hw + 0.02, -hw + 0.6, 0, 0.95, 2.5, 6.5, "#a62e22"); box(solid, -hw + 0.02, -hw + 0.62, 0.95, 1.0, 2.5, 6.5, "#2a2c30");   // tool chests, left
+    box(solid, -hw + 0.04, -hw + 0.07, 1.25, 2.4, 2.5, 6.5, "#b89a6a");   // pegboard
+    for (let z = 2.7; z < 6.4; z += 0.42) box(solid, -hw + 0.07, -hw + 0.1, 1.5, 2.05, z, z + 0.06, (z * 10 | 0) % 2 ? "#c03a2e" : "#2a2c30");
+    for (let k = 0; k < 3; k++) for (let j = 0; j < 4; j++) box(solid, hw - 0.9, hw - 0.3, 0.05 + j * 0.24, 0.27 + j * 0.24, 2.6 + k * 0.75, 3.2 + k * 0.75, "#17171a");   // stacked tyres, right
+    box(solid, hw - 1.4, hw - 0.05, 0, 0.9, BD - 1.6, BD - 0.05, "#787c82"); box(solid, hw - 1.4, hw - 0.05, 0.9, 0.95, BD - 1.6, BD - 0.05, "#343840");   // bench at the back
+    box(solid, -hw + 0.4, -hw + 1.0, 0, 0.9, BD - 1.2, BD - 0.6, "#2f5d8c"); box(solid, -hw + 1.2, -hw + 1.8, 0, 0.9, BD - 1.2, BD - 0.6, "#c4a038");   // drums
+    for (const z of [3, 6.5, 10]) { box(glow, -1.6, 1.6, BH - 0.12, BH - 0.06, z - 0.1, z + 0.1, "#fff4de"); box(solid, -1.7, 1.7, BH - 0.06, BH - 0.01, z - 0.16, z + 0.16, "#2a2c30"); }
+    box(glow, -1.8, 1.8, 3.3, 3.9, BD - 0.02, BD - 0.01, "#e0b040");   // the shop's sign on the back wall
+    const merge = (L) => { let n = 0; for (const g of L) n += g.attributes.position.count; const P = new Float32Array(n * 3), N = new Float32Array(n * 3), Cc = new Float32Array(n * 3); let o = 0; for (const g of L) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); Cc.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; g.dispose(); } const out = new THREE.BufferGeometry(); out.setAttribute("position", new THREE.BufferAttribute(P, 3)); out.setAttribute("normal", new THREE.BufferAttribute(N, 3)); out.setAttribute("color", new THREE.BufferAttribute(Cc, 3)); return out; };
+    const grp = new THREE.Group();
+    grp.add(new THREE.Mesh(merge(solid), new THREE.MeshLambertMaterial({ vertexColors: true })), new THREE.Mesh(merge(glow), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })));
+    for (const o of grp.children) o.frustumCulled = false;
+    grp.visible = false; this.vehicles.fleet.scene.add(grp);
+    return (this.scene = grp);
+  }
+  enter(c, e) {
+    const F = this.frame(e), y0 = (this.world.heightAt ? this.world.heightAt(e.x, e.z) : 0) - DEEP, a = Math.atan2(F.nx, F.nz);
+    const R = this.room(); R.position.set(F.x, y0, F.z); R.rotation.set(0, a, 0); R.visible = true; R.updateMatrixWorld(true);
+    // the car in the middle of the bay, nose in
+    const cx = F.x + F.nx * BD / 2, cz = F.z + F.nz * BD / 2;
+    Object.assign(c, { x: cx, z: cz, y: y0, gy: y0, a, vx: 0, vz: 0, om: 0, speed: 0, steer: 0, pitch: 0, roll: 0, gp: 0, gr: 0, heave: 0, lift: 0, airT: 0, bend: 0, brake: false, ind: 0 });
+    c.wy = [y0, y0, y0, y0];
+    if (c.factory === undefined) c.factory = c.paint;
+    this.bay = { c, e, F, y0, light: { dim: 1, col: new THREE.Color(0xfff2e0), kind: "garage" }, ang: a + 0.7, h: 1.5, want: null, idle: 0, d: 5.2 };
+    this.vehicles.customsOpen = true;
+    this.show(c);
+  }
+  leave() {
+    const B = this.bay; if (!B) return;
+    const { c, e, F } = B;
+    if (this.scene) this.scene.visible = false;
+    // out on the apron, facing the street, a car's length clear of the door
+    const x = F.x - F.nx * 3.2, z = F.z - F.nz * 3.2, y = this.world.heightAt ? this.world.heightAt(x, z) : 0;
+    Object.assign(c, { x, z, y, gy: y, a: Math.atan2(-F.nx, -F.nz), vx: 0, vz: 0, om: 0, speed: 0, steer: 0, airT: 0 });
+    c.wy = [y, y, y, y];
+    const P = this.vehicles.player; if (P) { P.pos.set(x, y, z); P.yaw = c.a; }
+    if (this.rig) { this.rig.yaw = c.a + Math.PI; this.rig.cur = null; }
+    this.bay = null; this.vehicles.customsOpen = false; this.tipT = 10;
+    void e;
+  }
+  // after the rig: the camera goes round the car in the bay
+  cam(camera, dt) {
+    const B = this.bay; if (!B || !camera) return;
+    const c = B.c;
+    if (B.want) { let d = B.want[0] - B.ang; d = Math.atan2(Math.sin(d), Math.cos(d)); B.ang += d * Math.min(1, dt * 3.2); B.h += (B.want[1] - B.h) * Math.min(1, dt * 3.2); if (Math.abs(d) < 0.01) B.want = null; }
+    else if ((B.idle += dt) > 4) B.ang += dt * 0.18;
+    const x = c.x + Math.sin(B.ang) * B.d, z = c.z + Math.cos(B.ang) * B.d;
+    // keep it in the room (its own frame: across t, in n)
+    const F = B.F, rx = x - F.x, rz = z - F.z; let u = rx * F.tx + rz * F.tz, v = rx * F.nx + rz * F.nz;
+    u = Math.max(-BW / 2 + 0.4, Math.min(BW / 2 - 0.4, u)); v = Math.max(0.5, Math.min(BD - 0.4, v));
+    camera.position.set(F.x + u * F.tx + v * F.nx, B.y0 + B.h, F.z + u * F.tz + v * F.nz);
+    camera.lookAt(c.x, B.y0 + 0.62, c.z);
+    camera.updateMatrixWorld();
+    if (this.vehicles.seats && this.vehicles.you) this.vehicles.seats.drive(this.vehicles.you, c, { steer: 0, dt });
+  }
+  /* ---- the menu ---- */
   rows(c) {
-    const m = c.m, dmg = 100 - (c.health ?? 100), hurt = dmg > 1 || !!c.flats, factory = c.factory ?? c.paint;
-    const R = [
-      { key: "paint", label: "Paint", opts: COLOURS.map(([n, v]) => [n, v ?? factory]), price: 300, cur: () => c.paint, set: (v) => { c.paint = v; if (c.detail) c.detail.paint = v; } },
-      { key: "wheel", label: "Wheels", opts: WHEEL_STYLES.map(([id, n]) => [n, id]), price: 450, cur: () => (c.mods && c.mods.wheel) || "", set: (v) => this.mod(c, "wheel", v) },
-      { key: "lower", label: "Springs", opts: SPRINGS.map((n, i) => [n, i]), price: 350, cur: () => (c.mods && c.mods.lower) || 0, set: (v) => this.mod(c, "lower", v) },
-      { key: "tint", label: "Windows", opts: TINTS.map((n, i) => [n, i]), price: 200, cur: () => (c.mods && c.mods.tint) || 0, set: (v) => this.mod(c, "tint", v, true) }
-    ];
-    if (kitFits(m)) R.splice(3, 0, { key: "kit", label: "Spoiler", opts: KITS.map((n, i) => [n, i]), price: 500, cur: () => (c.mods && c.mods.kit) || 0, set: (v) => this.mod(c, "kit", v, true) });
+    const m = c.m, d = () => c.mods || {}, dmg = 100 - (c.health ?? 100), hurt = dmg > 1 || !!c.flats, factory = c.factory ?? c.paint;
+    const list = (key, label, names, price, o = {}) => ({ key, label, opts: names.map((n, i) => [n, i]), price, tier: !!o.tier, rebuild: o.rebuild !== false, cur: () => d()[key] || 0, set: (v) => this.mod(c, key, v, o.rebuild !== false, o.tune) });
+    const R = [{ key: "paint", label: "Paint", opts: COLOURS.map(([n, v]) => [n, v ?? factory]), price: 300, cur: () => c.paint, set: (v) => { c.paint = v; if (c.detail) c.detail.paint = v; } },
+      { key: "wheel", label: "Wheels", opts: WHEEL_STYLES.map(([id, n]) => [n, id]), price: 450, cur: () => d().wheel || "", set: (v) => this.mod(c, "wheel", v) }];
+    if (kitFits(m)) R.push(list("kit", "Spoiler", KITS, 500));
+    if (partFits(m, "front")) R.push(list("front", "Front", PART_KINDS.front, 400));
+    if (partFits(m, "skirt")) R.push(list("skirt", "Side skirts", PART_KINDS.skirt, 350));
+    if (partFits(m, "hood")) R.push(list("hood", "Hood", PART_KINDS.hood, 380));
+    if (partFits(m, "exhaust")) R.push(list("exhaust", "Exhaust", PART_KINDS.exhaust, 260));
+    if (partFits(m, "roof")) R.push(list("roof", "Roof", PART_KINDS.roof, 300));
+    R.push(list("tint", "Windows", TINTS, 200), list("lamps", "Headlights", LAMPS, 150), list("glow", "Underglow", GLOWS, 400),
+      list("lower", "Springs", SPRINGS, 350, { rebuild: false }),
+      list("engine", "Engine", TUNE.engine, 900, { tier: true, rebuild: false, tune: true }), list("brakes", "Brakes", TUNE.brakes, 450, { tier: true, rebuild: false, tune: true }),
+      list("tyres", "Tyres", TUNE.tyres, 380, { tier: true, rebuild: false, tune: true }));
     R.push({ key: "fix", label: "Fix it up", opts: [[hurt ? "Body, engine, tyres" : "Nothing to fix", 1]], price: hurt ? Math.round(120 + dmg * 9) : 0, cur: () => 0, set: () => {} });
+    R.push({ key: "out", label: "Drive out", opts: [["Back on the street", 1]], price: 0, cur: () => 0, set: () => {} });
     for (const r of R) { r.own = r.cur(); r.i = Math.max(0, r.opts.findIndex((o) => o[1] === r.own)); }
     return R;
   }
-  mod(c, k, v, rebuild = false) { c.mods = Object.assign({}, c.mods, { [k]: v }); if (rebuild) this.vehicles.fleet.refit(c); }
+  cost(r) { return r.tier ? r.price * Math.max(1, r.opts[r.i][1]) : r.price; }
+  mod(c, k, v, rebuild = true, tn = false) { c.mods = Object.assign({}, c.mods, { [k]: v }); if (tn) tune(c); if (rebuild) this.vehicles.fleet.refit(c); }
   show(c) {
-    if (c.factory === undefined) c.factory = c.paint;
-    c.vx = 0; c.vz = 0;
     const el = document.createElement("div"); el.className = "shop-menu customs-menu";
-    el.style.cssText = "position:absolute;right:5%;top:50%;transform:translateY(-50%);min-width:340px;background:rgba(10,12,16,.9);border-left:4px solid #e0b040;padding:16px 18px;font:600 14px/1.35 Archivo,Arial,sans-serif;color:#e8e6e0;z-index:30;pointer-events:none";
+    el.style.cssText = "position:absolute;right:4%;top:50%;transform:translateY(-50%);min-width:360px;background:rgba(10,12,16,.9);border-left:4px solid #e0b040;padding:16px 18px;font:600 14px/1.35 Archivo,Arial,sans-serif;color:#e8e6e0;z-index:30;pointer-events:none";
     this.root.appendChild(el);
-    this.open = { c, el, rows: this.rows(c), sel: 0 }; this.vehicles.customsOpen = true;
-    if (this.sfx.click) this.sfx.click();
+    this.open = { c, el, rows: this.rows(c), sel: 0 };
+    this.look();
     this.render();
   }
+  look() { const B = this.bay, O = this.open; if (!B || !O) return; const v = VIEW[O.rows[O.sel].key] || VIEW.paint; B.want = [B.c.a + v[0], v[1]]; B.idle = 0; }
   close() {
     const O = this.open; if (!O) return;
     for (const r of O.rows) if (r.cur() !== r.own) r.set(r.own);   // anything not paid for goes back
-    O.el.remove(); this.open = null; this.tipT = 8; this.vehicles.customsOpen = false;
+    O.el.remove(); this.open = null;
+    if (this.bay) this.go(() => this.leave());
   }
-  keys(input) {
-    const O = this.open, r = O.rows[O.sel];
-    if (input.hit("Escape") || input.hit("Space") || input.hit("Backspace") || !this.vehicles.car) { this.close(); return; }
-    if (input.hit("KeyW") || input.hit("ArrowUp")) { O.sel = (O.sel + O.rows.length - 1) % O.rows.length; this.render(); }
-    if (input.hit("KeyS") || input.hit("ArrowDown")) { O.sel = (O.sel + 1) % O.rows.length; this.render(); }
-    const step = (input.hit("KeyD") || input.hit("ArrowRight") ? 1 : 0) - (input.hit("KeyA") || input.hit("ArrowLeft") ? 1 : 0);
+  keys(input, dt) {
+    const O = this.open, B = this.bay;
+    if (!this.vehicles.car) { this.close(); return; }
+    // the mouse turns the camera round the car
+    if (B && input.take) { const [dx, dy] = input.take(); if (dx || dy) { B.ang -= dx * 0.005; B.h = Math.max(0.6, Math.min(3.2, B.h + dy * 0.004)); B.want = null; B.idle = 0; } }
+    void dt;
+    if (input.hit("Escape") || input.hit("Backspace")) { this.close(); return; }
+    if (input.hit("KeyW") || input.hit("ArrowUp")) { O.sel = (O.sel + O.rows.length - 1) % O.rows.length; this.look(); this.render(); }
+    if (input.hit("KeyS") || input.hit("ArrowDown")) { O.sel = (O.sel + 1) % O.rows.length; this.look(); this.render(); }
+    const r = O.rows[O.sel], step = (input.hit("KeyD") || input.hit("ArrowRight") ? 1 : 0) - (input.hit("KeyA") || input.hit("ArrowLeft") ? 1 : 0);
     if (step && r.opts.length > 1) { r.i = (r.i + step + r.opts.length) % r.opts.length; r.set(r.opts[r.i][1]); if (this.sfx.click) this.sfx.click(); this.render(); }
-    if (input.hit("KeyE") || input.hit("Enter")) this.buy(r);
+    if (input.hit("KeyE") || input.hit("Enter") || input.hit("Space")) this.buy(r);
   }
   buy(r) {
     const O = this.open, c = O.c;
+    if (r.key === "out") { this.close(); return; }
     if (r.key === "fix") {
       if (!r.price) { this.hud.subtitle("She's running fine. Nothing to fix."); return; }
       if (this.hud.cash < r.price) { this.hud.subtitle("Not enough cash."); if (this.sfx.dry) this.sfx.dry(); return; }
@@ -72,30 +199,32 @@ export class Customs {
       c.health = 100; c.dmg = null; c.stalled = false; c.pwr = 1; c.flats = false; c.bent = null; c.camber = null;
       this.vehicles.fleet.refit(c);
       this.hud.subtitle("Good as new. Mostly.");
-      O.rows = this.rows(c); this.render(); return;
+      const sel = O.sel; O.rows = this.rows(c); O.sel = sel; this.render(); return;
     }
-    const v = r.opts[r.i][1];
+    const v = r.opts[r.i][1], price = this.cost(r);
     if (v === r.own) { this.hud.subtitle("That's what it's got already."); return; }
-    if (this.hud.cash < r.price) { this.hud.subtitle("Not enough cash."); if (this.sfx.dry) this.sfx.dry(); return; }
-    this.hud.addCash(-r.price); r.own = v;
+    if (this.hud.cash < price) { this.hud.subtitle("Not enough cash."); if (this.sfx.dry) this.sfx.dry(); return; }
+    this.hud.addCash(-price); r.own = v;
     if (this.sfx.click) this.sfx.click();
-    this.hud.subtitle(`${r.label}: ${r.opts[r.i][0]}. Paid $${r.price}.`);
+    this.hud.subtitle(`${r.label}: ${r.opts[r.i][0]}. Paid $${price}.`);
     this.render();
   }
   render() {
     const O = this.open; if (!O) return;
-    const cash = this.hud.cash, c = O.c;
+    const cash = this.hud.cash, c = O.c, n = O.rows.length, SHOW = 11, from = Math.max(0, Math.min(n - SHOW, O.sel - 5));
     O.el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px">
       <b style="font:800 13px/1 Chivo,Arial;letter-spacing:.14em;color:#e0b040">SALT LINE CUSTOMS</b>
       <span style="font:700 13px/1 monospace;color:#7ce08a">$${cash.toLocaleString("en-US")}</span></div>
       <div style="font:600 12px/1.4 Archivo,Arial;opacity:.7;margin-bottom:10px">${carName(c.m)}</div>` +
-      O.rows.map((r, i) => {
-        const on = i === O.sel, name = r.opts[r.i][0], owned = r.opts[r.i][1] === r.own && r.key !== "fix", arrows = on && r.opts.length > 1;
+      (from > 0 ? `<div style="text-align:center;opacity:.5;font-size:11px">&#9650;</div>` : "") +
+      O.rows.slice(from, from + SHOW).map((r, k) => {
+        const i = from + k, on = i === O.sel, name = r.opts[r.i][0], owned = r.opts[r.i][1] === r.own && r.key !== "fix" && r.key !== "out", arrows = on && r.opts.length > 1, price = this.cost(r);
         const sw = r.key === "paint" ? `<i style="display:inline-block;width:10px;height:10px;margin-right:6px;background:#${(r.opts[r.i][1] >>> 0).toString(16).padStart(6, "0")}"></i>` : "";
-        return `<div style="display:flex;justify-content:space-between;gap:16px;padding:7px 10px;margin:2px 0;${on ? "background:rgba(224,176,64,.24);color:#fff" : "opacity:.8"}">
-          <span style="opacity:.7;min-width:72px">${r.label}</span><span>${arrows ? "&#9664; " : ""}${sw}${name}${arrows ? " &#9654;" : ""}</span>
-          <span style="font-family:monospace;${owned ? "color:#7ce08a" : cash < r.price ? "color:#d06060" : ""}">${owned ? "OWNED" : r.price ? "$" + r.price : ""}</span></div>`;
+        return `<div style="display:flex;justify-content:space-between;gap:16px;padding:6px 10px;margin:2px 0;${on ? "background:rgba(224,176,64,.24);color:#fff" : "opacity:.8"}">
+          <span style="opacity:.7;min-width:86px">${r.label}</span><span>${arrows ? "&#9664; " : ""}${sw}${name}${arrows ? " &#9654;" : ""}</span>
+          <span style="font-family:monospace;min-width:52px;text-align:right;${owned ? "color:#7ce08a" : cash < price ? "color:#d06060" : ""}">${owned ? "OWNED" : price ? "$" + price : ""}</span></div>`;
       }).join("") +
-      `<div style="margin-top:10px;font:600 11px/1.5 Archivo,Arial;opacity:.75"><kbd>W</kbd> <kbd>S</kbd> Part &nbsp; <kbd>A</kbd> <kbd>D</kbd> Try &nbsp; <kbd>E</kbd> Buy &nbsp; <kbd>Esc</kbd> Drive off</div>`;
+      (from + SHOW < n ? `<div style="text-align:center;opacity:.5;font-size:11px">&#9660;</div>` : "") +
+      `<div style="margin-top:10px;font:600 11px/1.5 Archivo,Arial;opacity:.75"><kbd>W</kbd> <kbd>S</kbd> Part &nbsp; <kbd>A</kbd> <kbd>D</kbd> Try &nbsp; <kbd>E</kbd> Buy &nbsp; Mouse: look &nbsp; <kbd>Esc</kbd> Drive out</div>`;
   }
 }

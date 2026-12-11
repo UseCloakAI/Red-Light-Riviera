@@ -11,7 +11,7 @@
      cheaper car, and there's no limit on how many are hurt.
    - Wheels sit on the road under each corner and turn with the steering and the speed; the body rides above them. */
 import * as THREE from "three";
-import { MODELS, STYLE, buildModel, wheelGeometry, driverGeometry, bodyMaterial, glassMaterial, wheelMaterial, kitGeometry } from "./carmodels.js?v=dev";
+import { MODELS, STYLE, buildModel, wheelGeometry, driverGeometry, bodyMaterial, glassMaterial, wheelMaterial, kitGeometry, partGeometry, PART_KINDS } from "./carmodels.js?v=dev";
 let _seat, _seatM;
 import { flat } from "./ps1.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
@@ -39,6 +39,10 @@ function own(g) {
   out.boundingSphere = g.boundingSphere.clone(); return out;
 }
 const PRESS = /^(head|tail|sigF|grille|bumper|plate)/;
+// the garage's lamp tints (multiplied into the headlamp lenses) and underglow colours
+export const LAMP_TINT = { 1: [1, 0.84, 0.38], 2: [0.42, 0.44, 0.5] }, GLOW_COL = { 1: 0x30d8ff, 2: 0xff3060, 3: 0x60ff70, 4: 0xb050ff, 5: 0xffffff };
+// does this car's garage work need a body of its own (anything the shared batch can't draw)?
+export const ownBody = (c) => { const d = c.mods; if (!d) return false; if (d.kit || d.tint || d.lamps || d.glow) return true; for (const k in PART_KINDS) if (d[k]) return true; return false; };
 // a little noise, the same for the same point (so shared corners move together and nothing cracks)
 const hash = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
 
@@ -72,7 +76,21 @@ class Detail {
     // the garage's work: a spoiler in the car's paint, tinted glass
     const mods = c.mods || {}, kit = kitGeometry(m, mods.kit);
     if (kit) { const km = new THREE.Mesh(kit, this.mat); km.frustumCulled = false; this.group.add(km); }
+    for (const k in PART_KINDS) { const g = mods[k] ? partGeometry(m, k, mods[k]) : null; if (g) { const pm = new THREE.Mesh(g, this.mat); pm.frustumCulled = false; this.group.add(pm); } }
     if (mods.tint) { const tm = fleet.tint(mods.tint); for (const g of [gm, dg, dg2]) g.material = tm; this.glassMat = tm; }
+    // headlamp lenses: yellow or smoked
+    if (mods.lamps) {
+      const tc = LAMP_TINT[mods.lamps], col = this.body.attributes.color.array;
+      if (tc) for (const r of this.body.userData.ranges) if (r.tag && /^head/.test(r.tag) && r.glow > 0.5) for (let i = r.start; i < r.start + r.count; i++) { col[i * 3] *= tc[0]; col[i * 3 + 1] *= tc[1]; col[i * 3 + 2] *= tc[2]; }
+      this.body.attributes.color.needsUpdate = true;
+    }
+    // underglow: a soft coloured light on the road under the car (one quad, added, no depth write)
+    if (mods.glow) {
+      const hl = G.half[1], uc = new THREE.Color(GLOW_COL[mods.glow] || 0x40e0ff);
+      const um = new THREE.MeshBasicMaterial({ color: uc, map: fleet.glowTex(), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(m.W + 1.1, 2 * hl + 1.2).rotateX(-Math.PI / 2).translate(0, 0.03, 0), um);
+      q.frustumCulled = false; q.renderOrder = 2; this.glow = q; this.group.add(q);
+    }
   }
   set paint(v) { this.mat.userData.u.uPaint.value.set(v); }
   place(M, open, open2 = 0) {
@@ -80,7 +98,7 @@ class Detail {
     this.pivot.rotation.y = -open * 1.15; this.pivot2.rotation.y = open2 * 1.15;
   }
   hide() { this.group.visible = false; }
-  dispose(scene) { scene.remove(this.group); for (const g of [this.body, this.glass, this.door, this.doorGlass, this.door2, this.doorGlass2]) g.dispose(); this.mat.dispose(); }
+  dispose(scene) { scene.remove(this.group); for (const g of [this.body, this.glass, this.door, this.doorGlass, this.door2, this.doorGlass2]) g.dispose(); this.mat.dispose(); if (this.glow) { this.glow.geometry.dispose(); this.glow.material.dispose(); } }
   /* a blow at p (car space), pushing along dir (car space, into the car), closing speed v (m/s), how hard
      relative to this car (k ~ the other mass over both). Returns what broke: { glass, lamps } */
   hit(p, dir, v, k = 0.5) {
@@ -300,10 +318,18 @@ export class Fleet {
   warm(m) { buildModel(m, FINE); }
   // tinted glass for the garage: 1 light, 2 limo
   tint(k) { this.tints = this.tints || {}; if (!this.tints[k]) { const g = glassMaterial(); g.color.set(k > 1 ? 0x05080b : 0x0c1218); g.opacity = k > 1 ? 0.95 : 0.86; this.tints[k] = g; } return this.tints[k]; }
+  // the underglow's soft round falloff (made once)
+  glowTex() {
+    if (this._gt !== undefined) return this._gt;
+    this._gt = null;
+    if (typeof document !== "undefined") { const cv = document.createElement("canvas"); cv.width = cv.height = 32; const g = cv.getContext && cv.getContext("2d");
+      if (g) { const gr = g.createRadialGradient(16, 16, 2, 16, 16, 16); gr.addColorStop(0, "rgba(255,255,255,0.9)"); gr.addColorStop(0.6, "rgba(255,255,255,0.35)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); this._gt = new THREE.CanvasTexture(cv); } }
+    return this._gt;
+  }
   // a kind of wheel, made the first time a car wants it (the garage's wheels)
   wheelSet(st) { if (!this.wheelSets[st]) { this.wheelSets[st] = { im: this.inst(wheelGeometry(st), this.wheels.material, 4 * 32), n: 0 }; this.meshes = this.meshList(); } return this.wheelSets[st]; }
   // the garage changed the car: build its own body again (and with it the kit and the glass)
-  refit(c) { this.drop(c); if (c.mods && (c.mods.kit || c.mods.tint)) this.detail(c); }
+  refit(c) { this.drop(c); if (ownBody(c)) this.detail(c); }
   drop(c) { if (c.detail) { this.details.delete(c.detail); c.detail.dispose(this.scene); c.detail = null; } }
   /* draw. cars: every car; cam: the camera; opts.real: a set of cars whose driver is a real person (no dummy) */
   render(cars, cam, dt) {
@@ -323,7 +349,7 @@ export class Fleet {
       _sp.center.set(c.x, (c.y || 0) + 0.8, c.z); _sp.radius = c.S ? c.S.hl + 0.6 : 3;
       if (!_fr.intersectsSphere(_sp)) { if (c.detail) c.detail.hide(); continue; }
       const M = this.matrix(c, _w), m = c.m, G = this.byId[m.id].G;
-      if ((c.door > 0.01 || c.door2 > 0.01 || (c.mods && (c.mods.kit || c.mods.tint))) && !c.detail) this.detail(c);
+      if ((c.door > 0.01 || c.door2 > 0.01 || ownBody(c)) && !c.detail) this.detail(c);
       if (c.detail) c.detail.place(M, c.door || 0, c.door2 || 0);
       else {
         const b = this.byId[m.id];
