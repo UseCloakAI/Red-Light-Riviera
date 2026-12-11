@@ -156,6 +156,10 @@ const ROOM_GLSL = `
 
 export const ROOMS = { value: null };
 export const ROOMS_ON = { value: 1e6 };
+// "full" raymarches the shop interiors. "simple" keeps the cheap room box only:
+// the shop march is large enough that compiling it on a Chromebook wedges the GPU.
+let ROOM_DETAIL = "full";
+export function setRoomDetail(mode) { ROOM_DETAIL = mode === "simple" || mode === "off" ? mode : "full"; }
 
 const SHOP_GLSL = `
   uniform highp sampler2D uRooms; varying float vBld;
@@ -277,12 +281,24 @@ const SHOP_GLSL = `
   }`;
 
 function interiorRooms(mat, t) {
+  if (ROOM_DETAIL === "off") return;
+  const simple = ROOM_DETAIL === "simple";
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uWin = { value: t.win }; sh.uniforms.uCells = { value: new THREE.Vector2(...t.cells) }; sh.uniforms.uRoom = { value: new THREE.Vector3(...t.room) }; sh.uniforms.uRooms = ROOMS; sh.uniforms.uRoomsOn = ROOMS_ON;
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vIWP; varying vec3 vIWN; attribute float aBld; varying float vBld;")
-      .replace("#include <project_vertex>", "#include <project_vertex>\nvIWP=(modelMatrix*vec4(transformed,1.)).xyz; vIWN=normalize(mat3(modelMatrix)*objectNormal); vBld=aBld;");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D uWin; uniform vec2 uCells; uniform vec3 uRoom; uniform float uRoomsOn; varying vec3 vIWP; varying vec3 vIWN;" + ROOM_GLSL + SHOP_GLSL)
-      .replace("#include <opaque_fragment>", `#include <opaque_fragment>
+    sh.uniforms.uWin = { value: t.win }; sh.uniforms.uCells = { value: new THREE.Vector2(...t.cells) }; sh.uniforms.uRoom = { value: new THREE.Vector3(...t.room) }; sh.uniforms.uRoomsOn = ROOMS_ON;
+    if (!simple) sh.uniforms.uRooms = ROOMS;
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vIWP; varying vec3 vIWN;" + (simple ? "" : " attribute float aBld; varying float vBld;"))
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvIWP=(modelMatrix*vec4(transformed,1.)).xyz; vIWN=normalize(mat3(modelMatrix)*objectNormal);" + (simple ? "" : " vBld=aBld;"));
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D uWin; uniform vec2 uCells; uniform vec3 uRoom; uniform float uRoomsOn; varying vec3 vIWP; varying vec3 vIWN;" + ROOM_GLSL + (simple ? "" : SHOP_GLSL))
+      .replace("#include <opaque_fragment>", simple ? `#include <opaque_fragment>
+        #ifdef USE_MAP
+        if(distance(vIWP,cameraPosition)<uRoomsOn&&texture2D(uWin,vMapUv).r>.5){
+          float litIn=0.;
+          #ifdef USE_EMISSIVEMAP
+          litIn=step(.15,texture2D(emissiveMap,vEmissiveMapUv).r);
+          #endif
+          gl_FragColor.rgb=interiorRoom(vMapUv,vIWP,vIWN,litIn);
+        }
+        #endif` : `#include <opaque_fragment>
         #ifdef USE_MAP
         if(distance(vIWP,cameraPosition)<uRoomsOn&&texture2D(uWin,vMapUv).r>.5){
           float litIn=0.;
@@ -293,7 +309,7 @@ function interiorRooms(mat, t) {
         }
         #endif`);
   };
-  mat.customProgramCacheKey = () => "rooms2";
+  mat.customProgramCacheKey = () => (simple ? "rooms-simple" : "rooms2");
 }
 
 // 40 horizontal sign slots (4 cols x 10 rows)
