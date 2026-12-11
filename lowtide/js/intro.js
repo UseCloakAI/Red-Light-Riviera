@@ -724,6 +724,7 @@
     { k: "gore", label: "Gore", choice: [["full", "Full"], ["medium", "Medium"], ["low", "Low"], ["confetti", "Confetti"], ["none", "None"]], note: "Full: as real as it gets. Medium: blood only. Low: wounds, little blood. Confetti: a party (and toy weapons). None: nothing" },
     { k: "language", label: "Strong language", choice: [["on", "On"], ["off", "Off"]], note: "On: people on the street curse like real people (no slurs, ever). Off: the same lines, cleaned up" },
     { k: "police", label: "Police", choice: [["easy", "Easy"], ["normal", "Normal"]], note: "Easy: slower to spot you, slower on the radio, worse aim, shorter searches. Normal: sharper all round" },
+    { k: "ragdoll", label: "Ragdoll engine", choice: [["reflex", "LGE: Pulse Reflex"], ["auto", "LGE: Pulse Instinct (Auto)"], ["light", "LGE: Pulse Instinct Light"], ["heavy", "LGE: Pulse Instinct Heavy"]], note: "Beta. Pulse Reflex: hand-built reactions. Pulse Instinct: a trained neural brain fights to keep people on their feet when they get hit. Auto uses Light on Chromebooks and low graphics, Heavy elsewhere" },
     { k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High"], ["low", "Low"], ["verylow", "Very Low"]], note: "Auto detects Chromebooks & slow GPUs and targets 60 FPS (drops to 30 if needed)" },
     { k: "ps1", label: "PS1 look", bool: true, note: "Crisp nearest-neighbour PS1 textures & retro shading (zero screen gridlines or wobble)" },
     { k: "fps", label: "Show FPS", bool: true },

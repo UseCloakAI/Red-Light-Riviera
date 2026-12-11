@@ -393,7 +393,7 @@ export class Ragdoll {
     }
   }
   step(dt) {
-    this.t += dt; if (!this.writhing && !this.beh && this.sleep > 1.5) return false;
+    this.t += dt; if (!this.writhing && !this.beh && !this.brain && this.sleep > 1.5) return false;
     this.gY = this.w.heightAt(this.p[0].x, this.p[0].z);
     this.writhing = false;
     this.acc = Math.min(this.acc + dt, 0.1);
@@ -406,12 +406,14 @@ export class Ragdoll {
         moved += vx * vx + vy * vy + vz * vz;
       }
       if (this.beh) this.muscle();
+      if (this.brain) this.brain.pre(this);   // LGE: Pulse Instinct (game/pulse/instinct.js), when one is attached
       this.cars = Ragdoll.cars ? Ragdoll.cars(this.p[0].x, this.p[0].z, this) : null;
       this.pen.fill(0);
       for (let it = 0; it < ITER; it++) {
         for (const [a, b, L] of this.sticks) this.fix(a, b, L, 0);
         for (const [a, b, L] of this.mins) this.fix(a, b, L, 1);
         this.joints();
+        if (this.brain) this.brain.solve(this);
         for (let i = 0; i < this.p.length; i++) if (!this.gone[i]) this.collide(i, it === ITER - 1);
       }
       // severed points ride on the stump they came off

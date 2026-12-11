@@ -23,6 +23,7 @@ const PAIN_LEG = ["Argh! My leg!", "Ah! God, my knee!", "Ugh—I can't run!", "D
 const PAIN_INCAP = ["Argh... please, stop!", "God, it hurts... help me!", "Agh... don't shoot, I'm down!", "Please... call an ambulance...", "Ugh... I can't move!"];
 const COP_INCAP = ["Argh! I'm hit—officer down!", "Dammit, my leg! Need a medic!", "Ugh... I'm down, need backup!"];
 import { findBones, Ragdoll, RAG_PTS, ik, turnWorld, wpos } from "./rig.js?v=dev";
+import { Instinct, pickModel, ZONE_GROUP } from "./pulse/instinct.js?v=dev";
 import { Body } from "./body.js?v=dev";
 import { crunch } from "./ps1.js?v=dev";
 // the same diet main.js puts everyone on at startup, for people made after it (the street's sleepers): no sheen or clearcoat
@@ -456,6 +457,16 @@ export async function spawnPeds(scene, world, o = {}) {
   let clock = 0, frameN = 0, lod = false;
   const pick = (L) => L[(R() * L.length) | 0];
   const A = new THREE.Vector3(), Bv = new THREE.Vector3(), C = new THREE.Vector3(), F = new THREE.Vector3(), U = new THREE.Vector3(0, 1, 0), RT = new THREE.Vector3(), POLE = new THREE.Vector3(), _lq = new THREE.Quaternion();
+  /* LGE: Pulse Instinct (Settings > Ragdoll): a knocked person fights to stay on their feet; if they
+     catch themselves and settle they carry on standing, if not the brain lets go mid-fall and the
+     ragdoll (LGE: Pulse Reflex) takes it from there. Off by default: "reflex". */
+  let instinct = null, instinctKey = "";
+  const brainSetting = () => { const S = window.LT_SET; if (!S) return; const v = S.get("ragdoll") || "reflex", low = S.isChromebook || /low/.test(S.get("quality") || ""), key = v + low;
+    if (key === instinctKey) return; instinctKey = key; instinct = null; const p = pickModel(v, low); if (p) p.then((m) => { if (instinctKey === key) instinct = m; }); };
+  if (window.LT_SET) LT_SET.on((k) => { if (!k || k === "ragdoll" || k === "quality") brainSetting(); });
+  const GROUPS = ["torso", "neck", "armL", "armR", "legL", "legR"];
+  const injuryOf = (pd, hit) => { const j = { pain: 0.35, blood: Math.max(0, Math.min(0.6, (100 - (pd.hp ?? 100)) / 100 * 0.6)) }, g = ZONE_GROUP[hit && hit.zone];
+    if (g !== undefined) j[GROUPS[g]] = 0.25; if (pd.limp) j[pd.limp === "L" ? "legL" : "legR"] = 0.45; if (pd.armHurt) j.armR = 0.4; return j; };
   // knocked off their feet: a ragdoll that gets back up after a moment
   function knock(pd, hit) {
     if (pd.dead || pd.incap || pd.down > 0) return;
@@ -465,6 +476,7 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.h.group.updateMatrixWorld(true);
     pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), hit);
     pd.down = 2.3 + R() * 1.2; pd.free = null;
+    if (instinct && !pd.homeless) new Instinct(instinct, pd.rag, { injury: injuryOf(pd, hit) });
   }
   function getUp(pd) {
     const g = pd.h.group, h = pd.rag.p[0];
@@ -728,6 +740,8 @@ export async function spawnPeds(scene, world, o = {}) {
         if (pd.calling) { if (pd.down > 0 || pd.noPoliceCall) { pd.calling = null; clearPhone(pd); } else if ((pd.calling.t -= dt) <= 0) { const c = pd.calling; pd.calling = null; clearPhone(pd); c.go(); } }
         if (pd.down > 0) {   // on the floor; then up again
           pd.down -= dt; if (!pd.rag) { pd.down = 0; return; } if (pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
+          const br = pd.rag.brain;   // Pulse Instinct: caught themselves and settled -> they never went down
+          if (br) { if (br.settled) { br.detach(); getUp(pd); return; } if (br.t > 4) br.detach(); else pd.down = Math.max(pd.down, 0.5); }
           if (pd.down <= 0) getUp(pd);
           return;
         }
@@ -1075,7 +1089,7 @@ export async function spawnPeds(scene, world, o = {}) {
       }
       if (pd.ko && pd.rag) { pd.rag.impulse(hit.point, hit.dir, hit.force || 2.5, zone); pd.rag.sleep = 0; if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd)); return "ko"; }
       if (pd.cop) { pd.stagger = pd.swat ? 0.18 : 0.35; if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd)); return "hurt"; }   // police.js decides what they do about it
-      if (pd.down > 0 && pd.rag) { pd.rag.impulse(hit.point, hit.dir, hit.force || 2.5, zone); pd.rag.sleep = 0; pd.down = Math.max(pd.down, 1.5); return "hurt"; }
+      if (pd.down > 0 && pd.rag) { pd.rag.impulse(hit.point, hit.dir, hit.force || 2.5, zone); pd.rag.sleep = 0; pd.down = Math.max(pd.down, 1.5); if (pd.rag.brain) pd.rag.brain.hurt(zone); return "hurt"; }
       if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd));
       // a car puts a sleeper on the ground; they get back up from the ragdoll and run, or fight if they're angry enough
       if (pd.homeless && hit.car) {
