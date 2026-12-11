@@ -22,6 +22,7 @@ import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpee
 import { Damage, dmgOf } from "./cardamage.js?v=dev";
 import { Seats, person } from "./occupants.js?v=dev";
 import { Ragdoll } from "./rig.js?v=dev";
+import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex: a car hitting someone already in a ragdoll
 import { Boom } from "./boom.js?v=dev";
 
 const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
@@ -774,15 +775,24 @@ export class Vehicles {
     const S = c.S, co = Math.cos(c.a), sn = Math.sin(c.a);
     if (this.peds.crush) this.peds.crush(c, byPlayer);   // anyone already on the ground goes under the tyres
     for (let i = 0; i < this.peds.peds.length; i++) {
-      const pd = this.peds.peds[i]; if (pd.dead || pd.down > 0 || pd.inCar || !pd.h.group.visible) continue;
-      const g = pd.h.group.position, rx = g.x - c.x, rz = g.z - c.z, lx = rx * co - rz * sn, lz = rx * sn + rz * co;
+      const pd = this.peds.peds[i]; if (pd.inCar || pd.carried || pd.stowedIn || !pd.h.group.visible) continue;
+      // someone already in a ragdoll (stumbling, bracing, getting up, down, dead): the car meets their body, not where
+      // they last stood. Only while the hips are above tyre height; lower down the tyres have them (peds.crush)
+      const rag = pd.rag; if (!rag && (pd.dead || pd.down > 0)) continue;
+      const g = rag ? rag.p[0] : pd.h.group.position, rx = g.x - c.x, rz = g.z - c.z, lx = rx * co - rz * sn, lz = rx * sn + rz * co;
+      if (rag && g.y - (c.y || 0) < 0.42) continue;
       if (Math.abs(lx) > S.hw + 0.25 || Math.abs(lz) > S.hl + 0.25) continue;
       if (pd.hitBy === c && performance.now() / 1000 - (pd.hitT || 0) < 1.5) continue; pd.hitBy = c; pd.hitT = performance.now() / 1000;
       const vx = c.vx + c.om * rz, vz = c.vz - c.om * rx, v = Math.hypot(vx, vz); if (v < 2) continue;
       // struck at the knees: the legs go, the body folds onto the bonnet (rig.js lets them land on the car)
       const dir = new THREE.Vector3(vx / v, 0.25, vz / v).normalize();
-      this.peds.damage(pd, { point: new THREE.Vector3(g.x, g.y + 0.45, g.z), dir, damage: v * 9, from: { x: c.x, z: c.z }, force: Math.min(11, v * 0.75), byPlayer, car: c, speed: v });
-      if (pd.rag) { pd.rag.carry(c); }
+      const at = rag ? new THREE.Vector3(g.x, Math.min(g.y, (c.y || 0) + 0.7), g.z) : new THREE.Vector3(g.x, g.y + 0.45, g.z);
+      this.peds.damage(pd, { point: at, dir, damage: v * 9, from: { x: c.x, z: c.z }, force: Math.min(11, v * 0.75), byPlayer, car: c, speed: v, zone: rag ? "chest" : undefined });
+      if (pd.rag) {
+        // into LGE: Pulse Reflex: the body takes the car's push, and whatever it was doing (balance, rise) turns into a fall
+        if (rag && !pd.dead) { pd.rag.impulse(at, dir, Math.min(11, v * 0.75), "pelvis"); if (Pulse.ctl(pd)) Pulse.drive(pd, { hard: v }); }
+        pd.rag.carry(c);
+      }
       c.vx *= 0.96; c.vz *= 0.96; if (this.sfx.impact) this.sfx.impact("flesh", 0, 0);
       this.peds.alarm(c.x, c.z, 35, true, "car");
       if (v > 5) this.hit(c, [g.x, g.z], [-vx / v, -vz / v], Math.min(v * 0.35, 5), null, (c.y || 0) + 0.7);
