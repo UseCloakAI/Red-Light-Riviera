@@ -155,7 +155,7 @@ export async function start(o) {
   if (peds) try { for (let i = 0; i < (veryLowLoad ? 2 : lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Offshore: drivers failed to load", e); }
   NIGHT.setLamps(world.props.lamps, world.props.lampMeshes);
   const vehicles = new Vehicles({ world, player, rig, camera, hud, peds, sfx: o.sfx, prompt: o.hud.querySelector(".prompt"), scene, fx: arsenal.fx, traffic, low: lowLoad });
-  const customs = new Customs({ world, vehicles, hud, sfx: o.sfx, root: o.hud });   // the chop shop's drive-in (paint, wheels, kit)
+  const customs = new Customs({ world, vehicles, hud, sfx: o.sfx, root: o.hud, rig, police });   // Salt Line Customs: drive into the bay, change the car
   // your health; cars and blasts take it
   const life = new Life({ player, world, rig, hud, root: o.hud, blit, sfx: o.sfx, vehicles });
   const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig, scene, world, player, camera, voice, peds, canvas: renderer.domElement });
@@ -283,7 +283,7 @@ export async function start(o) {
   interiors.heist = heist; police.masked = () => heist.mask.on;
   // safehouse routines + bed/fridge/stash/caseboard
   const homeLife = new HomeLife({ interiors, player, hud, sfx: o.sfx || {}, camera, playerLife: life, arsenal, police, advanceTime }); interiors.life = homeLife;
-  hud.home = interiors.home || null; hud.blips = () => police.blips().concat(drones.blips()); travel.police = police; interiors.police = police; travel.interiors = interiors; arsenal.targets = () => police.targets().concat(drones.targets(), heist.targets());
+  hud.home = interiors.home || null; hud.blips = () => police.blips().concat(drones.blips()); travel.police = police; interiors.police = police; customs.police = police; travel.interiors = interiors; arsenal.targets = () => police.targets().concat(drones.targets(), heist.targets());
   life.onRespawn = (jail) => { if (interiors.inside) interiors.forceLeave(); if (bulletcam.cancel) bulletcam.cancel(); police.reset(); if (jail) stats.busted++; };
   police.onLevel = (n) => { stats.maxWanted = Math.max(stats.maxWanted, n); if (n > 0) hud.tipOnce("wanted", TIPS.wanted); };
   { const enter0 = vehicles.enter.bind(vehicles); vehicles.enter = (c) => { if (c.cop) police.crime("copcar", c); else if (c.ai) police.crime("carjack", c); return enter0(c); }; }
@@ -582,7 +582,8 @@ export async function start(o) {
   SET.on((k, v, S) => { if (k && k !== "fps") return; fpsEl.style.display = S.fps ? "block" : "none"; fpsN = 0; fpsT0 = 0; fpsEl.textContent = "-- FPS"; });
 
   const syncAtmosphere = (dt, indoors) => {
-    const inLight = indoors && interiors && interiors.inside ? interiors.inside.light : null;
+    if (customs.inBay) indoors = true;   // the garage's bay: a room's light, no sky or sea
+    const inLight = customs.inBay ? customs.bay.light : indoors && interiors && interiors.inside ? interiors.inside.light : null;
     sky.update(t, player.pos, camera.position, clockMin, dt, inLight);
     FOG0 = sky.fogDensity * (veryLow ? 1.9 : low ? 1.4 : 1);
     setFog(travel.active ? travel.alt : 0);   // after sky.update, which resets the fog every frame
@@ -719,7 +720,7 @@ export async function start(o) {
     heist.update(dw);
     drones.update(dw, indoors);
     if (!input.locked || life.down || vehicles.driving || talking) interiors.update(dt, { hit: () => false }, camera, dw);   // talking indoors must not freeze the room
-    rig.update(dt, input, player); interiors.watchCam(camera, dt); homeLife.cam(camera, dt);
+    rig.update(dt, input, player); interiors.watchCam(camera, dt); homeLife.cam(camera, dt); customs.cam(camera, dt);
     syncAtmosphere(dt, indoors);
     feel.update(dt);
     mental.update(dt, { indoors, paused: !input.locked || life.down || menuNow || homeLife.active || interiors.watching || interiors.grabbing, inCar, night: sky.nightFactor || 0, swimming: !!player.swim });

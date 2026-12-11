@@ -61,7 +61,7 @@
 import * as THREE from "three";
 import { at } from "./city/roads.js?v=dev";
 import { MODEL, pickModel, pickPaint } from "./carmodels.js?v=dev";
-import { kin, ride, boxBox } from "./carphys.js?v=dev";
+import { kin, ride, boxBox, tune } from "./carphys.js?v=dev";
 import { Nav } from "./nav.js?v=dev";
 
 const POOL = 44, NEAR_SPAWN = 80, FAR_SPAWN = 190, RECYCLE = 245, WB = 2.6, STEP = 2;
@@ -386,7 +386,7 @@ export class Traffic {
     let l = src.slot && src.slot.lane, s = 0;
     if (!l) { let bd = Infinity; for (const m of this.lanes) { const q = laneS(m, src.x, src.z); if (q.d < bd && Math.cos(Math.atan2(m.pts[1].x - m.pts[0].x, m.pts[1].z - m.pts[0].z) - src.a) > -0.2) { bd = q.d; l = m; s = q.s; } } if (!l || bd > 12) return null; }
     else s = laneS(l, src.x, src.z).s;
-    this.fresh(c, src.m); c.paint = src.paint; c.mods = src.mods || null; c.factory = src.factory;   // the same car, garage work and all
+    this.fresh(c, src.m); c.paint = src.paint; c.mods = src.mods || null; c.factory = src.factory; if (c.mods) tune(c);   // the same car, garage work (and tune) and all
     const s1 = Math.min(l.L - 1, s + 9), Q = pointOn(l, s1);
     Object.assign(c, { active: true, ai: true, w: l, next: null, s: s1, x: src.x, z: src.z, y: src.y, a: src.a, speed: 0, steer: 0, wait: 0, still: 0, honk: 0, stun: 0, panic: 0,
       health: src.health, wreck: false, go: false, bend: 0, lift: 0, taken: false, gp: src.gp, gr: src.gr, wy: src.wy ? src.wy.slice() : null, camber: src.camber, bent: src.bent, flats: src.flats, dmg: src.dmg || null, stalled: !!src.stalled });

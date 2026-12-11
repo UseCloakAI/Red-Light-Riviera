@@ -72,6 +72,13 @@ export function spec(m) {
     dF: hd.drive === "fwd" ? 1 : hd.drive === "awd" ? 0.4 : 0 };
   SPEC.set(m, s); return s;
 }
+/* the garage's tune on one car (c.mods.engine / brakes / tyres, 0..3): a copy of the model's spec with more torque,
+   stronger brakes, more grip. Stock (or no mods) puts the shared spec back */
+export function tune(c) {
+  const base = spec(c.m), d = c.mods || {}, e = d.engine | 0, b = d.brakes | 0, t = d.tyres | 0;
+  if (!e && !b && !t) { c.S = base; return; }
+  c.S = Object.assign({}, base, { tq: base.tq * (1 + 0.11 * e), kd: base.kd * (1 - 0.03 * e), brake: base.brake * (1 + 0.14 * b), mu: base.mu * (1 + 0.045 * t), tune: true });
+}
 function curve(rpm) { const x = (rpm - 4300) / 4300; return Math.max(0.35, 1 - 0.5 * x * x); }
 // the magic formula (lateral): 0 at no slip, peak near 0.14 rad, settling a little below it as the tyre slides
 const mf = (a, B) => Math.sin(C_LAT * Math.atan(B * a - 0.6 * (B * a - Math.atan(B * a))));

@@ -1145,6 +1145,12 @@ export class Interiors {
       this.showPrompt({ x: n.x, z: n.z, name: this.heist.closedText() }, camera);
       return false;
     }
+    // Salt Line Customs is a drive-in: you can't walk in, you bring a car (customs.js takes it from the door)
+    if (n && n.kind === "garage" && !/Pier 9/.test(n.name || "")) {
+      this.showPrompt({ x: n.x, z: n.z, name: "Salt Line Customs: drive in" }, camera);
+      if (input.hit("KeyE") && this.hud.subtitle) this.hud.subtitle("It's a drive-in. Bring a car and pull up to the open bay.");
+      return false;
+    }
     this.showPrompt(n, camera);
     if (!n || !input.hit("KeyE")) return false;
     if (this.police && this.police.wanted) { if (this.hud.subtitle) this.hud.subtitle("Not with the cops on you."); }
