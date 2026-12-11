@@ -27,8 +27,8 @@ import { Boom } from "./boom.js?v=dev";
 
 const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
 const HZ = 120, REST = { thr: 0, brk: 0, steer: 0, hand: true, park: true }, COAST = { thr: 0, brk: 0.06, steer: 0, hand: false };
-const WRECK = { thr: 0, brk: 0.28, steer: 0, hand: false };
-const FLOODED = { thr: 0, brk: 0.1, steer: 0, hand: false };   // the sea got in   // a burnt-out shell: no handbrake, just dragging on its rims
+const WRECK = { thr: 0, brk: 0.28, steer: 0, hand: false };   // a burnt-out shell: no handbrake, just dragging on its rims
+const FLOODED = { thr: 0, brk: 0.1, steer: 0, hand: false };   // the sea got in
 const SHIRTS = [0x3a4a6a, 0x6a3a3a, 0x2f2f33, 0xd8d2c4, 0x4a6a4a, 0x8a6a3a, 0x5a4a6a, 0x7a8a9a, 0xa04a3a, 0x2a5a6a];
 const hash = (x, z) => { const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return s - Math.floor(s); };
 const seeded = (x, z) => { let k = 0; return () => hash(x + (k += 1.618), z - k * 0.7); };
@@ -727,7 +727,7 @@ export class Vehicles {
     // the throttle is a key, but the foot isn't: it squeezes in over a fifth of a second and comes off quicker
     // (the brake pedal's pressure builds in the physics)
     let thr = 0;
-    if (this.leaving) { thr = 0; ctl.brk = 1; ctl.rev = false; if ((sp < 0.6 && !(c.airT > 0)) || (c.inWater && sp < 2.5)) { this.leaving = false; this.exit(); return true; }   // in the water: the door opens as soon as it's slowed }
+    if (this.leaving) { thr = 0; ctl.brk = 1; ctl.rev = false; if ((sp < 0.6 && !(c.airT > 0)) || (c.inWater && sp < 2.5)) { this.leaving = false; this.exit(); return true; } }   // in the water: the door opens as soon as it's slowed
     else if (c.gear < 0) { ctl.rev = S || u < -0.5; thr = S ? aS : 0; ctl.brk = W ? aW : 0; if (W && u > -0.6) { ctl.rev = false; thr = aW; ctl.brk = 0; } }
     else { thr = W ? aW : 0; ctl.brk = S && u > 0.8 ? aS : 0; ctl.rev = S && u <= 0.8; if (ctl.rev) { thr = aS; ctl.brk = 0; } }
     ctl.thr = thr > ctl.thr ? Math.min(thr, ctl.thr + dt * 5) : Math.max(thr, ctl.thr - dt * 9);

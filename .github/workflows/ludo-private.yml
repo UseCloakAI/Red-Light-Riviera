@@ -34,6 +34,9 @@ jobs:
         run: if [ -n "$K" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "::notice::LUDO_S3_KEY not set, skipping private publish"; fi
       - if: steps.keys.outputs.ok
         uses: actions/checkout@v4
+      - if: steps.keys.outputs.ok
+        name: Syntax check (a script that doesn't parse would stop the game loading)
+        run: bash .github/scripts/syntax_check.sh lowtide
       # same stamping and manifest as the Pages build, so hashes match whichever host a player got it from
       - if: steps.keys.outputs.ok
         name: Version asset URLs
