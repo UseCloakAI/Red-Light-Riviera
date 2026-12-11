@@ -1,8 +1,8 @@
 /* The Vanes' house in Bellwether, the suburbs: the player's home. One of a kind, placed on purpose
    (world.js) rather than whichever building happened to be nearest the spawn.
    A two-storey Florida stucco house on a proper lot: tile hip roof with real eaves and a chimney through the
-   roof plane, a deep covered porch on four posts with steps down to a front walk, an attached garage with a
-   driveway apron to the kerb, hedges along the front with gaps for the walk and the drive, side windows,
+   roof plane, a deep covered porch on four posts with steps down to a front walk, an attached garage you can
+   drive into and walk round (one car's space; its door tilts up and out, homegarage.js) with a driveway apron to the kerb, hedges along the front with gaps for the walk and the drive, side windows,
    and a pool in the back yard. Frame: u along the street, v into the lot (the kerb side is v < 0). */
 import * as THREE from "three";
 
@@ -57,13 +57,22 @@ export function playerHouse(kit, F, W, D, R, o = {}) {
     for (let u = a; u <= b; u += 0.32) F.box(B.plain, null, u, u + 0.05, pv0 + 0.13, pv0 + 0.19, 0.32, 1.1, trim, null, 4, 4);
   }
 
-  // the garage, attached on the right: one floor, its own hip roof, a sectional door facing the drive
-  const g0 = u1 + 0.05, g1 = u1 + 5.6, gv0 = v0 + 0.8, gv1 = v1 - 0.6, GH = 3.1;
+  // the garage, attached on the right: one floor, its own hip roof, open inside (walls 15 cm thick), a door that
+  // tilts up and out over the opening (homegarage.js owns the door, the saved car and what's inside)
+  const g0 = u1 + 0.05, g1 = u1 + 5.6, gv0 = v0 + 0.8, gv1 = v1 - 0.6, GH = 3.1, gt = 0.15, gi = C("#d6cfc2");
   F.skirt(B.concrete, g0, g1, gv0, gv1, localSkirt(g0, g1, gv0, gv1));
   F.box(B.stucco, null, g0, g1, gv0, gv1, 0, GH, wall, null, 16, 14, "brl");
-  F.wall(B.door, g0 + 0.5, gv0, g1 - 0.5, gv0, 0, 2.5, C("#F2EEE6"), 4.6, 2.5);
   F.wall(B.stucco, g0, gv0, g0 + 0.5, gv0, 0, GH, wall, 16, 14); F.wall(B.stucco, g1 - 0.5, gv0, g1, gv0, 0, GH, wall, 16, 14);
   F.wall(B.stucco, g0 + 0.5, gv0, g1 - 0.5, gv0, 2.5, GH, wall, 16, 14);
+  // inside: the walls' inner faces, the door's jambs and head, a concrete floor (walkable, a platform at its height)
+  F.wall(B.plain, g0 + gt, gv0 + gt, g0 + gt, gv1 - gt, 0, GH - 0.05, gi, 4, 4); F.wall(B.plain, g1 - gt, gv1 - gt, g1 - gt, gv0 + gt, 0, GH - 0.05, gi, 4, 4);
+  F.wall(B.plain, g0 + gt, gv1 - gt, g1 - gt, gv1 - gt, 0, GH - 0.05, gi, 4, 4);
+  F.wall(B.plain, g0 + 0.5, gv0 + gt, g0 + gt, gv0 + gt, 0, GH - 0.05, gi, 4, 4); F.wall(B.plain, g1 - gt, gv0 + gt, g1 - 0.5, gv0 + gt, 0, GH - 0.05, gi, 4, 4);
+  F.wall(B.plain, g1 - 0.5, gv0 + gt, g0 + 0.5, gv0 + gt, 2.5, GH - 0.05, gi, 4, 4);
+  F.wall(B.plain, g0 + 0.5, gv0, g0 + 0.5, gv0 + gt, 0, 2.5, gi, 4, 4); F.wall(B.plain, g1 - 0.5, gv0 + gt, g1 - 0.5, gv0, 0, 2.5, gi, 4, 4);
+  F.under(B.plain, g0 + 0.5, g1 - 0.5, gv0, gv0 + gt, 2.5, gi);
+  F.top(B.concrete, g0 + gt, g1 - gt, gv0, gv1 - gt, 0.05, C("#b8b2a6"), 4);
+  platforms.push([g0 + gt, g1 - gt, gv0, gv1 - gt, 0.05]);
   F.slab(B.plain, B.plain, g0 - 0.4, g1 + 0.45, gv0 - 0.45, gv1 + 0.45, GH - 0.05, GH + 0.1, trim);
   F.hip(B.tile, g0 - 0.4, g1 + 0.45, gv0 - 0.45, gv1 + 0.45, GH + 0.1, 1.3, roofC);
   // a coach light either side of the garage door
@@ -73,7 +82,7 @@ export function playerHouse(kit, F, W, D, R, o = {}) {
   { const d = localSkirt(g0 + 0.2, g1 - 0.2, -0.3, gv0); F.slab(B.concrete, B.concrete, g0 + 0.2, g1 - 0.2, -0.3, gv0, -d, 0.05, conc); }
   { const d = localSkirt(door - 0.65, door + 0.65, -0.3, pv0 - 0.9); F.slab(B.concrete, B.concrete, door - 0.65, door + 0.65, -0.3, pv0 - 0.9, -d, 0.05, conc); }
   // hedges along the front, open for the walk and the drive; a low hedge down each side of the lot
-  const solid = [[u0, u1, v0, v1, H], [g0, g1, gv0, gv1, GH]];
+  const solid = [[u0, u1, v0, v1, H], [g0, g0 + gt, gv0, gv1, GH], [g1 - gt, g1, gv0, gv1, GH], [g0, g1, gv1 - gt, gv1, GH], [g0, g0 + 0.5, gv0, gv0 + gt, GH], [g1 - 0.5, g1, gv0, gv0 + gt, GH]];
   const hed = (a, b, va, vb) => {
     if (b - a < 0.4 || vb - va < 0.2) return;
     const yl = yLocal((a + b) / 2, (va + vb) / 2);
@@ -106,6 +115,8 @@ export function playerHouse(kit, F, W, D, R, o = {}) {
   return {
     h: H + 2.6, pool: pool.v1 - pool.v0 > 2.5 ? pool : null, yard: true, solid, platforms,
     doors: [{ u: door, v: v0, kind: "house", name: "Home", u0, u1, depth: v1 - v0, face: "stucco", ws: u0, home: true }],
-    porch: { u: door, v: 0.6, face: true }   // where you start: on the front walk by the hedge gap, facing the house
+    porch: { u: door, v: 0.6, face: true },   // where you start: on the front walk by the hedge gap, facing the house
+    // the garage's inside (u, v in this frame), its door opening and floor height: homegarage.js
+    garage: { u0: g0 + gt, u1: g1 - gt, v0: gv0 + gt, v1: gv1 - gt, du0: g0 + 0.5, du1: g1 - 0.5, dv: gv0, dh: 2.5, h: GH, floor: 0.05 }
   };
 }

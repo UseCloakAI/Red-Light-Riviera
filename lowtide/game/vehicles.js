@@ -18,7 +18,7 @@ import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
 import { MODEL, MODELS, pickModel, pickPaint, carName } from "./carmodels.js?v=dev";
 import { Fleet } from "./carrender.js?v=dev";
-import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed } from "./carphys.js?v=dev";
+import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed, crash } from "./carphys.js?v=dev";
 import { Damage, dmgOf } from "./cardamage.js?v=dev";
 import { Seats, person } from "./occupants.js?v=dev";
 import { Ragdoll } from "./rig.js?v=dev";
@@ -410,6 +410,8 @@ export class Vehicles {
       if (c !== this.car && this.peds && Math.hypot(c.vx, c.vz) > 3) this.runDown(c, false);
       this.water(c, dt);
       const land = ride(c, dt, this.world.heightAt);
+      // tumbling: still rolling hard when it comes down, it bounces and goes over again
+      if (land > 0.5 && Math.abs(c.flipV || 0) > 3 && Math.hypot(c.vx, c.vz) > 6) { c.vy = Math.min(4, Math.abs(c.flipV) * 0.5); c.airT = 0.01; c.flipV *= 0.6; c.vx *= 0.85; c.vz *= 0.85; }
       // rolling over in the air; on the ground it falls onto whichever is nearest: wheels, a side, or the roof (and stays there)
       // on its side or roof with you in it: hold the throttle (or rock the wheel) and it rolls back onto its wheels
       if (c === this.car && Math.abs(c.flip || 0) > 1.1 && !(c.airT > 0) && !c.righting && Math.hypot(c.vx, c.vz) < 1.5) {
@@ -529,6 +531,7 @@ export class Vehicles {
   }
   contact(c, o, ct, v) {
     this.hit(c, ct.p, ct.n, v, o);
+    if (o && o.S && c.S) crash(c, ct.n, v);   // a big enough hit off another car throws it up (and over, from the side)
     // you ran into them: some drivers get out about it
     if (o && o === this.car && c.occ && !c.occ.player && v > 2 && v < 12) c.rage = true;
     if (o && o.ai && v > 3) { o.stun = 3; o.panic = Math.max(o.panic || 0, 0); }
@@ -730,6 +733,9 @@ export class Vehicles {
     if (this.leaving) { thr = 0; ctl.brk = 1; ctl.rev = false; if ((sp < 0.6 && !(c.airT > 0)) || (c.inWater && sp < 2.5)) { this.leaving = false; this.exit(); return true; } }   // in the water: the door opens as soon as it's slowed
     else if (c.gear < 0) { ctl.rev = S || u < -0.5; thr = S ? aS : 0; ctl.brk = W ? aW : 0; if (W && u > -0.6) { ctl.rev = false; thr = aW; ctl.brk = 0; } }
     else { thr = W ? aW : 0; ctl.brk = S && u > 0.8 ? aS : 0; ctl.rev = S && u <= 0.8; if (ctl.rev) { thr = aS; ctl.brk = 0; } }
+    // both pedals at a crawl: a burnout (carphys.js step); let go of the brake to launch
+    ctl.burn = !this.leaving && W && S && u > -1.2 && u < 6 && !(c.airT > 0);
+    if (ctl.burn) { thr = aW; ctl.brk = aS; ctl.rev = false; }
     ctl.thr = thr > ctl.thr ? Math.min(thr, ctl.thr + dt * 5) : Math.max(thr, ctl.thr - dt * 9);
     if (ctl.thr < 0.02 && !thr) ctl.thr = 0;
     ctl.hand = input.down("Space"); c.brake = ctl.brk > 0.05 || (ctl.hand && Math.abs(u) > 1);
@@ -756,9 +762,9 @@ export class Vehicles {
       // the tyres: squeal on the limit, a howl sideways, a chirp of ABS, wheelspin
       const spd = Math.min(1, Math.hypot(c.vx, c.vz) / 6), sk = Math.max(0, Math.max(c.slipR || 0, c.slipF || 0) - 0.18) * spd + (c.spinR || 0) * 0.7 + (c.drift || 0) * 0.35 * spd;
       this.skid.set(Math.min(1, sk * 2.2));
-      // smoke off the rear tyres
+      // smoke off the rear tyres (off the front ones in a front-driver's burnout)
       if (sk > 0.25 && this.fx) for (const side of [1, -1]) if (Math.random() < dt * 9 * Math.min(2, sk * 2)) {
-        const sn = Math.sin(c.a), cs = Math.cos(c.a), lx = side * c.S.track / 2, lz = c.m.axle[1];
+        const sn = Math.sin(c.a), cs = Math.cos(c.a), lx = side * c.S.track / 2, lz = c.m.axle[ctl.burn && c.S.fwd ? 0 : 1];
         this.fx.puff(new THREE.Vector3(c.x + lx * cs + lz * sn, c.y + 0.2, c.z - lx * sn + lz * cs), new THREE.Vector3(-c.vx * 0.08, 0.6, -c.vz * 0.08), 1.1 + sk * 0.6, 1.4 + sk, 0xb8b4ac, 0.22 + 0.12 * Math.min(1, sk));
       }
     }

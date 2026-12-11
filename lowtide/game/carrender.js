@@ -297,9 +297,16 @@ export class Fleet {
   // the body's world matrix: position on its springs, heading, the ground's slope and the body's pitch and roll
   matrix(c, out = new THREE.Matrix4()) {
     const flat = (c.flats ? -0.06 : 0) - (c.mods && c.mods.lower ? 0.035 * c.mods.lower : 0);   // the garage's lowered springs
-    _e.set((c.pitch || 0) - (c.gp || 0), c.a + (c.bend || 0) * 0.5, (c.roll || 0) + (c.gr || 0) + (c.bend || 0) + (c.flip || 0));
+    const tip = (c.tip || 0) * (c.tipS || 0);   // up on two wheels (carphys.js ride): about the outside wheels, so the middle rises
+    _e.set((c.pitch || 0) - (c.gp || 0), c.a + (c.bend || 0) * 0.5, (c.roll || 0) + (c.gr || 0) + (c.bend || 0) + (c.flip || 0) + tip);
     _q.setFromEuler(_e);
-    _p.set(c.x, (c.y || 0) + (c.heave || 0) + (c.lift || 0) + flat, c.z);
+    let drop = (c.heave || 0) + flat;
+    // a pickup's bed sits over the rear tyres: however far the body squats, rolls or is lowered, it stops short of them
+    if (c.m && c.m.bed && !c.flip && !(c.airT > 0.05)) {
+      const m = c.m, low = drop + Math.min(0, -m.axle[1] * Math.sin(c.pitch || 0)) - Math.abs(Math.sin(c.roll || 0)) * m.track / 2, room = m.bed.floor - 2 * m.wheelR - 0.03;
+      if (low < -room) drop += -room - low;
+    }
+    _p.set(c.x, (c.y || 0) + drop + (c.lift || 0) + (tip ? Math.abs(Math.sin(tip)) * (c.S ? c.S.track / 2 : 0.8) : 0), c.z);
     // a car rolling over turns about the middle of its body, not the road under it: upside down it lies on its roof,
     // on its side it lies on its side (it used to swing about its base and end up with the roof under the road)
     const f = c.flip || 0;
@@ -384,8 +391,9 @@ export class Fleet {
           const gy = c.wy ? c.wy[i] : (c.y || 0);
           _p.set(c.x + lx * cs + lz * sn, gy + Rw + (c.lift || 0), c.z - lx * sn + lz * cs);
           if (c.airT > 0.05) _p.y = (c.y || 0) + Rw - 0.06;   // in the air: hanging on the springs
-          if (c.flip) { _v.set(lx, Rw, lz).applyMatrix4(M); _p.copy(_v); }
-          _e.set(c.wheelRot || 0, yaw, (c.flip || 0) + (c.camber && c.camber[i] || 0)); _q.setFromEuler(_e);
+          if (c.flip || c.tip) { _v.set(lx, Rw, lz).applyMatrix4(M); _p.copy(_v); }
+          const spin = c.spinRot && (c.spinAx & (front ? 1 : 2)) ? c.spinRot : 0;   // wheelspin: only the driven wheels
+          _e.set((c.wheelRot || 0) + spin, yaw, (c.flip || 0) + (c.tip || 0) * (c.tipS || 0) + (c.camber && c.camber[i] || 0)); _q.setFromEuler(_e);
           _l.compose(_p, _q, _v.set(Rw, Rw, Rw)); WS.im.setMatrixAt(WS.n++, _l);
         }
       }

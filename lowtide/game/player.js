@@ -222,7 +222,7 @@ export class Player {
 
 /* ---------- camera rig ---------- */
 const _tmpA = new THREE.Vector3(), _tmpB = new THREE.Vector3(), _tmpC = new THREE.Vector3();
-const _sv = new THREE.Vector3(), _sr = new THREE.Vector3(), _su = new THREE.Vector3();
+const _sv = new THREE.Vector3(), _sr = new THREE.Vector3(), _su = new THREE.Vector3(), _cOff = new THREE.Vector3(), _cEnd = new THREE.Vector3();
 export class CamRig {
   constructor(camera, world, yaw) {
     this.cam = camera; this.w = world; this.yaw = yaw + Math.PI; this.pitch = 0.16; this.dist = 4.3;
@@ -412,8 +412,18 @@ export class CamRig {
       pos.y = Math.min(pos.y, b.y1);
     }
     if (!this.cur) {
-      this.cur = pos.clone();
+      this.cur = pos.clone(); this._co = null;
+    } else if (this.car) {
+      // at the wheel: ease the camera's offset from the look point, not its place in the world. A world-space ease trails
+      // a metre or more behind at speed, so every lamp post or parked car crossing the sight line snapped it forward by
+      // that much: the steady little stutter while driving. The offset only lags the turning, so a snap is tiny
+      _cOff.copy(pos).sub(look);
+      if (!this._co) this._co = _cOff.clone();
+      const cut = tHit < 1 || this.w.grid.ray(look, _cEnd.copy(look).add(this._co)) < 0.99;
+      if (cut) this._co.copy(_cOff); else this._co.lerp(_cOff, 1 - Math.exp(-dt * 22));
+      this.cur.copy(look).add(this._co);
     } else {
+      this._co = null;
       // If wall-blocked or if lerping from old position would cut through a wall corner, snap cleanly to safe `pos`
       const cutWall = tHit < 1 || this.w.grid.ray(look, this.cur) < 0.99 || this.w.grid.ray(this.cur, pos) < 0.99;
       if (cutWall) this.cur.copy(pos);

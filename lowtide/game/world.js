@@ -1306,6 +1306,8 @@ export async function buildWorld(scene, opts = {}) {
   return {
     chunks, entrances, grid, heightAt, waterAt, districtAt: districtOf, spawn, map, EDGE, PIER, SHORE,
     roads, lanes: roads.lanes, mask, outline, cars: { list: carList, meshes: carMeshes }, parking,
+    // the garage at home, in the house's frame (o, t along the street, n into the lot): homegarage.js
+    homeGarage: homeLot && homeLot.r.garage ? Object.assign({ o: homeLot.F.o.slice(), t: homeLot.F.t.slice(), n: homeLot.F.n.slice() }, homeLot.r.garage) : null,
     props: { lamps: lampList, lampMeshes, hydrants, hydrantMesh, signals, redMesh, amberMesh, greenMesh, bins }
   };
 }

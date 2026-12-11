@@ -4,7 +4,11 @@
    looking. A thrown part that catches someone at speed staggers them (or puts them down).
    Bodies (any dead ragdoll): E hoists them into a fireman's carry over the right shoulder, legs in front,
    arms and head hanging down your back. You trudge (no sprint, no jump, no weapons). E again lowers them
-   onto the ground in front of you; a body is only ever set down, never thrown. */
+   onto the ground in front of you; a body is only ever set down, never thrown.
+   Chairs (this.chairs, put there by whoever builds one: homegarage.js): carrying a body (knocked out or dead) up to an
+   empty one offers "Tie to chair"; they're sat in it, hands behind the back, and stay there (out cold, the clock on a
+   knock-out stopped) until untied or you leave. The hook for what comes later: chair.who is the one tied, pd.bound
+   the chair, and on("tie" / "untie", { pd, chair }). */
 import * as THREE from "three";
 import { ik, wpos, RAG } from "./rig.js?v=dev";
 
@@ -20,6 +24,16 @@ const SHOULDER = {
   thR: [0.23, 1.6, 0.06], knR: [0.24, 1.36, 0.34], anR: [0.25, 0.96, 0.4], toR: [0.25, 0.9, 0.52],
   thL: [0.03, 1.6, 0.06], knL: [0.04, 1.36, 0.36], anL: [0.05, 0.96, 0.42], toL: [0.05, 0.9, 0.54]
 };
+// tied in a chair, from the floor under the seat: [right, up, forward], forward being the way the chair faces.
+// Hands behind the chair's back, ankles at its front legs, head dropped forward.
+const SEAT = {
+  hips: [0, 0.56, -0.08], spine: [0, 0.76, -0.12], chest: [0, 0.98, -0.12], neck: [0, 1.18, -0.05], top: [0, 1.29, 0.07],
+  shR: [0.19, 1.1, -0.14], elR: [0.22, 0.86, -0.3], haR: [0.06, 0.66, -0.37],
+  shL: [-0.19, 1.1, -0.14], elL: [-0.22, 0.86, -0.3], haL: [-0.06, 0.66, -0.37],
+  thR: [0.1, 0.53, -0.05], knR: [0.13, 0.53, 0.38], anR: [0.15, 0.1, 0.36], toR: [0.15, 0.04, 0.49],
+  thL: [-0.1, 0.53, -0.05], knL: [-0.13, 0.53, 0.38], anL: [-0.15, 0.1, 0.36], toL: [-0.15, 0.04, 0.49]
+};
+const RAG_E = Object.entries(RAG);
 // laid on their back on the ground in front, head off to the right: [right, height above ground, forward]
 const LAID = {
   hips: [0, 0.14, 0.95], spine: [0.22, 0.14, 0.95], chest: [0.44, 0.15, 0.95], neck: [0.64, 0.14, 0.95], top: [0.82, 0.13, 0.95],
@@ -36,6 +50,7 @@ export class Carry {
     this.throwT = 0;      // wind-up of a throw in progress
     this.flying = [];     // thrown parts still fast enough to hurt someone
     this.offer = null;
+    this.chairs = [];     // { x, y (the floor), z, yaw (the way it faces), who, t }
     // our own E prompt (the cars have theirs)
     const src = root && root.querySelector(".prompt");
     if (src) { this.prompt = src.cloneNode(true); src.parentNode.appendChild(this.prompt); }
@@ -53,6 +68,7 @@ export class Carry {
   update(dt, input, free) {
     this.tickFlying(dt);
     this.syncStowed();
+    this.tickBound(dt);
     const H0 = this.held;
     if (H0 && H0.kind === "body" && !((H0.pd.dead || H0.pd.ko || H0.pd.incap) && H0.pd.rag && H0.pd.h.group.visible)) this.release(true);
     if (H0 && H0.kind === "part" && !(this.gore.parts || []).includes(H0.P)) { this.held = null; this.player.burden = 0; }
@@ -85,8 +101,15 @@ export class Carry {
         if (input.hit("Mouse0") || input.hit("KeyE")) { this.throwT = 1e-4; if (this.sfx.swing) this.sfx.swing("bat", 0); }
         return true;
       }
-      // a body: E stows in trunk if near one, else sets them down slowly
+      // a body: E ties them into a chair, or stows in a trunk if near one, else sets them down slowly
       if (h.lower) { this.showPrompt(null); h.lower += dt; if (h.lower >= 0.55) this.release(false); return true; }
+      const ch = this.nearChair(false);
+      if (ch) {
+        this.showPrompt({ kind: "tie", at: new THREE.Vector3(ch.x, ch.y + 1.05, ch.z), label: "Tie to chair" });
+        if (input.hit("KeyE")) this.tie(h.pd, ch);
+        input.keys.delete("Mouse0");
+        return true;
+      }
       if (tr) {
         this.showPrompt({ kind: "stow", at: tr.at, label: "Stow in trunk" });
         if (input.hit("KeyE")) { h.stow = { car: tr.car, t: 0, dur: 0.62 }; return true; }
@@ -196,6 +219,7 @@ export class Carry {
       for (const i of [RAG.hips, RAG.chest, RAG.knL, RAG.knR]) { const p = pd.rag.p[i], k = Math.hypot(p.x - P.x, p.z - P.z); if (k < d) { d = k; at = p; } }
       if (d < REACH_BODY && Math.abs(pd.rag.p[0].y - P.y) < 1.4 && d + 0.25 < bd) { bd = d + 0.25; best = { kind: "body", pd, at: at.clone() }; }
     }
+    if (!best) { const ch = this.nearChair(true); if (ch) best = { kind: "untie", chair: ch, at: new THREE.Vector3(ch.x, ch.y + 1.05, ch.z), label: "Untie" }; }
     if (!best) {
       const tr = this.nearTrunk("unload");
       if (tr) {
@@ -207,6 +231,7 @@ export class Carry {
   }
 
   pick(t) {
+    if (t.kind === "untie") { this.untie(t.chair); return; }
     if (t.kind === "unload") {
       const tr = t.car.trunk; if (!tr) return;
       if (tr.bodies.length > 0) {
@@ -233,6 +258,46 @@ export class Carry {
       if (this.on) this.on("carry:body");
     }
     if (this.sfx.punch) this.sfx.punch("fist", 0);
+  }
+
+  /* ---- chairs ---- */
+  // the nearest chair in reach: an empty one (to tie someone in), or one with someone in it (to untie)
+  nearChair(taken) {
+    const P = this.player.pos; let best = null, bd = 1.6;
+    for (const ch of this.chairs) {
+      if (!!ch.who !== taken || Math.abs(ch.y - P.y) > 1.2) continue;
+      const d = Math.hypot(ch.x - P.x, ch.z - P.z); if (d < bd) { bd = d; best = ch; }
+    }
+    return best;
+  }
+  tie(pd, ch) {
+    this.held = null; this.player.burden = 0; this.player.aimYaw = null; this.showPrompt(null);
+    pd.carried = true; pd.bound = ch; ch.who = pd; ch.t = 0;   // still "carried": peds.js leaves them be (and a knock-out's clock stops)
+    if (pd.rag) pd.rag.beh = null;
+    if (this.sfx.punch) this.sfx.punch("fist", 0);
+    if (this.on) this.on("tie", { pd, chair: ch });
+  }
+  untie(ch) {
+    const pd = ch.who; if (!pd) return;
+    ch.who = null; pd.bound = null;
+    this.held = { kind: "body", pd, t: 0, lower: 0 }; this.player.burden = 1;
+    if (this.on) this.on("untie", { pd, chair: ch });
+  }
+  // the ones tied in chairs: sat there, a slow breath if they're alive; let go if they come round some other way or are cleared
+  tickBound(dt) {
+    for (const ch of this.chairs) {
+      const pd = ch.who; if (!pd) continue;
+      if (!((pd.dead || pd.ko || pd.incap) && pd.rag && pd.carried && !pd.stowedIn && pd.h.group.visible) || this.held && this.held.pd === pd) { ch.who = null; if (pd.bound === ch) pd.bound = null; continue; }
+      ch.t += dt;
+      const R = pd.rag, f = _f.set(Math.sin(ch.yaw), 0, Math.cos(ch.yaw)), r = _r.set(-f.z, 0, f.x), br = pd.dead ? 0 : Math.sin(ch.t * 1.6) * 0.012;
+      for (const [name, i] of RAG_E) {
+        const s = SEAT[name]; if (!s || R.gone[i]) continue;
+        const up = name === "chest" || name === "neck" || name === "top" || name[0] === "s" && name[1] === "h" ? br : 0;
+        R.p[i].set(ch.x + r.x * s[0] + f.x * s[2], ch.y + s[1] + up, ch.z + r.z * s[0] + f.z * s[2]); R.o[i].copy(R.p[i]);
+      }
+      for (const [g, pv] of R.pin) { R.p[g].copy(R.p[pv]); R.o[g].copy(R.o[pv]); }
+      R.pose(!!pd.headless);
+    }
   }
 
   // let go (a part just drops; a body slumps off)

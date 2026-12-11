@@ -1,32 +1,50 @@
-/* Salt Line Customs: a drive-in. You can't walk in (interiors.js turns you away at the door); you drive in through
-   the open bay, the screen dips to dark and the car is in the shop's bay, a room of its own under the street. There you
+/* Salt Line Customs: a drive-in. You can't walk in (interiors.js turns you away at the door); you drive at the bay, its
+   door tilts up and out (garagedoor.js) over a black void, and a short cutscene takes over: the camera up over the door
+   watching your car roll in, a dip to dark, then the shop's bay (a room of its own under the street), the camera
+   coming round the car and the mechanic's greeting, picked by how beaten up the car is. Any key skips it. There you
    change it part by part, each part tried on the car as you browse (A/D) and paid for with E, with the camera going
    round the car (the mouse turns it, and it swings to whatever part you're on). Esc, or "Drive out", puts back
    anything you didn't pay for and puts the car on the apron outside, facing the street.
 
-   Owns c.mods on the player's car: { wheel, lower, kit, tint, front, skirt, hood, exhaust, roof, lamps, glow, engine,
-   brakes, tyres } and c.paint. carrender.js draws the looks, carphys.js tune() the engine, brakes and tyres. */
+   Owns c.mods on the player's car: { wheel, lower, firm, kit, tint, front, skirt, hood, exhaust, roof, lamps, glow, engine,
+   brakes, tyres } and c.paint. carrender.js draws the looks, carphys.js tune() the engine, brakes, tyres and suspension. */
 import * as THREE from "three";
 import { WHEEL_STYLES, kitFits, carName, PART_KINDS, partFits } from "./carmodels.js?v=dev";
 import { tune } from "./carphys.js?v=dev";
+import { TiltDoor } from "./garagedoor.js?v=dev";
 
 const COLOURS = [["Factory", null], ["Signal Red", 0xC23B2A], ["Harbor Blue", 0x2F5D8C], ["Bone", 0xE8E2D6], ["Gloss Black", 0x141416], ["Gunmetal", 0x4a4d52],
   ["Mangrove", 0x3F7A4A], ["Mustard", 0xD9A441], ["Plum", 0x6a2a4a], ["Flamingo", 0xE07A92], ["Key Lime", 0x9ccf4a], ["Tangerine", 0xE0701E], ["Pearl", 0xf4f2ee], ["Teal Glass", 0x1f8a8a],
   ["Midnight", 0x1b2340], ["Copper", 0x9a5a34], ["Sand", 0xc9b38a], ["Racing Green", 0x1f4a32]];
 const SPRINGS = ["Stock", "Lowered", "Slammed"], KITS = ["None", "Lip spoiler", "Wing"], TINTS = ["Clear", "Light tint", "Limo tint"];
 const LAMPS = ["Clear", "Yellow", "Smoked"], GLOWS = ["None", "Cyan", "Red", "Green", "Purple", "White"];
+const FIRMS = ["Stock", "Soft", "Sport", "Race"];   // suspension firmness: carphys.js FIRM, same order
 const TUNE = { engine: ["Stock", "Street", "Sport", "Race"], brakes: ["Stock", "Street", "Sport", "Race"], tyres: ["Stock", "Sport", "Semi-slick", "Race"] };
 // where the camera goes for each part: angle round the car (0 = in front of it), height
 const VIEW = { paint: [0.7, 1.5], wheel: [1.45, 0.9], kit: [2.6, 1.9], front: [0.35, 0.85], skirt: [1.57, 0.8], hood: [0.25, 2.3], exhaust: [2.85, 0.8],
-  roof: [0.9, 2.9], tint: [1.2, 1.4], lamps: [0.3, 1.1], glow: [0.9, 0.7], lower: [1.57, 0.9], engine: [0.5, 1.6], brakes: [1.3, 0.8], tyres: [1.5, 0.8], fix: [0.8, 1.6], out: [3.14, 1.6] };
+  roof: [0.9, 2.9], tint: [1.2, 1.4], lamps: [0.3, 1.1], glow: [0.9, 0.7], lower: [1.57, 0.9], firm: [1.2, 0.85], engine: [0.5, 1.6], brakes: [1.3, 0.8], tyres: [1.5, 0.8], fix: [0.8, 1.6], out: [3.14, 1.6] };
 const DEEP = 40;   // the bay sits this far under the street, out of everything's way
 const BW = 10.5, BD = 13, BH = 4.8;   // the room: across, deep, high
+// what the mechanic says when you pull in: a wreck, a few dings, or a clean car
+const LINES = {
+  hurt: ["Wow. How'd you manage to do this?", "Holy shit. Did you drive it off the pier?", "Wow. What'd this car ever do to you?", "Oh, man. Okay. How'd you manage to do this?", "Hoo boy. I'm gonna need a bigger wrench."],
+  dinged: ["Couple of dings on her. What can I do for ya?", "Been bumping into things? What can I do for ya?", "Little rough around the edges. What are we doing?"],
+  fine: ["What can I do for ya?", "Nice ride. What are we doing to it?", "Pull it on in. What can I do for ya?", "Back again? What are we thinking?", "Hey. What can I do for ya today?"]
+};
+const smooth = (k) => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
 
 export class Customs {
   constructor({ world, vehicles, hud, sfx, root, rig, police }) {
     this.world = world; this.vehicles = vehicles; this.hud = hud; this.sfx = sfx || {}; this.root = root || document.body; this.rig = rig; this.police = police;
     this.doors = (world.entrances || []).filter((e) => e.kind === "garage" && !/Pier 9/.test(e.name || ""));
-    this.open = null; this.bay = null; this.tipT = 0; this.fade = null; this.scene = null;
+    this.open = null; this.bay = null; this.tipT = 0; this.fade = null; this.scene = null; this.cine = null; this.mech = null; this.npcs = null; this.say = null;
+    // each bay's door: hinged at the top of the opening (u 1.5 to 6.2 of the shop's front, 4.1 m up), standing off the black void
+    const sc = vehicles.fleet && vehicles.fleet.scene;
+    if (sc) for (const e of this.doors) {
+      const f = e.frame; if (!f) continue;
+      const F = this.frame(e), back = 1.4 - 0.12;
+      e.tilt = new TiltDoor(sc, { at: [F.x + F.nx * back, (f.oy || 0) + 4.1, F.z + F.nz * back], out: [-F.nx, -F.nz], w: 4.62, h: 4.04, sfx: this.sfx });
+    }
   }
   get inBay() { return !!this.bay; }
   // the door's own frame: where it is and which way is in
@@ -38,23 +56,96 @@ export class Customs {
       if (rx * rx + rz * rz > 14 * 14) continue;
       const along = rx * F.nx + rz * F.nz, lat = rx * F.tx + rz * F.tz, fx = Math.sin(c.a), fz = Math.cos(c.a), fn = fx * F.nx + fz * F.nz;
       const vin = (c.vx || 0) * F.nx + (c.vz || 0) * F.nz, hl = c.S ? c.S.hl : 2.3;
-      if (Math.abs(lat) < 2.6 && fn > 0.55 && along + hl * fn > 0.55 && along < 2.5 && vin > 0.3) return { e, near: false };
+      if (Math.abs(lat) < 2.6 && fn > 0.55 && along > -12 && along < 2.5 && vin > (along + hl * fn > 0.55 ? 0.3 : 0.8)) return { e, near: false };   // lined up and rolling in: the cutscene takes it from here
       if (Math.abs(lat) < 6 && along > -12 && along < 2.5) return { e, near: true };
     }
     return null;
   }
   update(dt, input) {
+    const V = this.vehicles, c = V.driving ? V.car : null;
+    this.doorsTick(dt, c);
     if (this.fade) { this.stepFade(dt); return true; }
-    if (this.open) { this.keys(input, dt); return true; }
-    const V = this.vehicles, c = V.driving ? V.car : null; this.tipT -= dt;
+    if (this.cine) { this.stepCine(dt, input); return true; }
+    if (this.open) { this.keys(input, dt); if (this.mech) this.mech.pd.mixer.update(dt); return true; }
+    this.tipT -= dt;
     if (!c || c.wreck || !c.m) return false;
     const a = this.arriving(c); if (!a) return false;
     if (c.m.livery) { if (this.tipT <= 0) { this.hud.tip("Salt Line doesn't touch police cars or cabs.", 2200); this.tipT = 6; } return false; }
     if (this.police && this.police.wanted) { if (this.tipT <= 0) { this.hud.tip("Salt Line Customs won't open up with the cops on you.", 2200); this.tipT = 6; } return false; }
     if (a.near) { if (this.tipT <= 0) { this.hud.tip("Salt Line Customs. Drive into the open bay.", 2200); this.tipT = 8; } return false; }
-    this.go(() => this.enter(c, a.e));
+    if (c.flip || c.tip || c.airT > 0) return false;
+    this.rollIn(c, a.e);
     return true;
   }
+  /* ---- the doors: up for a car you can bring in (or one that's in), down otherwise ---- */
+  doorsTick(dt, c) {
+    const turned = c && c.m && (c.m.livery || (this.police && this.police.wanted));
+    for (const e of this.doors) {
+      const D = e.tilt; if (!D) continue;
+      let up = (this.bay && this.bay.e === e) || (this.cine && this.cine.e === e);
+      if (!up && c && !turned) {
+        const F = this.frame(e), rx = c.x - F.x, rz = c.z - F.z;
+        up = rx * rx + rz * rz < 24 * 24 && rx * F.nx + rz * F.nz < 3;
+      }
+      if (up) D.open(); else D.shut();
+      D.update(dt);
+    }
+  }
+  /* ---- the cutscene: rolling in under the door, then the bay and the mechanic ---- */
+  rollIn(c, e) {
+    const F = this.frame(e), rx = c.x - F.x, rz = c.z - F.z, sp = Math.hypot(c.vx || 0, c.vz || 0), h = this.world.heightAt;
+    this.cine = { ph: "in", e, c, F, t: 0, along: rx * F.nx + rz * F.nz, lat: rx * F.tx + rz * F.tz, s: Math.max(3.5, Math.min(9, sp)), y0: h ? h(F.x, F.z) : 0 };
+    c.om = 0; this.bars(true);
+  }
+  stepCine(dt, input) {
+    const K = this.cine; K.t += dt;
+    const skip = !!input && (input.hit("KeyE") || input.hit("Enter") || input.hit("Space") || input.hit("Escape") || input.hit("Mouse0"));
+    if (K.ph === "in") {
+      const c = K.c, F = K.F, h = this.world.heightAt;
+      if (this.vehicles.car !== c || c.wreck) { this.cine = null; this.bars(false); return; }
+      // ease straight onto the door's line, slowing to a crawl as the nose reaches the dark
+      let d = Math.atan2(F.nx, F.nz) - c.a; d = Math.atan2(Math.sin(d), Math.cos(d));
+      c.a += d * Math.min(1, dt * 3.2);
+      K.lat *= Math.exp(-dt * 2.6);
+      K.s += ((K.along > -4 ? 3.2 : K.s) - K.s) * Math.min(1, dt * 1.5);
+      K.along += K.s * dt;
+      const x = F.x + F.nx * K.along + F.tx * K.lat, z = F.z + F.nz * K.along + F.tz * K.lat, y = h ? h(x, z) : 0, k = Math.exp(-dt * 4);
+      Object.assign(c, { x, z, y, gy: y, vx: Math.sin(c.a) * K.s, vz: Math.cos(c.a) * K.s, om: 0, speed: K.s, airT: 0, pitch: (c.pitch || 0) * k, roll: (c.roll || 0) * k, heave: (c.heave || 0) * k });
+      c.wy = [y, y, y, y]; c.wheelRot = (c.wheelRot || 0) + K.s / (c.S ? c.S.R : 0.34) * dt;
+      c.steer = (c.steer || 0) + (Math.max(-0.5, Math.min(0.5, d * 2)) - (c.steer || 0)) * Math.min(1, dt * 6);
+      if (skip || (K.along >= -0.2 && K.t >= 1.5) || K.t > 4.5) { K.ph = "out"; this.go(() => { this.cine = null; this.enter(c, K.e); }); }
+      return;
+    }
+    if (K.ph === "intro") {
+      if (this.mech) this.mech.pd.mixer.update(dt);
+      if (!K.said && (K.t > 0.8 || skip)) { K.said = true; const pd = this.mech && this.mech.pd; if (this.say) this.say(K.line, pd); else this.hud.subtitle(K.line); }
+      if ((skip && K.t > 0.25) || K.t > 3.8) { this.cine = null; this.bars(false); this.show(K.c); }
+    }
+  }
+  // cinema bars while it plays, with the way out of it
+  bars(on) {
+    if (!this.barEl) {
+      if (!on) return;
+      const el = document.createElement("div");
+      el.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:28;opacity:0;transition:opacity .25s linear";
+      el.innerHTML = '<div style="position:absolute;left:0;right:0;top:0;height:11%;background:#000"></div><div style="position:absolute;left:0;right:0;bottom:0;height:11%;background:#000"></div>' +
+        '<div style="position:absolute;right:3%;bottom:3.5%;font:600 12px/1 Archivo,Arial,sans-serif;color:#e8e6e0;opacity:.7"><kbd>E</kbd> Skip</div>';
+      this.root.appendChild(el); this.barEl = el;
+    }
+    this.barEl.style.opacity = on ? "1" : "0";
+    if (this.hud.root) this.hud.root.classList.toggle("cine", !!on);
+  }
+  // the mechanic: one of the people who stand behind counters (main.js npcs), on loan while you're in the bay
+  mechanic(B) {
+    const pd = this.npcs && this.npcs.find((q) => !q.inUse && !q.dead); if (!pd) return;
+    const F = B.F, u = 1.4, v = BD / 2 + 3.3, x = F.x + F.tx * u + F.nx * v, z = F.z + F.tz * u + F.nz * v, g = pd.h.group;
+    const cu = -2.8, cv = BD - 1.0, cx = F.x + F.tx * cu + F.nx * cv, cz = F.z + F.tz * cu + F.nz * cv;
+    pd.inUse = true; g.position.set(x, B.y0, z); g.rotation.set(0, Math.atan2(cx - x, cz - z), 0); g.visible = true;
+    for (const k in pd.act) pd.act[k].setEffectiveWeight(k === "idle" ? 1 : 0);
+    pd.mixer.update(0);
+    this.mech = { pd };
+  }
+  dropMechanic() { const M = this.mech; if (!M) return; M.pd.inUse = false; M.pd.h.group.visible = false; this.mech = null; }
   /* ---- the dip to dark between the street and the bay ---- */
   go(fn) {
     if (!this.fadeEl) { const el = document.createElement("div"); el.style.cssText = "position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:29;transition:opacity .28s linear"; this.root.appendChild(el); this.fadeEl = el; }
@@ -108,7 +199,12 @@ export class Customs {
     if (c.factory === undefined) c.factory = c.paint;
     this.bay = { c, e, F, y0, light: { dim: 1, col: new THREE.Color(0xfff2e0), kind: "garage" }, ang: a + 0.7, h: 1.5, want: null, idle: 0, d: 5.2 };
     this.vehicles.customsOpen = true;
-    this.show(c);
+    // the mechanic's line: a wreck gets a look, a clean car gets the usual
+    const dmg = 100 - (c.health ?? 100), pool = dmg > 45 || c.flats || c.stalled ? LINES.hurt : dmg > 12 ? LINES.dinged : LINES.fine;
+    let i = (Math.random() * pool.length) | 0; if (pool[i] === this.lastLine) i = (i + 1) % pool.length; this.lastLine = pool[i];
+    this.mechanic(this.bay);
+    this.cine = { ph: "intro", e, c, t: 0, line: pool[i], said: false };
+    this.bars(true);
   }
   leave() {
     const B = this.bay; if (!B) return;
@@ -120,13 +216,32 @@ export class Customs {
     c.wy = [y, y, y, y];
     const P = this.vehicles.player; if (P) { P.pos.set(x, y, z); P.yaw = c.a; }
     if (this.rig) { this.rig.yaw = c.a + Math.PI; this.rig.cur = null; }
+    this.dropMechanic();
     this.bay = null; this.vehicles.customsOpen = false; this.tipT = 10;
     void e;
   }
   // after the rig: the camera goes round the car in the bay
   cam(camera, dt) {
+    const K = this.cine;
+    if (K && camera && (K.ph === "in" || K.ph === "out")) {
+      // up over the door, just outside it, looking down the drive at the car coming in
+      const F = K.F, c = K.c, push = smooth(K.t / 3.5);
+      camera.position.set(F.x + F.nx * (1.1 - 0.25 * push), K.y0 + 3.6 - 0.2 * push, F.z + F.nz * (1.1 - 0.25 * push));
+      camera.lookAt(c.x, (c.y || 0) + 0.7, c.z); camera.updateMatrixWorld();
+      if (this.vehicles.seats && this.vehicles.you) this.vehicles.seats.drive(this.vehicles.you, c, { steer: c.steer || 0, dt });
+      return;
+    }
     const B = this.bay; if (!B || !camera) return;
     const c = B.c;
+    if (K && K.ph === "intro") {
+      // low behind the car by the door, round to the front where the mechanic's standing
+      const F = B.F, k = smooth(K.t / 3.8), u = -3.6 + 0.8 * k, v = 2.2 + (BD - 3.2) * k, y = 0.7 + 0.85 * k;
+      const tu = 0.6 * k, tv = BD / 2 + 2.6 * k, ty = 0.62 + 0.5 * k;
+      camera.position.set(F.x + u * F.tx + v * F.nx, B.y0 + y, F.z + u * F.tz + v * F.nz);
+      camera.lookAt(F.x + tu * F.tx + tv * F.nx, B.y0 + ty, F.z + tu * F.tz + tv * F.nz); camera.updateMatrixWorld();
+      if (this.vehicles.seats && this.vehicles.you) this.vehicles.seats.drive(this.vehicles.you, c, { steer: 0, dt });
+      return;
+    }
     if (B.want) { let d = B.want[0] - B.ang; d = Math.atan2(Math.sin(d), Math.cos(d)); B.ang += d * Math.min(1, dt * 3.2); B.h += (B.want[1] - B.h) * Math.min(1, dt * 3.2); if (Math.abs(d) < 0.01) B.want = null; }
     else if ((B.idle += dt) > 4) B.ang += dt * 0.18;
     const x = c.x + Math.sin(B.ang) * B.d, z = c.z + Math.cos(B.ang) * B.d;
@@ -152,6 +267,7 @@ export class Customs {
     if (partFits(m, "roof")) R.push(list("roof", "Roof", PART_KINDS.roof, 300));
     R.push(list("tint", "Windows", TINTS, 200), list("lamps", "Headlights", LAMPS, 150), list("glow", "Underglow", GLOWS, 400),
       list("lower", "Springs", SPRINGS, 350, { rebuild: false }),
+      list("firm", "Suspension", FIRMS, 420, { rebuild: false, tune: true }),
       list("engine", "Engine", TUNE.engine, 900, { tier: true, rebuild: false, tune: true }), list("brakes", "Brakes", TUNE.brakes, 450, { tier: true, rebuild: false, tune: true }),
       list("tyres", "Tyres", TUNE.tyres, 380, { tier: true, rebuild: false, tune: true }));
     R.push({ key: "fix", label: "Fix it up", opts: [[hurt ? "Body, engine, tyres" : "Nothing to fix", 1]], price: hurt ? Math.round(120 + dmg * 9) : 0, cur: () => 0, set: () => {} });

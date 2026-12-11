@@ -15,6 +15,7 @@ import { Holdup } from "./gunpoint.js?v=dev";
 import { Carry } from "./carry.js?v=dev";
 import { Vehicles } from "./vehicles.js?v=dev";
 import { Customs } from "./customs.js?v=dev";
+import { HomeGarage } from "./homegarage.js?v=dev";
 import { Traffic } from "./traffic.js?v=dev";
 import { Life, HOSPITAL } from "./life.js?v=dev";
 import { Travel } from "./travel.js?v=dev";
@@ -179,10 +180,13 @@ export async function start(o) {
   NIGHT.setLamps(world.props.lamps, world.props.lampMeshes);
   const vehicles = new Vehicles({ world, player, rig, camera, hud, peds, sfx: o.sfx, prompt: o.hud.querySelector(".prompt"), scene, fx: arsenal.fx, traffic, low: lowLoad });
   const customs = new Customs({ world, vehicles, hud, sfx: o.sfx, root: o.hud, rig, police });   // Salt Line Customs: drive into the bay, change the car
+  customs.npcs = npcs;   // the mechanic is one of the counter people, on loan while you're in the bay
+  customs.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "calm", { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); else hud.subtitle(t); };
   // your health; cars and blasts take it
   const life = new Life({ player, world, rig, hud, root: o.hud, blit, sfx: o.sfx, vehicles });
   const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig, scene, world, player, camera, voice, peds, canvas: renderer.domElement });
   carry.vehicles = vehicles;
+  const homeGarage = new HomeGarage({ world, vehicles, hud, sfx: o.sfx, carry, player, scene });   // the garage at home: one kept car, a chair
   arsenal.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "scared", { pan: panOf(pd) }); };
   // fights: a shove back, a punch landing on you, whether you're down
   arsenal.vehicles = vehicles; arsenal.traffic = traffic;
@@ -555,17 +559,41 @@ export async function start(o) {
       statics.push({ o, all: o.instanceMatrix.array.slice(), col: o.instanceColor ? o.instanceColor.array.slice() : null, c, n });
     }
   });
+  /* the instanced statics are re-culled a few meshes a frame, uploading only the part of each buffer in use: doing all
+     of them (and whole buffers) at once every few metres was a hitch you could feel as a regular stutter while driving */
+  let cq = statics.length, cqX = 0, cqZ = 0, cqR2 = 0;
+  const cullSome = () => {
+    let budget = veryLow ? 2500 : 4500;
+    while (cq < statics.length && budget > 0) {
+      const S = statics[cq++]; budget -= S.n;
+      const arr = S.o.instanceMatrix.array, cArr = S.col && S.o.instanceColor ? S.o.instanceColor.array : null;
+      let k = 0;
+      for (let i = 0; i < S.n; i++) {
+        const dx = S.c[i * 2] - cqX, dz = S.c[i * 2 + 1] - cqZ;
+        if (dx * dx + dz * dz < cqR2) {
+          const A = S.all, o = k * 16, f = i * 16;
+          for (let j = 0; j < 16; j++) arr[o + j] = A[f + j];
+          if (cArr) { const C = S.col; cArr[k * 3] = C[i * 3]; cArr[k * 3 + 1] = C[i * 3 + 1]; cArr[k * 3 + 2] = C[i * 3 + 2]; }
+          k++;
+        }
+      }
+      S.o.count = k;
+      const im = S.o.instanceMatrix; im.clearUpdateRanges(); im.addUpdateRange(0, Math.max(16, k * 16)); im.needsUpdate = true;
+      if (cArr) { const ic = S.o.instanceColor; ic.clearUpdateRanges(); ic.addUpdateRange(0, Math.max(3, k * 3)); ic.needsUpdate = true; }
+    }
+  };
   const cull = (dt) => {
+    if (cq < statics.length && !travel.active) cullSome();
     if (!(travel.active && cull.on) && (cullT -= dt) > 0) return; cullT = veryLow ? 0.4 : 0.25;
     // fast travel: nothing culled while up in the air (the cull ring is centred under the camera, so it pops at the frame edges)
     const cx = camera.position.x, cz = camera.position.z, R = travel.active ? Infinity : viewR;
     if (R === Infinity) {
       if (cull.on) {
-        cull.on = false; lastCullX = 1e9; lastCullZ = 1e9;
+        cull.on = false; lastCullX = 1e9; lastCullZ = 1e9; cq = statics.length;
         for (const m of world.chunks) m.visible = true;
         for (const S of statics) {
-          S.o.instanceMatrix.array.set(S.all);
-          if (S.col && S.o.instanceColor) { S.o.instanceColor.array.set(S.col); S.o.instanceColor.needsUpdate = true; }
+          S.o.instanceMatrix.array.set(S.all); S.o.instanceMatrix.clearUpdateRanges();
+          if (S.col && S.o.instanceColor) { S.o.instanceColor.array.set(S.col); S.o.instanceColor.clearUpdateRanges(); S.o.instanceColor.needsUpdate = true; }
           S.o.count = S.n; S.o.instanceMatrix.needsUpdate = true;
         }
       }
@@ -576,22 +604,8 @@ export async function start(o) {
     lastCullX = cx; lastCullZ = cz;
     cull.on = true;
     for (const m of world.chunks) { const sp = m.geometry.boundingSphere; m.visible = Math.hypot(sp.center.x - cx, sp.center.z - cz) - sp.radius < R; }
-    const R2 = (R * (veryLow ? 0.45 : 0.55)) ** 2;
-    for (const S of statics) {
-      const arr = S.o.instanceMatrix.array;
-      const cArr = S.col && S.o.instanceColor ? S.o.instanceColor.array : null;
-      let k = 0;
-      for (let i = 0; i < S.n; i++) {
-        const dx = S.c[i * 2] - cx, dz = S.c[i * 2 + 1] - cz;
-        if (dx * dx + dz * dz < R2) {
-          arr.set(S.all.subarray(i * 16, i * 16 + 16), k * 16);
-          if (cArr) cArr.set(S.col.subarray(i * 3, i * 3 + 3), k * 3);
-          k++;
-        }
-      }
-      S.o.count = k; S.o.instanceMatrix.needsUpdate = true;
-      if (cArr) S.o.instanceColor.needsUpdate = true;
-    }
+    cqX = cx; cqZ = cz; cqR2 = (R * (veryLow ? 0.45 : 0.55)) ** 2; cq = 0;
+    cullSome();
   };
   const crowd = (stage) => { const f = [1, 0.75, 0.55, 0.4, 0.35][Math.min(4, stage)]; if (peds) peds.limit = Math.round(PEDS0 * f); traffic.limit = Math.round(CARS0 * f); };
   const applyQuality = () => {
@@ -749,6 +763,7 @@ export async function start(o) {
     if (!indoors) traffic.update(dw, player, vehicles, peds);
     life.update(dt, input, dw); gore.update(dw);
     // E picks up a severed part or a body; a part is thrown with click or E, a body set down with E
+    homeGarage.update(dw);
     carry.update(dw, input, input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0));
     holdup.update(dw, input);
     const hands = carry.holding || holdup.busy;

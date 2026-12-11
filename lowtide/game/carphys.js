@@ -62,10 +62,11 @@ export function spec(m) {
   const kd = Math.max(0.15, (P * 0.86 - CRR * mass * G * p.top) / (p.top ** 3));
   // peak torque: the power at 5600 rpm on the curve below
   const tq = P / (5600 * 2 * Math.PI / 60) / curve(5600);
-  const soft = (1.35 / hd.fz) ** 2;   // softer springs, more lean
+  const fz = hd.fz * 1.3, zeta = Math.max(0.58, hd.zeta * 1.25);   // firmer than they were: less float, quicker to settle
+  const soft = (1.35 / fz) ** 2;   // softer springs, more lean
   s = { mass, L, cz, af, br, R, final, kd, tq, fwd: hd.drive === "fwd", drive: hd.drive, h: p.cg, Iz: mass * ((m.L ** 2) + (m.W ** 2)) / 12 * 0.95,
     mu: 1.52 * p.grip, brake: p.brake, hw: m.W / 2, hl: m.L / 2, track: m.track,
-    tcs: hd.tcs, esc: hd.esc, driftA: hd.drift, rd: hd.rd, lsd: hd.lsd, down: hd.down * kd, fz: hd.fz, zeta: hd.zeta,
+    tcs: hd.tcs, esc: hd.esc, driftA: hd.drift, rd: hd.rd, lsd: hd.lsd, down: hd.down * kd, fz, zeta,
     pitchK: 0.0058 * (p.cg / 0.52) * soft, rollK: 0.009 * (p.cg / 0.52) * soft,
     // the wheels: FL, FR, RL, RR at (x, z), and the share of drive each axle takes
     wx: [m.track / 2, -m.track / 2, m.track / 2, -m.track / 2], wz: [af, af, -br, -br],
@@ -74,10 +75,14 @@ export function spec(m) {
 }
 /* the garage's tune on one car (c.mods.engine / brakes / tyres, 0..3): a copy of the model's spec with more torque,
    stronger brakes, more grip. Stock (or no mods) puts the shared spec back */
+// suspension firmness (c.mods.firm): 0 stock, 1 soft, 2 sport, 3 race. Spring rate, damping, and the lean that follows
+export const FIRM = [{ f: 1, z: 1 }, { f: 0.8, z: 0.88 }, { f: 1.2, z: 1.12 }, { f: 1.42, z: 1.25 }];
 export function tune(c) {
-  const base = spec(c.m), d = c.mods || {}, e = d.engine | 0, b = d.brakes | 0, t = d.tyres | 0;
-  if (!e && !b && !t) { c.S = base; return; }
-  c.S = Object.assign({}, base, { tq: base.tq * (1 + 0.11 * e), kd: base.kd * (1 - 0.03 * e), brake: base.brake * (1 + 0.14 * b), mu: base.mu * (1 + 0.045 * t), tune: true });
+  const base = spec(c.m), d = c.mods || {}, e = d.engine | 0, b = d.brakes | 0, t = d.tyres | 0, fm = FIRM[d.firm | 0] || FIRM[0];
+  if (!e && !b && !t && fm === FIRM[0]) { c.S = base; return; }
+  const k = 1 / (fm.f * fm.f);
+  c.S = Object.assign({}, base, { tq: base.tq * (1 + 0.11 * e), kd: base.kd * (1 - 0.03 * e), brake: base.brake * (1 + 0.14 * b), mu: base.mu * (1 + 0.045 * t),
+    fz: base.fz * fm.f, zeta: base.zeta * fm.z, rollK: base.rollK * k, pitchK: base.pitchK * k, tune: true });
 }
 function curve(rpm) { const x = (rpm - 4300) / 4300; return Math.max(0.35, 1 - 0.5 * x * x); }
 // the magic formula (lateral): 0 at no slip, peak near 0.14 rad, settling a little below it as the tyre slides
@@ -87,7 +92,7 @@ export function initPhys(c, m) {
   c.m = m; c.S = spec(m);
   Object.assign(c, { vx: c.vx || 0, vz: c.vz || 0, om: c.om || 0, vy: 0, gear: 1, rpm: IDLE, shift: 0, slipF: 0, slipR: 0, spinR: 0, airT: 0,
     pitch: 0, pv: 0, roll: c.roll || 0, rv: 0, heave: 0, hv: 0, gp: 0, gr: 0, axF: 0, ayF: 0, wheelRot: 0, steer: c.steer || 0, rest: 0,
-    bp: 0, drift: 0, abs: 0, limiter: 0, psi: null, spin: [0, 0, 0, 0], bump: [0, 0, 0, 0], load: [0, 0, 0, 0] });
+    bp: 0, drift: 0, abs: 0, limiter: 0, psi: null, ayS: 0, tip: 0, tipV: 0, spinRot: 0, spinAx: 0, burnT: 0, launchT: 0, spin: [0, 0, 0, 0], bump: [0, 0, 0, 0], load: [0, 0, 0, 0] });
   c.gy = c.y || 0; c.y = c.y || 0;
 }
 // forward speed (signed) from the velocity
@@ -127,6 +132,12 @@ export function step(c, ctl, h, env) {
   if (!ctl.thr && c.gear > 0 && Math.abs(u) > 0.8 && !air) eb = -Math.sign(u) * W * (c.stalled ? 0.025 : 0.04 + 0.035 * Math.min(1, (c.rpm - IDLE) / 4000));
   const Breq = c.bp * W * 1.12 * S.brake;
   const locked = !!ctl.hand && sp > 0.6;
+  /* a burnout: brake and throttle together at a crawl. The axle that drives (the front on a front-driver, the rear on
+     the rest) spins in place, the other is held on the brakes, and the steering swings the car round on the held axle.
+     Let go of the brake with the throttle still in and it launches (no traction control for a moment) */
+  const burn = !!ctl.burn && !air && sp < 7;
+  if (burn) c.burnT += h; else { if (c.burnT > 0.3 && (ctl.thr || 0) > 0.4) c.launchT = 0.9; c.burnT = 0; }
+  if (c.launchT > 0) c.launchT -= h;
 
   let Fx = 0, Fz = 0, tau = 0, absOn = 0, spinMax = 0, slipF = 0, slipR = 0;
   // rolling resistance and the air
@@ -137,7 +148,7 @@ export function step(c, ctl, h, env) {
     const cut = 1 - (c.escCut || 0), dRear = (1 - S.dF) * (drive * cut + eb), dFront = S.dF * (drive * cut + eb);
     const latMulR = 1 - 0.16 * c.drift * (ctl.thr || 0) * S.driftA;   // a held slide stays held on the throttle
     for (let i = 0; i < 4; i++) {
-      const front = i < 2, x = S.wx[i], z = S.wz[i], s_ = front ? sd : 0, c_ = front ? cd : 1;
+      const front = i < 2, x = S.wx[i], z = S.wz[i], s_ = front ? sd : 0, c_ = front ? cd : 1, bw = burn && front === S.fwd;
       const Fzi = _Fz[i], mi = S.mass * Fzi / sumFz;
       // the contact patch's velocity, in the wheel's own frame
       const vl = v + c.om * z, vu = u - c.om * x, wl = vl * c_ - vu * s_, wf = vu * c_ + vl * s_;
@@ -154,19 +165,19 @@ export function step(c, ctl, h, env) {
         let dr = ax / 2;
         if (ax !== 0) { const bias = (Fzi - other) / (Fzi + other); dr *= 1 + bias * S.lsd; }
         // traction control: keeps the driven wheel under the limit (and off it, once the car's sliding)
-        if (dr > 0 && S.tcs > 0) {
+        if (dr > 0 && S.tcs > 0 && !bw && !(c.launchT > 0)) {
           let lim = cap * (1 - 0.22 * S.tcs);
           const slideA = Math.abs(beta) > 0.1 ? 1 - S.tcs * 0.55 * (1 - c.drift * 0.6) : 1;
           dr = Math.min(dr, lim * slideA + cap * 0.05);
         }
         // wheelspin past the limit
-        const spinning = Math.abs(dr) > cap * 0.98 && Math.abs(wf) < 32 && dr * wf >= -0.5;
-        c.spin[i] = spinning ? Math.min(1, c.spin[i] + h * 5) : Math.max(0, c.spin[i] - h * 3);
+        const spinning = bw || (Math.abs(dr) > cap * 0.98 && Math.abs(wf) < 32 && dr * wf >= -0.5);
+        c.spin[i] = spinning ? Math.min(1, c.spin[i] + h * (bw ? 8 : 5)) : Math.max(0, c.spin[i] - h * 3);
         if (c.spin[i] > spinMax) spinMax = c.spin[i];
         // brakes: shared by load (EBD), ABS backs off front brake pressure when steered so the nose still turns
         let bq = 0;
         const absK = front ? Math.max(0.35, 0.9 - 0.72 * Math.abs(sd)) : 0.78;
-        if (Breq > 0 && Math.abs(wf) > 0.02) {
+        if (Breq > 0 && Math.abs(wf) > 0.02 && !bw) {
           bq = Breq * Fzi / sumFz;
           if (bq > cap * absK) { bq = cap * absK; absOn = 1; }
           bq = Math.min(bq, mi * Math.abs(wf) / h);
@@ -177,7 +188,8 @@ export function step(c, ctl, h, env) {
         const a = Math.atan2(wl, Math.max(Math.abs(wf), 0.2));
         const capLat = cap * 1.18;
         fl = -capLat * mf(a, front ? B_F : B_R) * (front ? 1 : latMulR);
-        if (spinning) {
+        if (bw) { ff = cap * 0.18 * (ctl.thr || 0); fl *= 0.3; }   // burning rubber: little push, little side grip
+        else if (spinning) {
           ff = Math.sign(ff) * cap * (0.9 - 0.08 * c.spin[i]);
           fl *= Math.sqrt(Math.max(0, 1 - (ff / cap) ** 2)) * 0.8;
         } else {
@@ -236,9 +248,16 @@ export function step(c, ctl, h, env) {
   }
   // slow: the tyres just roll (a car crawling turns by its geometry, not by slip). Total speed, not forward speed:
   // a car sliding sideways is not crawling.
+  // the burnout's swing: the steering turns it on the held axle (with a little wobble from the spinning tyres)
+  if (burn) {
+    const t = ctl.thr || 0, want = clamp(ctl.steer / 0.5, -1, 1), omT = (want * 2.3 + Math.sin(c.burnT * 9) * 0.12) * t;
+    c.om += (omT - c.om) * Math.min(1, h * 5);
+    v += ((S.fwd ? c.om * S.br : -c.om * S.af) - v) * Math.min(1, h * 12);
+    u += (0.35 * t - u) * Math.min(1, h * 3);
+  }
   const spN = Math.hypot(u, v);
   let ks = 0;
-  if (!air && spN < 2.5 && !locked) { ks = 1 - spN / 2.5; const wk = u * Math.tan(ctl.steer) / S.L; c.om += (wk - c.om) * Math.min(1, ks * h * 30); v *= 1 - Math.min(1, ks * h * 20); }
+  if (!air && spN < 2.5 && !locked && !burn) { ks = 1 - spN / 2.5; const wk = u * Math.tan(ctl.steer) / S.L; c.om += (wk - c.om) * Math.min(1, ks * h * 30); v *= 1 - Math.min(1, ks * h * 20); }
   // stopped and held: stay put
   if (!air && spN < 0.25 && !ctl.thr && (brk > 0 || ctl.hand || ctl.park)) { u *= 0.3; v *= 0.3; c.om *= 0.3; }
   // back to the world: the velocity stays where it was pointing (the tyres turn it, not the heading),
@@ -250,10 +269,14 @@ export function step(c, ctl, h, env) {
   // the forces the body feels (smoothed: what the springs see)
   const ax = Fx / S.mass, az = Fz / S.mass;
   c.axF += (az - c.axF) * Math.min(1, h * 10); c.ayF += (ax + u * c.om - c.ayF) * Math.min(1, h * 10);
+  c.ayS += (ax - c.ayS) * Math.min(1, h * 8);   // the true sideways acceleration (what leans the body)
   c.speed = u; c.steer = ctl.steer; c.abs += ((absOn && c.bp > 0.2 ? 1 : 0) - c.abs) * Math.min(1, h * 12);
   c.slipF = Math.max(slipF, c.abs * 0.3); c.slipR = slipR;
   c.spinR = spinMax;
-  c.wheelRot += u / S.R * h * (locked ? 0 : 1) + (spinMax > 0.3 ? h * 30 * Math.sign(drive || 1) : 0);
+  c.wheelRot += u / S.R * h * (locked ? 0 : 1);
+  // wheelspin turns only the driven wheels (carrender.js adds spinRot to the axles in spinAx: 1 front, 2 rear)
+  if (burn || spinMax > 0.3) c.spinRot = (c.spinRot || 0) + h * 30 * Math.sign(drive || 1);
+  c.spinAx = burn ? (S.fwd ? 1 : 2) : (S.dF > 0 ? 1 : 0) | (S.dF < 1 ? 2 : 0);
 }
 
 // the engine through the gearbox: the drive force at the wheels, and the revs (for the sound)
@@ -293,7 +316,7 @@ function engine(c, ctl, u, h) {
 
 /* the body on its springs, over the ground under each wheel. Wheel heights out in c.wy[4] (FL, FR, RL, RR).
    Returns the vertical speed of a landing (0 if it didn't land). */
-const _gy = [0, 0, 0, 0];
+const _gy = [0, 0, 0, 0], _d = [0, 0, 0, 0], _e = [0, 0, 0, 0];
 export function ride(c, h, heightAt) {
   const S = c.S, sn = Math.sin(c.a), cs = Math.cos(c.a), m = c.m;
   for (let i = 0; i < 4; i++) { const lx = S.wx ? S.wx[i] : (i % 2 ? -1 : 1) * S.track / 2, lz = i < 2 ? m.axle[0] : m.axle[1]; _gy[i] = heightAt(c.x + lx * cs + lz * sn, c.z - lx * sn + lz * cs); }
@@ -307,14 +330,21 @@ export function ride(c, h, heightAt) {
   // bumps under each wheel: how much each corner's ground moved this frame against the others
   let landed = 0;
   if (c.wyP && c.airT <= 0 && h > 1e-6) {
-    const d = [0, 0, 0, 0]; let mean = 0;
+    const d = _d, e = _e; let mean = 0;
     for (let i = 0; i < 4; i++) { d[i] = _gy[i] - c.wyP[i]; mean += d[i] / 4; }
     if (Math.abs(mean) < 1) {
-      const e = d.map((x) => x - mean);
+      for (let i = 0; i < 4; i++) e[i] = d[i] - mean;
       for (let i = 0; i < 4; i++) if (Math.abs(e[i]) > 0.02) c.bump[i] = Math.max(c.bump[i], Math.min(1, Math.abs(e[i]) * 7));
       const eF = (e[0] + e[1]) / 2, eR = (e[2] + e[3]) / 2, eL = (e[0] + e[2]) / 2, eRt = (e[1] + e[3]) / 2;
       if (Math.abs(eF - eR) > 0.02) c.pv -= clamp((eF - eR) / L, -0.15, 0.15) * 9;
       if (Math.abs(eL - eRt) > 0.02) c.rv += clamp((eL - eRt) / S.track, -0.15, 0.15) * 9;
+      // tripped: sliding sideways fast into a kerb, the leading wheels catch and it rolls over them
+      const vl = c.vx * cs - c.vz * sn, lead = vl > 0 ? Math.max(e[0], e[2]) : Math.max(e[1], e[3]);
+      if (Math.abs(vl) > 7.5 && lead > 0.06 && !c.flip && !c.tip) {
+        const k = Math.abs(vl) - 7.5;
+        c.flipV = (c.flipV || 0) - Math.sign(vl) * Math.min(8, 3 + k * 0.9); c.vy = Math.max(c.vy || 0, Math.min(4.5, 1.8 + k * 0.3)); c.airT = h; c.y = Math.max(c.y, gy);
+        c.vx *= 0.82; c.vz *= 0.82;
+      }
     }
   }
   c.wyP = c.wyP || [0, 0, 0, 0]; for (let i = 0; i < 4; i++) { c.wyP[i] = _gy[i]; c.bump[i] *= Math.exp(-h * 9); }
@@ -331,14 +361,15 @@ export function ride(c, h, heightAt) {
       // judged against what the slope predicts, so a steep ramp at a low frame rate isn't read as a kerb every frame
       const kick = dy - c.vy * h;
       if (Math.abs(kick) > 0.07) c.hv -= clamp(kick, -0.3, 0.3) * 7;
-      else if (h > 1e-6) c.vy += (dy / h - c.vy) * Math.min(1, h * 20);
+      else if (h > 1e-6) c.vy += (dy / h - c.vy) * Math.min(1, h * 32);   // keeps up with a ramp, so it carries off the top
       c.y = gy;
     }
   }
   // the ground's own slope, eased (the wheels sit on it; the body follows)
   c.gp += (gp - c.gp) * Math.min(1, h * 16); c.gr += (gr - c.gr) * Math.min(1, h * 16);
   // springs: pitch from braking/accelerating (dive and squat), roll from cornering, heave from bumps
-  const tp = -c.axF * S.pitchK, tr = -c.ayF * S.rollK;
+  // (roll: positive leans the roof to the right, so a left turn, ayS > 0, leans it out to the right)
+  const tp = -c.axF * S.pitchK, tr = (c.ayS || 0) * S.rollK;
   const n = Math.max(1, Math.ceil(h / 0.01)), hh = h / n;   // sub-stepped: stiff springs at a low frame rate stay stable
   for (let k = 0; k < n; k++) {
     c.pv += ((tp - c.pitch) * w0 * w0 - 2 * zeta * w0 * c.pv) * hh; c.pitch += c.pv * hh;
@@ -349,6 +380,23 @@ export function ride(c, h, heightAt) {
   if (Math.abs(c.pitch) > 0.15) { c.pitch = clamp(c.pitch, -0.15, 0.15); c.pv *= -0.3; }
   if (Math.abs(c.roll) > 0.16) { c.roll = clamp(c.roll, -0.16, 0.16); c.rv *= -0.3; }
   c.heave = clamp(c.heave, -0.12, 0.12);
+  // rolling over: a corner harder than the track can hold the weight up (a van, a pickup on the limit) lifts the inside
+  // wheels (c.tip, about the outside ones); past the balance point it goes over, and vehicles.js rolls it on as c.flip
+  // (only the tall ones: a saloon grips out long before it could lift a wheel, so it goes over off kerbs and hits instead)
+  if (c.airT > 0 || c.flip || S.track / 2 / S.h > 1.3) { c.tip = 0; c.tipV = 0; }
+  else {
+    const half = S.track / 2, hc = S.h, ay = c.ayS || 0;
+    if (!c.tip) c.tipS = Math.sign(ay) || 1;
+    const th = c.tip || 0, co = Math.cos(th), si = Math.sin(th), lat = ay * c.tipS;
+    const acc = (lat * (hc * co + half * si) - G * 1.2 * (half * co - hc * si)) / (hc * hc + half * half);
+    if (th > 0 || acc > 0) {
+      c.tipV = (c.tipV || 0) + acc * h; c.tipV *= 1 - Math.min(1, h * 1.2); c.tip = th + c.tipV * h;
+      if (c.tip <= 0) { c.tip = 0; c.tipV = 0; }
+      else if (c.tip > Math.atan2(half, hc)) {
+        c.flip = c.tipS * c.tip; c.flipV = c.tipS * Math.max(2.6, c.tipV); c.vy = Math.max(c.vy || 0, 1.3); c.airT = h; c.tip = 0; c.tipV = 0;
+      }
+    }
+  }
   for (let i = 0; i < 4; i++) c.wy[i] = _gy[i];
   return landed;
 }
@@ -361,27 +409,32 @@ const corners = (c, out) => {
   for (const [lx, lz] of [[hw, hl], [-hw, hl], [-hw, -hl], [hw, -hl]]) out.push([c.x + lx * cs + lz * sn, c.z - lx * sn + lz * cs]);
   return out;
 };
-const _A = [], _B = [];
+// corners as flat [x0, z0, x1, z1, ...] (no garbage: this runs for every pair of nearby boxes, every substep)
+const _A = new Float64Array(8), _B = new Float64Array(8), _AX = new Float64Array(8), SX = [1, -1, -1, 1], SZ = [1, 1, -1, -1];
 // separating axes between two turned boxes: { n: [x, z] from b toward a, depth, p: [x, z] contact } or null
 export function boxBox(ax, az, aa, ahw, ahl, bx, bz, ba, bhw, bhl) {
-  const A = boxPts(ax, az, aa, ahw, ahl, _A), B = boxPts(bx, bz, ba, bhw, bhl, _B);
-  const axes = [[Math.cos(aa), -Math.sin(aa)], [Math.sin(aa), Math.cos(aa)], [Math.cos(ba), -Math.sin(ba)], [Math.sin(ba), Math.cos(ba)]];
-  let best = Infinity, n = null;
-  for (const [nx, nz] of axes) {
+  const A = boxPts(ax, az, aa, ahw, ahl, _A), B = boxPts(bx, bz, ba, bhw, bhl, _B), X = _AX;
+  const sa = Math.sin(aa), ca = Math.cos(aa), sb = Math.sin(ba), cb = Math.cos(ba);
+  X[0] = ca; X[1] = -sa; X[2] = sa; X[3] = ca; X[4] = cb; X[5] = -sb; X[6] = sb; X[7] = cb;
+  let best = Infinity, n0 = 0, n1 = 0;
+  for (let k = 0; k < 8; k += 2) {
+    const nx = X[k], nz = X[k + 1];
     let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
-    for (const [x, z] of A) { const d = x * nx + z * nz; if (d < a0) a0 = d; if (d > a1) a1 = d; }
-    for (const [x, z] of B) { const d = x * nx + z * nz; if (d < b0) b0 = d; if (d > b1) b1 = d; }
+    for (let i = 0; i < 8; i += 2) {
+      const d = A[i] * nx + A[i + 1] * nz; if (d < a0) a0 = d; if (d > a1) a1 = d;
+      const e = B[i] * nx + B[i + 1] * nz; if (e < b0) b0 = e; if (e > b1) b1 = e;
+    }
     const o = Math.min(a1 - b0, b1 - a0); if (o <= 0) return null;
-    if (o < best) { best = o; const s = (ax - bx) * nx + (az - bz) * nz >= 0 ? 1 : -1; n = [nx * s, nz * s]; }
+    if (o < best) { best = o; const s = (ax - bx) * nx + (az - bz) * nz >= 0 ? 1 : -1; n0 = nx * s; n1 = nz * s; }
   }
   // the contact: the corner of either box deepest into the other
-  let p = null, pd = -Infinity;
-  for (const [x, z] of A) { const d = -((x - bx) * n[0] + (z - bz) * n[1]); if (inBox(x, z, bx, bz, ba, bhw + 0.02, bhl + 0.02) && d > pd) { pd = d; p = [x, z]; } }
-  for (const [x, z] of B) { const d = (x - ax) * n[0] + (z - az) * n[1]; if (inBox(x, z, ax, az, aa, ahw + 0.02, ahl + 0.02) && d > pd) { pd = d; p = [x, z]; } }
-  if (!p) p = [(ax + bx) / 2, (az + bz) / 2];
-  return { n, depth: best, p };
+  let px = 0, pz = 0, pd = -Infinity, got = false;
+  for (let i = 0; i < 8; i += 2) { const x = A[i], z = A[i + 1], d = -((x - bx) * n0 + (z - bz) * n1); if (d > pd && inBox(x, z, bx, bz, ba, bhw + 0.02, bhl + 0.02)) { pd = d; px = x; pz = z; got = true; } }
+  for (let i = 0; i < 8; i += 2) { const x = B[i], z = B[i + 1], d = (x - ax) * n0 + (z - az) * n1; if (d > pd && inBox(x, z, ax, az, aa, ahw + 0.02, ahl + 0.02)) { pd = d; px = x; pz = z; got = true; } }
+  if (!got) { px = (ax + bx) / 2; pz = (az + bz) / 2; }
+  return { n: [n0, n1], depth: best, p: [px, pz] };
 }
-function boxPts(x, z, a, hw, hl, out) { const sn = Math.sin(a), cs = Math.cos(a); out.length = 0; for (const [lx, lz] of [[hw, hl], [-hw, hl], [-hw, -hl], [hw, -hl]]) out.push([x + lx * cs + lz * sn, z - lx * sn + lz * cs]); return out; }
+function boxPts(x, z, a, hw, hl, out) { const sn = Math.sin(a), cs = Math.cos(a); for (let i = 0; i < 4; i++) { const lx = SX[i] * hw, lz = SZ[i] * hl; out[i * 2] = x + lx * cs + lz * sn; out[i * 2 + 1] = z - lx * sn + lz * cs; } return out; }
 function inBox(x, z, bx, bz, ba, hw, hl) { const dx = x - bx, dz = z - bz, sn = Math.sin(ba), cs = Math.cos(ba), lx = dx * cs - dz * sn, lz = dx * sn + dz * cs; return Math.abs(lx) <= hw && Math.abs(lz) <= hl; }
 // a circle (a post) against a car: { n (from the post toward the car), depth, p } or null
 export function circleBox(c, x, z, r) {
@@ -432,6 +485,17 @@ export function kin(c, h) {
   c.a += w * h; const sn = Math.sin(c.a), cs = Math.cos(c.a);
   c.vx = sn * c.speed; c.vz = cs * c.speed; c.om = w;
   c.x += c.vx * h; c.z += c.vz * h;
-  c.axF += ((c.speed - u0) / Math.max(h, 1e-4) - c.axF) * Math.min(1, h * 6); c.ayF += (c.speed * w - c.ayF) * Math.min(1, h * 6);
+  c.axF += ((c.speed - u0) / Math.max(h, 1e-4) - c.axF) * Math.min(1, h * 6); c.ayF += (c.speed * w - c.ayF) * Math.min(1, h * 6); c.ayS = c.ayF;
   c._u = c.speed; c.wheelRot += c.speed / S.R * h;
+}
+
+/* a hard hit from another car (n: the push on c, unit, toward c; v: the closing speed). Past ~13 m/s it leaves the
+   ground; hit from the side it rolls away from the hit (the roof goes the way it's shoved). The lighter car flies more. */
+export function crash(c, n, v) {
+  if (v < 13 || c.airT > 0 || !c.S) return;
+  const k = Math.min(1, (v - 13) / 14), m = clamp(1500 / c.S.mass, 0.6, 1.4);
+  const side = n[0] * Math.cos(c.a) - n[1] * Math.sin(c.a);   // + : shoved toward the car's left
+  c.vy = Math.max(c.vy || 0, (1 + 4 * k) * m * (0.55 + 0.45 * Math.abs(side)));
+  c.airT = 0.01;
+  if (Math.abs(side) > 0.45 && !c.flip) c.flipV = (c.flipV || 0) - Math.sign(side) * (1.5 + 5 * k) * m * Math.abs(side);
 }

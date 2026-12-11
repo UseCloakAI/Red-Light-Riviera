@@ -885,7 +885,7 @@ export function gunshop(kit, F, W, D, R, o = {}) {
   return { h: FT + 0.2, solid: [[0, W, 0, D, FT + 0.2]], doors: [{ u: du, v: 0, kind: "gunshop", name: "Keys Gun & Tackle", u0: 0, u1: W, depth: D, face: "shop", ws: 1 }] };
 }
 
-// Salt Line Customs (the old chop shop): grimy block-and-tin garage. One bay half-raised on a dark interior,
+// Salt Line Customs (the old chop shop): grimy block-and-tin garage. One bay opening on a dark interior,
 // the other shuttered, steel man-door with a caged bulb, boarded windows, rust-bled fascia
 // and an oil-stained apron.
 export function chopshop(kit, F, W, D, R, o = {}) {
@@ -896,9 +896,8 @@ export function chopshop(kit, F, W, D, R, o = {}) {
   XP.panel(B.concrete, F, 0, W, -0.03, 0, 1.2, C("#8a867c"), -1);
   // rust-bled fascia band under the roof edge
   XP.panel(B.metal, F, 0, W, -0.04, H - 0.7, H, C("#7a4e36"), -1, 8, 8);
-  // bay 1 half-raised over a dark interior (the drive-in), bay 2 shut
+  // bay 1: a dark interior (the drive-in) behind a door that tilts up and out as you drive at it (customs.js, garagedoor.js); bay 2 shut
   XP.panel(B.plain, F, 1.5, 6.2, -0.06, 0, 4.1, C("#141416"));
-  XP.panel(B.door, F, 1.5, 6.2, -0.09, 1.9, 4.1, C("#ffffff", 0.1));
   if (W > 13) XP.panel(B.door, F, W - 6.2, W - 1.5, -0.06, 0, 4.1, C("#c4cab0", 0.15));
   // steel man-door between the bays + caged bulb
   const du = W / 2;

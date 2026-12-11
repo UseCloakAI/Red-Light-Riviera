@@ -50,7 +50,7 @@ export const MODELS = [
     outline: [[2.6, 0.38], [2.62, 0.68], [2.56, 0.98], [2.15, 1.08], [1.05, 1.14], [-0.45, 1.14], [-2.56, 1.12], [-2.6, 0.92], [-2.6, 0.56], [-2.56, 0.38]],
     body: { nose: { z: 2.62, top: 1.04, lean: 0.1, round: 0.08, drop: 0.03, chin: 0.04, bowF: 0.04 }, tail: { z: -2.6, top: 1.12, lean: 0, round: 0.04, drop: 0, chin: 0.04, bowF: 0 }, top: [[2.52, 1.04], [1.8, 1.1], [1.05, 1.14], [-0.45, 1.14], [-2.6, 1.12]], bow: 0.02, tuck: 0.05, rs: 0.07, crown: 0.03 },
     cab: { zr: -0.45, zf: 1.05, zrr: -0.38, zrf: 0.42, belt: 1.14, roof: 1.76, zB: -0.42, inset: 0.15, flatBack: true },
-    bed: { z0: -2.56, z1: -0.5, floor: 0.82 },
+    bed: { z0: -2.56, z1: -0.5, floor: 0.96 },   // the floor sits clear of the rear tyres at full bump (it was 4 cm over them)
     lamps: { head: [2.6, 0.86, 0.66], tail: [-2.6, 0.94, 0.78] }, seat: [0.42, 0.8, -0.05], wheelAt: [0.42, 1.2, 0.52],
     phys: { mass: 2050, power: 190, top: 47, grip: 0.92, cg: 0.72, drag: 0.46, brake: 0.95 } },
   { id: "barracuda", name: "Moray", brand: "ardent", kind: "coupe", L: 4.7, W: 1.9, wheelR: 0.35, axle: [1.45, -1.4], track: 1.62, clear: 0.2, doors: 2,
