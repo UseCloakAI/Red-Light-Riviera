@@ -77,10 +77,14 @@ export async function openCreator(o) {
   if (o.progress) o.progress(0.6);
 
   /* ---------- studio tuned for crisp low-poly PS1 characters ---------- */
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(innerWidth, innerHeight);
+  const SET = window.LT_SET || { get: () => undefined };
+  const cb = !!SET.isChromebook || /\bCrOS\b/i.test(navigator.userAgent || "");
+  const q = SET.get("quality");
+  const easy = !cb && q !== "low" && q !== "verylow";
+  const renderer = new THREE.WebGLRenderer({ antialias: easy, powerPreference: easy ? "high-performance" : "default" });
+  renderer.setPixelRatio(easy ? Math.min(devicePixelRatio || 1, 2) : 1); renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = easy; if (easy) renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   root.querySelector(".cc-view").appendChild(renderer.domElement);
   const scene = new THREE.Scene();
 
@@ -92,10 +96,10 @@ export async function openCreator(o) {
   }));
   scene.add(sweep);
   const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 48).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x1e1a24 }));
-  floor.receiveShadow = true; scene.add(floor);
+  floor.receiveShadow = easy; scene.add(floor);
 
   const hemi = new THREE.HemisphereLight(0xcbd8ec, 0x2e262c, 0.85);
-  const key = new THREE.DirectionalLight(0xfff0dc, 1.95); key.position.set(-2.0, 3.4, 3.6); key.castShadow = true;
+  const key = new THREE.DirectionalLight(0xfff0dc, 1.95); key.position.set(-2.0, 3.4, 3.6); key.castShadow = easy;
   key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0005;
   Object.assign(key.shadow.camera, { left: -1.5, right: 1.5, top: 2.4, bottom: -0.2, near: 0.5, far: 12 });
   const rim = new THREE.DirectionalLight(0x7ca6e8, 0.95); rim.position.set(2.4, 2.5, -2.8);
