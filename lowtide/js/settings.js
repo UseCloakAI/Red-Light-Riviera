@@ -9,6 +9,7 @@
   var S = {}, subs = [];
   Object.keys(DEF).forEach(function (k) { S[k] = DEF[k]; });
   try { var saved = JSON.parse(localStorage.getItem(KEY) || "{}"); Object.keys(DEF).forEach(function (k) { if (saved[k] !== undefined) S[k] = saved[k]; }); } catch (e) { /* defaults */ }
+  if (S.ragdoll === "auto" || S.ragdoll === "heavy") S.ragdoll = "light";   // the first beta's Pulse Instinct Auto / Heavy: Light is the one that stayed
   function syncLowUI() { if (document.body) document.body.classList.toggle("low-ui", isChromeOS || S.quality === "low" || S.quality === "verylow"); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", syncLowUI); else syncLowUI();
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* not kept */ } }

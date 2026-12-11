@@ -1,5 +1,5 @@
 /* LGE: Pulse Instinct — trained neural controller for the rig.js ragdoll.
-   A small network (Light: 148-64-64-16 for Chromebooks; Heavy: 148-256-256-256-16) reads the
+   A small network (Light: 148-64-64-16, built for Chromebooks) reads the
    body 30 times a second and sets 16 joint targets; PD "muscles" pull the body toward them inside
    the ragdoll's own solver, capped by strength that injuries, pain and blood loss turn down.
    It keeps a hit person on their feet (stagger, catch, recover) and lets go the moment they are
@@ -46,7 +46,7 @@ export class Model {
   constructor(doc) {
     this.name = doc.model; this.doc = doc;
     this.mean = f32(doc.mean); this.std = f32(doc.std); this.clip = doc.clip || 8;
-    this.rest = doc.rest;
+    this.rest = doc.rest; this.smooth = doc.smooth || 1;   // applied action eases toward each new one (as trained)
     this.L = doc.layers.map((l) => ({ i: l.i, o: l.o, w: f32(l.w, doc.dtype), b: f32(l.b, doc.dtype) }));
     const big = Math.max(...this.L.map((l) => l.o), NOBS);
     this.x = new Float32Array(big); this.y = new Float32Array(big);
@@ -70,7 +70,7 @@ export class Model {
   }
 }
 const cache = {};
-export function loadModel(name) {   // "light" | "heavy"
+export function loadModel(name) {   // "light" (the trainer can also make "heavy"; it isn't shipped)
   if (!cache[name]) cache[name] = fetch(new URL(`./instinct-${name}.json?v=dev`, import.meta.url)).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => new Model(d)).catch((e) => { console.warn("Pulse Instinct: no " + name + " model", e); return null; });
   return cache[name];
 }
@@ -94,7 +94,7 @@ export class Instinct {
   constructor(model, rag, opts = {}) {
     this.m = model; this.rag = rag; this.k = 0; this.t = 0; this.still = 0; this.up = true; this.settled = false;
     this.onFall = opts.onFall || null;
-    this.act = new Float32Array(NA); this.clean = new Float32Array(NA); this.prev = new Float32Array(NA); this.obs = new Float32Array(NOBS);
+    this.act = new Float32Array(NA); this.clean = new Float32Array(NA); this.raw = new Float32Array(NA); this.prev = new Float32Array(NA); this.obs = new Float32Array(NOBS);
     this.str = new Float32Array(NG); this.inj = new Float32Array(NG); this.pain = 0; this.blood = 0;
     this.Fp = new Float32Array(9); this.Fr = new Float32Array(9);
     this.src = opts.injuries || null; this.setInjury(this.src ? injuryOf(this.src) : opts.injury || {});
@@ -102,8 +102,9 @@ export class Instinct {
     // stand on the skeleton's own foot (see sim.py foot_radii): stature from the thigh, ankle/toe heights from the PS1 body metrics
     const P = rag.p, stature = Math.max(1.4, Math.min(2.1, P[RAG.thL].distanceTo(P[RAG.knL]) / 0.24));
     this.oldRad = FEET.map((i) => rag.rad[i]);
-    for (const i of [RAG.anL, RAG.anR]) rag.rad[i] = Math.max(0.03, 0.047 * stature);
-    for (const i of [RAG.toL, RAG.toR]) rag.rad[i] = Math.max(0.015, 0.018 * stature / 1.829);
+    // eased in over the first decisions (pre()): a jump in radius pops the feet in one frame
+    this.radTo = FEET.map((i) => i === RAG.anL || i === RAG.anR ? Math.max(0.03, 0.047 * stature) : Math.max(0.015, 0.018 * stature / 1.829));
+    this.shake = new Float32Array(NA);
     this.hips0 = Math.max(0.6, rag.stand ? rag.stand.hips : 0.558 * stature);
     rag.brain = this; rag.sleep = 0;
   }
@@ -145,6 +146,8 @@ export class Instinct {
   // rig.js step(): once per substep, right after integration
   pre() {
     const r = this.rag;
+    // something else took the body (LGE: Pulse Reflex dying/falling, an old scripted move): never two controllers on one ragdoll
+    if ((r.ctl && r.ctl.on) || r.beh) { this.detach(); return; }
     if (this.k++ % SUB === 0) {
       // between decisions: still up, or going down?
       const P = r.p, g = r.w.heightAt(P[0].x, P[0].z);
@@ -157,9 +160,12 @@ export class Instinct {
       if (this.t > 0.9 && this.still > 0.45) this.settled = true;
       if (this.src) this.setInjury(injuryOf(this.src));
       this.prev.set(this.clean);
-      this.m.run(this.observe(), this.clean);
+      this.m.run(this.observe(), this.raw);
+      const sm = this.m.smooth; for (let i = 0; i < NA; i++) this.clean[i] = this.prev[i] + sm * (this.raw[i] - this.prev[i]);
       this.act.set(this.clean);
-      if (this.pain > 0) for (let i = 0; i < NA; i++) this.act[i] += (Math.random() + Math.random() + Math.random() - 1.5) * 0.24 * this.pain;   // shaking (~N(0, 0.12 pain))
+      // pain shakes, as a slow tremor at half the training noise (~N(0, 0.06 pain)): white noise at 30 Hz, or the full amount, reads as flicker on screen
+      if (this.pain > 0) for (let i = 0; i < NA; i++) { const sh = this.shake[i] = this.shake[i] * 0.85 + (Math.random() + Math.random() + Math.random() - 1.5) * 0.12 * 0.53; this.act[i] += sh * this.pain; }
+      if (this.k <= SUB * 6) { const e = Math.min(1, this.k / (SUB * 6)); FEET.forEach((i, j) => { r.rad[i] = this.oldRad[j] + (this.radTo[j] - this.oldRad[j]) * e; }); }
     }
     this.muscles(0);
   }
@@ -219,12 +225,11 @@ export class Instinct {
 }
 
 /* ---------------- choosing a brain: settings "ragdoll" ----------------
-   "reflex" (LGE: Pulse Reflex only), "auto" (Light on Chromebooks / low tiers, Heavy elsewhere),
-   "light", "heavy". Heavy falls back to Light until a heavy model ships. */
-export function pickModel(setting, lowEnd) {
-  if (setting !== "auto" && setting !== "light" && setting !== "heavy") return null;
-  const want = setting === "auto" ? (lowEnd ? "light" : "heavy") : setting;
-  return loadModel(want).then((m) => m || (want === "heavy" ? loadModel("light") : null));
+   "light" is LGE: Pulse Instinct; anything else ("on" LGE: Pulse Reflex, "off" Classic) runs no brain. */
+export function pickModel(setting) {
+  // "light" (older saves may hold "auto" / "heavy" from the first beta: they get Light, the one model that ships)
+  if (setting !== "light" && setting !== "auto" && setting !== "heavy") return null;
+  return loadModel("light");
 }
 
 /* LGE: Pulse Reflex injuries (Injuries: part[zone] { dmg, frac, bleed }, pain 0..2, blood lost 0..1) as the brain's

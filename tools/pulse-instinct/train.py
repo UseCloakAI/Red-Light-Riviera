@@ -64,6 +64,7 @@ def main():
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--out", default=None)
     ap.add_argument("--resume", default=None)
+    ap.add_argument("--curr", type=float, default=None)
     ap.add_argument("--gate", type=float, default=0.5)   # mean step reward needed before hits get harder
     a = ap.parse_args()
     out = a.out or f"runs/{a.size}"
@@ -79,6 +80,7 @@ def main():
         ck = torch.load(a.resume, weights_only=False)
         agent.load_state_dict(ck["agent"]); opt.load_state_dict(ck["opt"])
         norm.mean, norm.var, norm.count = ck["norm"]; it0 = ck["it"]; curr = ck["curr"]
+    if a.curr is not None: curr = a.curr   # e.g. ease the hits back down when fine-tuning under a changed env
     gamma, lam, clip, epochs, mb = 0.97, 0.95, 0.2, 5, 4096
     N, T = a.envs, a.horizon
     obs, *_ = env.step(np.zeros((N, NA)))
@@ -145,10 +147,10 @@ def main():
             if it % 10 == 0: print(rec, flush=True)
             fin_ret, fin_len, fin_fell = fin_ret[-4000:], fin_len[-4000:], fin_fell[-4000:]
         if it % 25 == 0:
-            ck = dict(agent=agent.state_dict(), opt=opt.state_dict(), norm=(norm.mean, norm.var, norm.count), it=it, curr=curr,
+            ck = dict(agent=agent.state_dict(), opt=opt.state_dict(), norm=(norm.mean, norm.var, norm.count), it=it, curr=curr, smooth=E.SMOOTH,
                       size=a.size, hidden=SIZES[a.size])
             torch.save(ck, os.path.join(out, "ckpt.pt"))
-    ck = dict(agent=agent.state_dict(), opt=opt.state_dict(), norm=(norm.mean, norm.var, norm.count), it=it, curr=curr,
+    ck = dict(agent=agent.state_dict(), opt=opt.state_dict(), norm=(norm.mean, norm.var, norm.count), it=it, curr=curr, smooth=E.SMOOTH,
               size=a.size, hidden=SIZES[a.size])
     torch.save(ck, os.path.join(out, "ckpt.pt"))
 
