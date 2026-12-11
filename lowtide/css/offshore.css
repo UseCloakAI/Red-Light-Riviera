@@ -61,7 +61,7 @@ kbd{display:inline-block;font:700 10px/1 var(--fu);letter-spacing:.06em;border:1
 #bgv{display:none;transform-origin:50% 57%}
 #title.filmed #bgv{display:block}
 #title.filmed #sea,#title.filmed .sky-fallback{display:none}
-#flash{position:fixed;inset:0;z-index:30;background:#FFE7D2;opacity:0;pointer-events:none}
+#flash{position:fixed;inset:0;z-index:30;background:#05070a;opacity:0;pointer-events:none}
 
 /* render mode: nothing but the picture */
 .render #gate{display:none!important}
