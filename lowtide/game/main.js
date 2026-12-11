@@ -122,6 +122,7 @@ export async function start(o) {
   const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });
   const blit = makeBlit(); blit.mat.uniforms.tSrc.value = rt.texture;
   const scene = new THREE.Scene();
+  scene.matrixAutoUpdate = false;   // the scene root never moves: no forced re-walk of every object's matrix each frame
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.2, veryLowLoad ? 650 : lowLoad ? 900 : 2200);
   await step(0.12);
 
@@ -428,6 +429,8 @@ export async function start(o) {
   const draw = () => {
     vehicles.draw(Math.max(0, (performance.now() - (draw.t || performance.now())) / 1000)); draw.t = performance.now();
     NIGHT.update(camera, world.heightAt);
+    // hidden top-level groups (pooled people, far props) skip the per-frame matrix walk; shown again, they update this same frame
+    for (const c of scene.children) c.matrixWorldAutoUpdate = c.visible;
     // every tier goes through the blit (one quad at <=400p on Very Low) so the grade/tint matches High
     renderer.setRenderTarget(rt); renderer.render(scene, camera);
     seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
