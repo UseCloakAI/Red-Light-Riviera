@@ -25,6 +25,8 @@ jobs:
       - uses: actions/configure-pages@v5
         with:
           enablement: true
+      - name: Syntax check (a script that doesn't parse would stop the game loading)
+        run: bash .github/scripts/syntax_check.sh lowtide
       # stamp this build on every script, style and module URL so a page load never mixes versions
       - name: Version asset URLs
         run: |
