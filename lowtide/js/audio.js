@@ -1306,6 +1306,23 @@
       var n = noise("white", t, 0.25), bp = F("bandpass", 2200, 0.7), g = G(0); perc(g, t, 0.003, 0.22 * v, 0.16); chain(n, bp, g, p);
       for (var i = 0; i < 3; i++) { var at = t + 0.02 + rnd() * 0.08, o = O("sine", 900 + rnd() * 900, at), og = G(0); o.frequency.exponentialRampToValueAtTime(1800 + rnd() * 800, at + 0.04); perc(og, at, 0.002, 0.05 * v, 0.04); chain(o, og, p); o.start(at); o.stop(at + 0.06); }
     },
+    // a body or a car going into water: a deep plop, a wash, then bubbles (size 0..1: a jump in to a car)
+    plunge: function (size) {
+      if (!ctx) return; var t = now(), s = Math.max(0.2, Math.min(1, size || 0.5));
+      var n = noise("white", t, 1.2), lp = F("lowpass", 1500 - s * 800, 0.6), g = G(0); perc(g, t, 0.004, 0.3 * s + 0.08, 0.45 + s * 0.7); chain(n, lp, g, B.sfx);
+      var o = O("sine", 150 - s * 70, t), og = G(0); o.frequency.exponentialRampToValueAtTime(46, t + 0.35); perc(og, t, 0.003, 0.24 * s + 0.04, 0.3); chain(o, og, B.sfx); o.start(t); o.stop(t + 0.5);
+      for (var i = 0; i < 4 + s * 7; i++) { var at = t + 0.15 + rnd() * (0.5 + s), b = O("sine", 300 + rnd() * 500, at), bg = G(0); b.frequency.exponentialRampToValueAtTime(700 + rnd() * 600, at + 0.05); perc(bg, at, 0.002, 0.03, 0.05); chain(b, bg, B.sfx); b.start(at); b.stop(at + 0.08); }
+    },
+    // one swim stroke: a soft wash
+    stroke: function (vol) {
+      if (!ctx) return; var t = now(), v = vol || 0.6;
+      var n = noise("white", t, 0.4), bp = F("bandpass", 800 + rnd() * 500, 0.8), g = G(0); perc(g, t, 0.05, 0.05 * v, 0.3); chain(n, bp, g, P((rnd() - 0.5) * 0.3), B.sfx);
+    },
+    // under water: a few slow bubbles rising past the ears
+    bubbles: function (n) {
+      if (!ctx) return; var t = now();
+      for (var i = 0; i < (n || 3); i++) { var at = t + rnd() * 0.6, b = O("sine", 220 + rnd() * 260, at), bg = G(0), lp = F("lowpass", 900); b.frequency.exponentialRampToValueAtTime(520 + rnd() * 300, at + 0.09); perc(bg, at, 0.004, 0.05, 0.09); chain(b, lp, bg, B.sfx); b.start(at); b.stop(at + 0.12); }
+    },
     // the log: two hollow wooden knocks, "tung, tung"
     tung: function (dist, pan) {
       if (!ctx) return; var t = now(), v = 1 / (1 + (dist || 0) / 10), p = P(pan || 0); p.connect(B.sfx); send(p, street(), 0.15);

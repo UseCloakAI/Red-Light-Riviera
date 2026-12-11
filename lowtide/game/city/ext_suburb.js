@@ -372,6 +372,7 @@ export function suburbHouse(kit, F, W, D, q, o, PAL) {
     F.box(B.concrete, B.concrete, pu0, pu1, pv0, pv1, pyMin - 0.4, pTop, C("#CEC6B8"), C("#CEC6B8"), 4, 4);
     F.top(B.water, pool.u0, pool.u1, pool.v0, pool.v1, pTop + 0.04, C("#ffffff"), 4);
     platforms.push([pu0, pu1, pv0, pv1, pTop]);
+    pool.y = pTop + 0.04;   // the water surface, for swimming (world.waterAt)
   }
 
   return {

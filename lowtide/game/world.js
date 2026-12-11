@@ -19,6 +19,7 @@ export { lanePoint, linkPath, laneEndPos } from "./city/roads.js?v=dev";
 export const EDGE = { w: -430, e: 430, n: -400, s: 320 };
 export const PIER = { x0: 36, x1: 48, z0: promenade(42) - 0.5, z1: 520, y: 0.25 };
 export const SHORE = 352;
+export const SEABED = -4.2, MARINA_BED = -3.6;   // depth of open water off the quays, and in the marina
 export const MARINA = { x0: 192, x1: 342, z0: 204 };
 export const BRIDGE = { x0: 398, x1: 668, zc: -150, hw: 8.2, deckY: 8.0, rampX: 474 };
 export const HOSPITAL_POS = { x: -135, z: 32, yaw: Math.PI };
@@ -245,6 +246,12 @@ export async function buildWorld(scene, opts = {}) {
     outline, roads: roads.edges.map((e) => ({ pts: e.pl.pts, w: e.w, kind: e.kind })),
     buildings: [], parks: [], lots: [], pools: [], labels: [], landmarks: [],
     bridge: BRIDGE, marina: MARINA
+  };
+  // swimmable water: pools and ponds (the sea is worked out from the coast, see waterAt)
+  const pools = [];
+  const addPool = (P, y, deep = 1.7) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+    pools.push({ P, y, bed: y - deep, x0, x1, z0, z1 });
   };
 
   /* ---- roads, sidewalks, kerbs, junction discs & crossings following 3D terrainY ---- */
@@ -474,7 +481,7 @@ export async function buildWorld(scene, opts = {}) {
     if (!big || c.t === "house") map.buildings.push({ pts: corners4(F, W, c.t === "house" ? Math.min(D, 13) : D), h: r.h, d });
     else map.buildings.push({ pts: c.t === "motel" ? [F.p(0, D - 11, 0), F.p(W, D - 11, 0), F.p(W, D, 0), F.p(0, D, 0)].map((p) => ({ x: p[0], z: p[2] })) : corners4(F, W, D), h: r.h, d });
     if (r.lot) lotsToPaint.push({ F, ...r.lot, cars: true });
-    if (r.pool) map.pools.push([F.p(r.pool.u0, r.pool.v0, 0), F.p(r.pool.u1, r.pool.v0, 0), F.p(r.pool.u1, r.pool.v1, 0), F.p(r.pool.u0, r.pool.v1, 0)].map((p) => ({ x: p[0], z: p[2] })));
+    if (r.pool) { const P = [F.p(r.pool.u0, r.pool.v0, 0), F.p(r.pool.u1, r.pool.v0, 0), F.p(r.pool.u1, r.pool.v1, 0), F.p(r.pool.u0, r.pool.v1, 0)].map((p) => ({ x: p[0], z: p[2] })); map.pools.push(P); addPool(P, F.o[1] + (r.pool.y ?? 0.19)); }
     if (r.yard) lotsToPaint.push({ F, u0: 0, u1: W, v0: 0, v1: D, yard: true });
     occ.poly(corners4(F, W, D, 1.2), 1);
     // envelope incl. awnings, canopies, balconies, blades & porticos that hang over the street side
@@ -645,6 +652,7 @@ export async function buildWorld(scene, opts = {}) {
     Fp.slab(B.concrete, B.concrete, -0.6, 24.6, -0.6, 14.6, 0, 0.22, new THREE.Color("#8a857c"));
     Fp.top(B.water, 0, 24, 0, 14, 0.24, new THREE.Color("#7ca49e"), 6);
     map.pools.push([{ x: px - 12, z: pz - 7 }, { x: px + 12, z: pz - 7 }, { x: px + 12, z: pz + 7 }, { x: px - 12, z: pz + 7 }]);
+    addPool(map.pools[map.pools.length - 1], py + 0.24, 1.1);   // the pond: shallower
     // Trees ringing the park
     for (let k = 0; k < 28; k++) {
       const tx = PARK_RECT.x0 + 6 + R() * (PARK_RECT.x1 - PARK_RECT.x0 - 12);
@@ -991,7 +999,7 @@ export async function buildWorld(scene, opts = {}) {
     const cy = terrainY(cx, cz), zf = (i % 2) * 0.08;   // alternate blocks a touch thicker: overlapping joints never share a face
     quay.push(new THREE.BoxGeometry(len + 0.8, 4.5 + cy + zf / 2, 1.2 + zf).rotateY(-ang).translate(cx, (cy - 4.2) / 2, cz));
     quay.push(new THREE.BoxGeometry(len + 0.8, 0.85 + zf / 2, 0.55 + zf).rotateY(-ang).translate(cx, cy + 0.42, cz));
-    grid.obb(cx, cz, len / 2 + 0.4, 0.55, ang, cy + 1.4, -4);
+    grid.obb(cx, cz, len / 2 + 0.4, 0.55, ang, cy + 0.85, -4);   // as tall as the coping you see: cars stop at it, on foot you can hop over into the sea
     if ((a.x > -420 || b.x > -420) && !inMarina(cx, cz)) {
       for (let k = 0; k < len; k += 4) {
         const t = k / len, nx = dz / len, nz = -dx / len;
@@ -1071,20 +1079,11 @@ export async function buildWorld(scene, opts = {}) {
   }
   add(new THREE.Mesh(beachG, L({ map: sandC, ...flat(2) })), false, true);
 
-  // FIXED ocean barrier: h = 8.0 m (cannot jump over into infinite ocean!)
-  for (let x = EDGE.w; x < EDGE.e; x += 8) {
-    const x1 = Math.min(EDGE.e, x + 8), z = waterline(x + 4) + 5;
-    if (x1 > PIER.x0 - 0.3 && x < PIER.x1 + 0.3) {
-      if (x < PIER.x0 - 0.3) grid.box(x, z, PIER.x0 - 0.3, z + 4, 8.0, -4);
-      if (x1 > PIER.x1 + 0.3) grid.box(PIER.x1 + 0.3, z, x1, z + 4, 8.0, -4);
-      continue;
-    }
-    grid.box(x, z, x1, z + 4, 8.0, -4);
-  }
+  // No wall at the sea: the beach runs out into the water and you can swim (or drive) out into it.
+  // Far out, a current turns swimmers and sinking cars back (waterAt's `far`), so nobody leaves the map.
   // Marina water guardrails along the carved marina edges (except slips)
   grid.box(MARINA.x0 - 0.5, MARINA.z0 + 4, MARINA.x0 + 0.5, promenade(MARINA.x0), 4.0, -4);
   grid.box(MARINA.x1 - 0.5, MARINA.z0 + 4, MARINA.x1 + 0.5, promenade(MARINA.x1), 4.0, -4);
-  grid.box(MARINA.x0, promenade(MARINA.x0) + 10, MARINA.x1, promenade(MARINA.x0) + 14, 8.0, -4);
 
   // Detailed Lifeguard Towers (stilts, deck, ladder, windowed lookout cabin, pitched roof)
   const umbrellas = [];
@@ -1254,9 +1253,32 @@ export async function buildWorld(scene, opts = {}) {
     }
     const py = platformY(x, z);
     if (py > -1e6) return py;
-    if (inMarina(x, z)) return SEA;
-    if (z > promenade(x)) return beachY(x, z);
+    if (inMarina(x, z)) return MARINA_BED;
+    if (z > promenade(x)) return Math.max(SEABED, beachY(x, z));
+    if (land.get(x, z) !== 1) return SEABED;   // off the quay: open water down to the seabed
     return terrainY(x, z) + (mask.get(x, z) === 1 ? KERB : 0);
+  };
+  /* ---- water: where it is, its surface and its bed. null on dry land (and on the pier, the bridge and docks).
+     far: 0..1, how far out past the swim limit (a current pushes back) ---- */
+  const _wt = { y: 0, bed: 0, pool: false, far: 0 };
+  const waterAt = (x, z) => {
+    if (bridgeDeckY(x, z) !== null) return null;
+    if (x > PIER.x0 && x < PIER.x1 && z > PIER.z0 && z < PIER.z1) return null;
+    for (let i = 0; i < pools.length; i++) {
+      const q = pools[i];
+      if (x < q.x0 || x > q.x1 || z < q.z0 || z > q.z1 || !inPoly(x, z, q.P)) continue;
+      _wt.y = q.y; _wt.bed = q.bed; _wt.pool = true; _wt.far = 0; return _wt;
+    }
+    let bed;
+    if (inMarina(x, z)) bed = MARINA_BED;
+    else if (z > promenade(x)) { bed = Math.max(SEABED, beachY(x, z)); if (bed > SEA - 0.05) return null; }
+    else if (land.get(x, z) !== 1) bed = SEABED;
+    else return null;
+    if (platformY(x, z) > SEA) return null;   // a dock or a jetty over the water
+    _wt.y = SEA; _wt.bed = bed; _wt.pool = false;
+    const out = Math.max(EDGE.w - x, x - EDGE.e, EDGE.n - z, z - (promenade(x) + 230), 0);
+    _wt.far = Math.min(1, Math.max(0, (out - 40) / 50));
+    return _wt;
   };
 
   map.labels = [
@@ -1274,7 +1296,7 @@ export async function buildWorld(scene, opts = {}) {
   const homeE = pickHome(entrances, spawn); if (homeE) homeFront(scene, grid, homeE, { house: !!homeE.homeLot });
 
   return {
-    chunks, entrances, grid, heightAt, districtAt: districtOf, spawn, map, EDGE, PIER, SHORE,
+    chunks, entrances, grid, heightAt, waterAt, districtAt: districtOf, spawn, map, EDGE, PIER, SHORE,
     roads, lanes: roads.lanes, mask, outline, cars: { list: carList, meshes: carMeshes }, parking,
     props: { lamps: lampList, lampMeshes, hydrants, hydrantMesh, signals, redMesh, amberMesh, greenMesh, bins }
   };

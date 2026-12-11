@@ -511,6 +511,7 @@ export async function spawnPeds(scene, world, o = {}) {
     // move, out of walls
     const dx = tx - g.position.x, dz = tz - g.position.z, d = Math.hypot(dx, dz) || 1, step = Math.min(d, speed * dt);
     const q = { x: g.position.x + dx / d * step, z: g.position.z + dz / d * step }; world.grid.resolve(q, 0.3, g.position.y + 0.2, 1.6);
+    { const wq = world.waterAt && world.waterAt(q.x, q.z); if (wq && wq.y - wq.bed > 0.9) { q.x = g.position.x; q.z = g.position.z; } }   // people stop at the water's edge (they don't swim)
     if (dt > 0) { pd.vx = (q.x - g.position.x) / dt; pd.vz = (q.z - g.position.z) / dt; }
     g.position.set(q.x, world.heightAt(q.x, q.z), q.z);
     let dy = face - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); g.rotation.y += dy * Math.min(1, dt * 10);

@@ -110,8 +110,12 @@ export async function start(o) {
   const input = new Input(renderer.domElement);
   const rig = new CamRig(camera, world, player.yaw);
   const hud = new Hud(o.hud, world, o.sfx);
-  player.onStep = (n, surface) => o.sfx && o.sfx.step && o.sfx.step(0.45 + n * 0.55, surface);
+  player.onStep = (n, surface) => o.sfx && (surface === "water" ? o.sfx.splash && o.sfx.splash(6 - n * 3) : o.sfx.step && o.sfx.step(0.45 + n * 0.55, surface));
   player.onLand = (v) => o.sfx && o.sfx.step && o.sfx.step(Math.min(1.4, v / 6), player.surface);
+  // the water: a plunge going in, strokes while swimming, a splash climbing out; a tip the first time
+  player.onPlunge = (k) => { if (o.sfx && o.sfx.plunge) o.sfx.plunge(0.25 + k * 0.5); if (rig) rig.shake = Math.max(rig.shake || 0, k * 0.4); };
+  player.onStroke = (v) => o.sfx && o.sfx.stroke && o.sfx.stroke(v);
+  player.onClimb = () => o.sfx && o.sfx.splash && o.sfx.splash(2);
   await step(0.82);
   // Stage 2: the people of Vela Keys
   let peds = null;
@@ -715,6 +719,10 @@ export async function start(o) {
     feel.update(dt);
     mental.update(dt, { indoors, paused: !input.locked || life.down || menuNow || homeLife.active || interiors.watching || interiors.grabbing, inCar });
     hud.update(player, rig.yaw);
+    if (player.swim && !inCar) {
+      hud.tipOnce("swim", "Swimming. {Shift} swims faster. {Space} at a wall or a pool edge climbs out.");
+      if (player.farT > 0 && !player._farTold) { player._farTold = true; hud.tip("The current's too strong out here. It's turning you back.", 4200); }
+    } else if (player.farT) { player.farT = 0; player._farTold = false; }
     { const m = Math.hypot(player.pos.x - px0, player.pos.z - pz0); if (m < 20) stats[inCar ? "drive" : "foot"] += m; }
     draw(); work.ms += performance.now() - w0; work.n++;
     adapt(dt);
