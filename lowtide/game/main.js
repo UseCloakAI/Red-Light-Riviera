@@ -36,6 +36,7 @@ import { PS1, configure, setPs1Grit, applyPS1, makeBlit, crunch } from "./ps1.js
 import { ROOMS_ON } from "./city/build.js?v=dev";
 import { Heist } from "./heist.js?v=dev";
 import { MentalState } from "./mental.js?v=dev";
+import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex active ragdolls (tier follows Graphics quality)
 
 // the player: custom low-poly PS1 character (game/human.js); Mixamo fallback only if something unexpected fails
 async function loadCharacter(params) {
@@ -536,6 +537,7 @@ export async function start(o) {
     else if (q === "verylow") { tier = 2; fpsCap = perf.cap30 ? 30 : 0; crowd(3); }
     else { tier = perf.stage >= 3 ? 2 : perf.stage >= 2 ? 1 : 0; fpsCap = perf.stage >= 4 ? 30 : 0; crowd(perf.stage); }
     low = tier >= 1; veryLow = tier >= 2;
+    Pulse.setTier(tier);
     applyRes(); lowKit(tier);
   };
   SET.on((k, v, S) => {

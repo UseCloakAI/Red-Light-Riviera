@@ -110,6 +110,7 @@ const ZONE_NODES = {
 };
 
 const H = 1 / 90, ITER = 8, MU_S = 0.76, MU_K = 0.52;
+export const RAG_H = H;
 const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _up = new THREE.Vector3(), _l = new THREE.Vector3(), _w = new THREE.Vector3();
 
 // a car's roofline at a point along it (car space z): bonnet, glass, roof, boot
@@ -126,11 +127,11 @@ function profile(m) {
   }
   PROFILE.set(m.id, P); return P;
 }
-const roofAt = (m, lz) => { const P = profile(m), u = (lz + P.hl) / (2 * P.hl) * P.n, i = Math.max(0, Math.min(P.n - 1, Math.floor(u))), k = Math.max(0, Math.min(1, u - i)); return P.y[i] + (P.y[i + 1] - P.y[i]) * k; };
+export const roofAt = (m, lz) => { const P = profile(m), u = (lz + P.hl) / (2 * P.hl) * P.n, i = Math.max(0, Math.min(P.n - 1, Math.floor(u))), k = Math.max(0, Math.min(1, u - i)); return P.y[i] + (P.y[i + 1] - P.y[i]) * k; };
 
 export class Ragdoll {
   constructor(B, world, vel, hit) {
-    this.B = B; this.w = world; this.t = 0; this.sleep = 0;
+    this.B = B; this.w = world; this.t = 0; this.sleep = 0; this.iter = Ragdoll.iter || ITER;   // LGE: Pulse Reflex sets fewer passes on low quality
     const hips = wpos(B.hips), spine = wpos(B.spine), chest = wpos(B.chest), neck = wpos(B.neck);
     const top = wpos(B.head).add(wpos(B.head, _a).sub(neck).multiplyScalar(1.55));
     const src = {
@@ -393,7 +394,7 @@ export class Ragdoll {
     }
   }
   step(dt) {
-    this.t += dt; if (!this.writhing && !this.beh && this.sleep > 1.5) return false;
+    this.t += dt; if (!this.writhing && !this.beh && this.sleep > 1.5 && !(this.ctl && this.ctl.awake())) return false;
     this.gY = this.w.heightAt(this.p[0].x, this.p[0].z);
     this.writhing = false;
     this.acc = Math.min(this.acc + dt, 0.1);
@@ -405,14 +406,17 @@ export class Ragdoll {
         o.copy(p); p.x += vx; p.y += vy - 9.8 * H * H; p.z += vz;
         moved += vx * vx + vy * vy + vz * vz;
       }
+      if (Ragdoll.water) Ragdoll.water(this);   // floats (LGE: Pulse Reflex)
       if (this.beh) this.muscle();
+      if (this.ctl && this.ctl.on) this.ctl.sub();   // LGE: Pulse Reflex muscles, balance and reflexes
       this.cars = Ragdoll.cars ? Ragdoll.cars(this.p[0].x, this.p[0].z, this) : null;
       this.pen.fill(0);
-      for (let it = 0; it < ITER; it++) {
+      const NI = this.iter;
+      for (let it = 0; it < NI; it++) {
         for (const [a, b, L] of this.sticks) this.fix(a, b, L, 0);
         for (const [a, b, L] of this.mins) this.fix(a, b, L, 1);
         this.joints();
-        for (let i = 0; i < this.p.length; i++) if (!this.gone[i]) this.collide(i, it === ITER - 1);
+        for (let i = 0; i < this.p.length; i++) if (!this.gone[i]) this.collide(i, it === NI - 1);
       }
       // severed points ride on the stump they came off
       for (const [g, pv] of this.pin) { this.p[g].copy(this.p[pv]); this.o[g].copy(this.o[pv]); }
