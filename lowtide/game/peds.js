@@ -17,7 +17,7 @@
 import * as THREE from "three";
 import { loadHumanData, Human, randomPerson } from "./human.js?v=dev";
 import { lanePoint, linkPath, laneEndPos } from "./world.js?v=dev";
-import { AMBIENT, BUMP, PANIC, STRUCK, SHOVE, FIGHT, WON, BACKOFF, BRAWL, WAKE_HELP, HELP_RESPOND } from "./lines.js?v=dev";
+import { AMBIENT, BUMP, PANIC, STRUCK, SHOVE, FIGHT, WON, BACKOFF, BRAWL, WAKE_HELP, HELP_RESPOND, HELD } from "./lines.js?v=dev";
 const HANDS = ["Don't shoot!", "Okay, okay! Take it easy!", "Please, I've got kids!", "Whoa, whoa, whoa!", "I don't want any trouble!", "{Jesus Christ, don't shoot!|Please, don't shoot!}"];
 const PAIN_LEG = ["Argh! My leg!", "Ah! God, my knee!", "Ugh—I can't run!", "Dammit, my leg!", "{Fuck! My leg!|Ow! My leg!}"];
 const PAIN_INCAP = ["Argh... please, stop!", "God, it hurts... help me!", "Agh... don't shoot, I'm down!", "Please... call an ambulance...", "Ugh... I can't move!"];
@@ -69,7 +69,7 @@ export async function spawnPeds(scene, world, o = {}) {
   const distTo = (pd) => { const g = bodyPos(pd); return Math.hypot(g.x - ear.x, g.z - ear.z); };
   const scream = (pd, force) => { const now = performance.now(); if (!force && now - lastScream < 900) return; lastScream = now; if (sfx.scream) sfx.scream(pd.voice, distTo(pd)); };
   const peds = [], tmp = { x: 0, z: 0, dx: 0, dz: 0 };
-  let limit = count, quiet = 6;            // seconds until anyone may speak again
+  let limit = count, quiet = 6, lastExclaim = 0;            // seconds until anyone may speak again
   let refs = {}, player0 = { aimYaw: null };                           // { cars() (every moving car), armed() (is the player holding a gun) }: set by main
   const say = (text, pd, mood) => { quiet = 9 + R() * 8; if (o.onSpeak) o.onSpeak(text, pd, mood); };
   const lineFor = (district) => { const a = AMBIENT.filter((l) => l.d === district || l.d === "any"); return a[(R() * a.length) | 0].t; };
@@ -365,7 +365,7 @@ export async function spawnPeds(scene, world, o = {}) {
   function toPool(pd) {
     clearPhone(pd);
     resetInjury(pd);
-    Object.assign(pd, { out: false, inCar: null, dead: false, rag: null, carried: false, stowedIn: null, ko: null, noPoliceCall: false, wokeFromKo: false, helpCallT: 0, helpCd: 0, leaving: 0, defuseTries: 0, mentalCounted: false, mentalDefused: false, hp: 100, fear: null, cower: 0, stagger: 0, pause: 0, down: 0, free: null, anger: 0, calling: null, hands: 0, gunK: 0 });
+    Object.assign(pd, { out: false, inCar: null, dead: false, rag: null, carried: false, stowedIn: null, ko: null, noPoliceCall: false, wokeFromKo: false, helpCallT: 0, helpCd: 0, leaving: 0, defuseTries: 0, mentalCounted: false, mentalDefused: false, wit: null, gp: null, hp: 100, fear: null, cower: 0, stagger: 0, pause: 0, down: 0, free: null, anger: 0, calling: null, hands: 0, gunK: 0 });
     if (pd.baseSpeed) pd.speed = pd.baseSpeed;
     pd.h.group.visible = false;
   }
@@ -437,6 +437,77 @@ export async function spawnPeds(scene, world, o = {}) {
     }
     return facing;
   }
+  /* ---- a gun on them ----
+     Only once they've seen it. From behind they don't know: they carry on, now and then glancing back, and one
+     who catches you at it mostly crouches and bolts (sometimes they turn and put their hands up instead). Head-on
+     with a clean shot most put their hands up (the bold and the far are likelier to just run). Hands up and you
+     close, a bold one may go for the gun (refs.grab: gunpoint.js runs the struggle). pd.gp holds where they are:
+     unaware | glance | hands | fled | grab | shooter. */
+  function aimedAt(x, z, px, pz, d) {
+    const P = player0; if (!refs.armed || P.aimYaw === null || P.aimYaw === undefined || P.talking || d > 20 || !refs.armed()) return false;
+    const want = Math.atan2(x - px, z - pz), off = Math.abs(Math.atan2(Math.sin(want - P.aimYaw), Math.cos(want - P.aimYaw)));
+    return off < 0.12 + 1.2 / Math.max(2, d);
+  }
+  function seesYou(g, px, pz) {
+    const tx = px - g.position.x, tz = pz - g.position.z, L = Math.hypot(tx, tz) || 1;
+    return (Math.sin(g.rotation.y) * tx + Math.cos(g.rotation.y) * tz) / L > 0.2;   // within ~78 degrees of where they're facing
+  }
+  function duckRun(pd, px, pz) {
+    pd.hands = 0; pd.gp = { mode: "fled", turned: true }; pd.cower = 0.45 + R() * 0.45; pd.pause = 0;
+    pd.fear = { x: px, z: pz, t: 12 + R() * 6 };
+    if (pd.w) { pointOn(pd.w, pd.s + 2, tmp); const a1 = Math.hypot(tmp.x - px, tmp.z - pz); pointOn(pd.w, Math.max(0, pd.s - 2), tmp); if (a1 < Math.hypot(tmp.x - px, tmp.z - pz)) reverse(pd); }
+    if (R() < 0.6) { quiet = Math.min(quiet, 0); say(pick(PANIC), pd, "scared"); } else scream(pd);
+  }
+  function handsUp(pd, g) {
+    pd.gp = { mode: "hands", held: 0 }; pd.hands = 1.4; pd.fear = null; pd.cower = 0;
+    if (quiet <= 0.5 || R() < 0.6) say(R() < 0.65 ? pick(HANDS) : pick(HELD), pd, "scared");
+    // the people around them scatter (not them: they're frozen)
+    const q = g.position;
+    for (let i = 0; i < Math.min(limit, peds.length); i++) {
+      const o2 = peds[i]; if (o2 === pd || o2.cop || o2.npc || o2.dead || o2.incap || o2.down > 0 || o2.inCar || o2.fear || o2.gp || !o2.h.group.visible) continue;
+      const p2 = o2.h.group.position; if (Math.abs(p2.x - q.x) > 8 || Math.abs(p2.z - q.z) > 8) continue;
+      if (o2.st) breakUp(o2.st.lead ? o2 : o2.st.mate || o2);
+      o2.fear = { x: q.x, z: q.z, t: 8 + R() * 6 }; o2.pause = 0.2 + R() * 0.5; o2.stare = { x: q.x, z: q.z, t: o2.pause };
+      if (o2.w) { pointOn(o2.w, o2.s + 2, tmp); const a1 = Math.hypot(tmp.x - q.x, tmp.z - q.z); pointOn(o2.w, Math.max(0, o2.s - 2), tmp); if (a1 < Math.hypot(tmp.x - q.x, tmp.z - q.z)) reverse(o2); }
+    }
+  }
+  // each frame for someone in range; returns true while they're frozen (hands up, the struggle, a gun on you)
+  function gunpoint(pd, g, px, pz, d, dt) {
+    let gp = pd.gp;
+    if (gp && (gp.mode === "grab" || gp.mode === "shooter")) return true;   // gunpoint.js has them
+    if (pd.cop || pd.npc || pd.free || pd.homeless || pd.dead || pd.incap || pd.down > 0) return false;
+    const x = g.position.x, z = g.position.z, aimed = aimedAt(x, z, px, pz, d);
+    if (gp && gp.mode === "fled") { if (!pd.fear && !aimed) pd.gp = null; return false; }
+    if (!aimed) {
+      if (gp && (gp.mode === "unaware" || gp.mode === "glance")) pd.gp = null;   // never knew
+      if (pd.hands > 0) { pd.hands -= dt; if (pd.hands <= 0) { pd.gp = { mode: "fled" }; pd.fear = { x: px, z: pz, t: 12 }; return false; } return true; }
+      if (gp && gp.mode === "hands") pd.gp = null;
+      return false;
+    }
+    if (!gp) {
+      if (!seesYou(g, px, pz)) { pd.gp = { mode: "unaware", look: (0.6 + R() * 2.4) * (d < 5 ? 0.6 : 1) }; return false; }
+      const clean = d < 14, brave = pd.brave ?? 0.5;
+      const pHands = clean ? (d < 6 ? 0.85 : 0.68) - brave * 0.18 : 0.3;
+      if (R() < pHands) handsUp(pd, g); else duckRun(pd, px, pz);
+      return pd.hands > 0;
+    }
+    if (gp.mode === "unaware") {
+      if ((gp.look -= dt) > 0) return false;
+      if (R() < 0.65) { pd.gp = { mode: "glance", t: 0.35 + R() * 0.3 }; pd.stare = { x: px, z: pz, t: 0.6 }; pd.pause = Math.max(pd.pause || 0, 0.5); }
+      else gp.look = 0.8 + R() * 2;
+      return false;
+    }
+    if (gp.mode === "glance") {   // they've looked round and seen it
+      pd.pause = Math.max(pd.pause || 0, 0.1);
+      if ((gp.t -= dt) > 0) return true;
+      if (R() < 0.2) handsUp(pd, g); else duckRun(pd, px, pz);
+      return pd.hands > 0;
+    }
+    // hands up, still aimed at: frozen; close up, the bold might go for it
+    pd.hands = 1.4; gp.held = (gp.held || 0) + dt;
+    if (refs.grab && d < 1.9 && gp.held > 1.2 && (pd.brave ?? 0) > 0.4 && R() < dt * (0.05 + ((pd.brave ?? 0) - 0.4) * 0.3)) refs.grab(pd);
+    return true;
+  }
   function standing(pd, g, x, z, d, px, pz, dt) {
     const st = pd.st, toPx = px - x, toPz = pz - z;
     g.position.set(x, world.heightAt(x, z), z);
@@ -464,8 +535,8 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.mixer.update(dt); pd.mixed = true;
     const facing = glance(pd, g, toPx, toPz, d, dt);
     // a gun on them: the hands go up (and when it's lowered they break off and run); a phone to the ear
-    if (refs.armed && player0.aimYaw !== null && refs.armed() && d < 20) { const want = Math.atan2(x - px, z - pz), off = Math.abs(Math.atan2(Math.sin(want - player0.aimYaw), Math.cos(want - player0.aimYaw))); if (off < 0.12 + 1.2 / Math.max(2, d)) { if (!(pd.hands > 0)) say(pick(HANDS), pd, "scared"); pd.hands = 1.4; } }
-    if (pd.hands > 0) { pd.hands -= dt; if (pd.hands <= 0) { breakUp(st.lead ? pd : st.mate || pd); pd.fear = { x: px, z: pz, t: 12 }; return; } }
+    gunpoint(pd, g, px, pz, d, dt);
+    if (pd.gp && pd.gp.mode !== "unaware" && pd.gp.mode !== "glance") { breakUp(st.lead ? pd : st.mate || pd); return; }   // the walking code takes it from here
     poseExtras(pd, g, dt);
     if (quiet <= 0 && d < 4.5 && facing > 0.3 && !pd.spoke && R() < dt * 0.6) { pd.spoke = 40; say(lineFor(world.districtAt(x, z)), pd); }
     if (pd.spoke) pd.spoke = Math.max(0, pd.spoke - dt);
@@ -611,8 +682,10 @@ export async function spawnPeds(scene, world, o = {}) {
     const wantUp = pd.hands > 0.12 ? 1 : 0;
     pd.gunK += (wantUp - pd.gunK) * Math.min(1, dt * (wantUp ? 9 : 5.5));
     if (pd.gunK < 0.001) pd.gunK = 0;
-    if (!(pd.gunK > 0) && !pd.calling && !pd.waiting && !pd.limp) { clearPhone(pd); return; }
+    const gpPose = pd.gp && pd.gp.pose;
+    if (!(pd.gunK > 0) && !pd.calling && !pd.waiting && !pd.limp && !gpPose) { clearPhone(pd); return; }
     const B = pd.B || (pd.B = findBones(g)); if (!B) return; g.updateMatrixWorld(true);
+    if (gpPose) { if (pd.mixed !== false) gpPose(pd, g, B, dt); clearPhone(pd); return; }
     wpos(B.head, A); F.set(Math.sin(g.rotation.y), 0, Math.cos(g.rotation.y)); RT.set(-F.z, 0, F.x);
     // procedural injured limp: torso leans away from hurt leg, hunch forward, hurt knee stiff/dragging
     if (pd.limp && pd.mixed !== false) {
@@ -641,10 +714,17 @@ export async function spawnPeds(scene, world, o = {}) {
           ik(arm, Bv, POLE, Math.min(1, pd.gunK * 2.6));
         }
       }
-    } else if (pd.calling) {   // the phone at the right ear
-      Bv.copy(A).addScaledVector(RT, 0.1).addScaledVector(U, -0.02).addScaledVector(F, 0.03); POLE.set(0, -1, 0).addScaledVector(RT, 1); ik(B.armR, Bv, POLE, 1);
+    } else if (pd.calling) {   // the phone out in front, thumbing it (both hands), then at the right ear
+      const dialing = pd.calling.dial > 0, ease = dialing ? 1 : Math.min(1, (pd.calling.el - (pd.calling.el0 ?? 0)) * 4);
+      if (dialing) {
+        pd.calling.el0 = pd.calling.el + 0.02;
+        const tap = Math.sin(clock * 11 + pd.speed * 7) * 0.012;
+        Bv.copy(A).addScaledVector(U, -0.36 + tap).addScaledVector(F, 0.3).addScaledVector(RT, 0.04); POLE.set(0, -1, 0).addScaledVector(RT, 1); ik(B.armR, Bv, POLE, 1);
+        C.copy(Bv).addScaledVector(RT, -0.07).addScaledVector(U, -0.02); POLE.set(0, -1, 0).addScaledVector(RT, -1); ik(B.armL, C, POLE, 0.9);
+      } else { Bv.copy(A).addScaledVector(RT, 0.1).addScaledVector(U, -0.02).addScaledVector(F, 0.03); POLE.set(0, -1, 0).addScaledVector(RT, 1); ik(B.armR, Bv, POLE, ease); }
       if (!phone) { phone = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.11, 0.015), new THREE.MeshLambertMaterial({ color: 0x141418, emissive: 0x223344 })); scene.add(phone); }
-      wpos(B.armR[2], C); phone.position.copy(C).addScaledVector(U, 0.04); phone.rotation.set(0, g.rotation.y, 0); phone.visible = true; phone.userData.pd = pd; pd.phoneOn = true;
+      wpos(B.armR[2], C); phone.position.copy(C).addScaledVector(U, 0.04); phone.rotation.set(0, g.rotation.y, 0); if (dialing) { phone.rotateX(-1.05); phone.position.addScaledVector(F, 0.04); }
+      phone.visible = true; phone.userData.pd = pd; pd.phoneOn = true;
     } else if (pd.waiting && pd.mixed) {   // looking up and down the road (only on a frame the clips set the head)
       const k = Math.sin(clock * 1.6 + (pd.speed * 10)) * 0.9; if (pd.head) pd.head.rotateY(k * 0.7); if (pd.neck) pd.neck.rotateY(k * 0.3);
     }
@@ -776,7 +856,15 @@ export async function spawnPeds(scene, world, o = {}) {
           if ((pd.helpCd = (pd.helpCd || 0) - dt) <= 0) { pd.helpCd = 4.2 + R() * 2.5; callForHelp(pd); }
         }
         // on the phone to the police (whatever else they're doing): done when the time's up, unless they're down first
-        if (pd.calling) { if (pd.down > 0 || pd.noPoliceCall) { pd.calling = null; clearPhone(pd); } else if ((pd.calling.t -= dt) <= 0) { const c = pd.calling; pd.calling = null; clearPhone(pd); c.go(); } }
+        if (pd.calling) {
+          const c = pd.calling;
+          if (pd.down > 0 || pd.noPoliceCall) { pd.calling = null; clearPhone(pd); }
+          else {
+            c.el = (c.el || 0) + dt; if (c.dial > 0) c.dial -= dt;   // thumbing it, then to the ear
+            while (c.script && c.i < c.script.length && c.script[c.i].t <= c.el) { say(c.script[c.i].text, pd, "scared"); c.i++; }
+            if ((c.t -= dt) <= 0) { pd.calling = null; clearPhone(pd); c.go(); }
+          }
+        }
         if (pd.down > 0) {   // on the floor; then up again
           pd.down -= dt; if (!pd.rag) { pd.down = 0; return; } if (pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
           const br = pd.rag.brain;   // LGE: Pulse Instinct: caught themselves and settled -> straight back to walking
@@ -828,11 +916,9 @@ export async function spawnPeds(scene, world, o = {}) {
         { const rate = pd.fear ? (pd.limp ? 1.1 : 2.2) : 0.75, ds = wantSide - pd.side; pd.side += Math.max(-rate * dt, Math.min(rate * dt, ds)); }
         if (pd.fear && (pd.fear.t -= dt) <= 0) pd.fear = null;
         // a gun pointed at them: hands up, frozen; when it's lowered, they run
-        if (refs.armed && player.aimYaw !== null && !player.talking && refs.armed() && d < 20) {
-          const want = Math.atan2(g.position.x - px, g.position.z - pz), off = Math.abs(Math.atan2(Math.sin(want - player.aimYaw), Math.cos(want - player.aimYaw)));
-          if (off < 0.12 + 1.2 / Math.max(2, d)) { if (!(pd.hands > 0) && quiet <= 0.5) say(pick(HANDS), pd, "scared"); pd.hands = 1.4; }
-        }
-        if (pd.hands > 0) { pd.hands -= dt; pd.pause = Math.max(pd.pause, 0.1); if (pd.hands <= 0) { pd.fear = { x: px, z: pz, t: 12 }; if (pd.w) { pointOn(pd.w, pd.s + 2, tmp); const a1 = Math.hypot(tmp.x - px, tmp.z - pz); pointOn(pd.w, Math.max(0, pd.s - 2), tmp); if (a1 < Math.hypot(tmp.x - px, tmp.z - pz)) reverse(pd); } } }
+        const held = gunpoint(pd, g, px, pz, d, dt);
+        if (held) pd.pause = Math.max(pd.pause, 0.1);
+        else if (pd.gp && pd.gp.mode === "fled" && pd.fear && !pd.gp.turned) { pd.gp.turned = true; if (pd.w) { pointOn(pd.w, pd.s + 2, tmp); const a1 = Math.hypot(tmp.x - px, tmp.z - pz); pointOn(pd.w, Math.max(0, pd.s - 2), tmp); if (a1 < Math.hypot(tmp.x - px, tmp.z - pz)) reverse(pd); } }
         // a phone call to the police: stopped, phone to the ear, until it's made
         if (pd.calling) pd.pause = Math.max(pd.pause, 0.1);
         // something happened: they stop and turn to take it in (the pause was set with it), then go on or run
@@ -869,7 +955,7 @@ export async function spawnPeds(scene, world, o = {}) {
         // facing the way they're actually going (a step aside is a step, not a slide)
         const vs = Math.hypot(pd.vx, pd.vz);
         let yaw = vs > 0.25 ? Math.atan2(pd.vx, pd.vz) : Math.atan2(hx, hz);
-        if (pd.hands > 0) yaw = Math.atan2(toP.x, toP.z);                        // facing the gun
+        if (pd.hands > 0 || (pd.gp && (pd.gp.mode === "grab" || pd.gp.mode === "shooter"))) yaw = Math.atan2(toP.x, toP.z);   // facing the gun (or you, with it)
         if (pd.stagger > 0) yaw = Math.atan2(toP.x, toP.z);                     // turn to see who did that
         else if (pd.cower > 0 && pd.fear) yaw = Math.atan2(x - pd.fear.x, z - pd.fear.z);   // duck, back to the danger
         else if (pd.stare && !moving) yaw = Math.atan2(pd.stare.x - x, pd.stare.z - z);   // watching it: a slow turn, not a snap
@@ -1228,7 +1314,19 @@ export async function spawnPeds(scene, world, o = {}) {
       return out.sort((a, b) => a.d - b.d).map((q) => q.pd);
     },
     // a witness calls it in: stops, phone to the ear, says it, and after `secs` it's done (go()); hurt or killed first, it isn't
-    call(pd, line, secs, go) { if (pd.calling || pd.incap || pd.ko || pd.noPoliceCall) return false; pd.calling = { t: secs, go }; pd.pause = Math.max(pd.pause || 0, secs); if (line) say(line, pd, "scared"); return true; },
+    // script: a line, or [{ t, text }] said at those seconds into it; dial: seconds of thumbing the phone first
+    call(pd, script, secs, go, dial = 0) {
+      if (pd.calling || pd.incap || pd.ko || pd.noPoliceCall) return false;
+      if (typeof script === "string") script = [{ t: dial, text: script }];
+      pd.calling = { t: secs, go, dial, script: script || [], i: 0, el: 0 }; pd.pause = Math.max(pd.pause || 0, secs); return true;
+    },
+    // the first reaction to something awful: out loud, whoever else is talking (a little apart from the next one)
+    exclaim(pd, line, worse = 0.5) {
+      if (pd.dead || pd.incap || pd.ko || pd.down > 0) return;
+      const now = performance.now(); if (now - lastExclaim < 380) return; lastExclaim = now;
+      say(line, pd, "scared"); if (worse > 0.8 && R() < 0.35) scream(pd, true);
+      if (!pd.fear && pd.act && pd.act.headShake && R() < 0.4) { pd.gest = "headShake"; pd.gW = 1; pd.act.headShake.time = 0; }
+    },
     // someone from the crowd walking near (x, z) (not busy, not frightened, not standing about)
     nearest(x, z, r) {
       let best = null, bd = r;

@@ -10,7 +10,6 @@
    (sand or stone). Every shot alarms the street. */
 import * as THREE from "three";
 import { findBones, ik, point, turnWorld, wpos } from "./rig.js?v=dev";
-import { HELD } from "./lines.js?v=dev";
 
 // hold: how it's carried and aimed. pellets > 1: a spread of shot; perShell: reloads one round at a time
 export const WEAPONS = {
@@ -468,6 +467,19 @@ export class Arsenal {
     this.hudSync();
   }
   equipId(id) { const i = this.slots.findIndex((w) => (w ? w.id : null) === id); if (i >= 0) this.equip(i); }
+  // someone wrestled a gun off you (gunpoint.js): the slot's empty until you pick it back up
+  lose(id) {
+    const i = this.slots.findIndex((w) => w && w.id === id); if (i < 0) return null;
+    const w = this.slots[i]; (this.lost || (this.lost = {}))[id] = { i, w };
+    if (this.cur === i) this.equip(0);
+    this.slots[i] = null; for (const m of Object.values(this.models)) m.visible = false; this.hudSync();
+    return w;
+  }
+  regain(id, quiet) {
+    const l = this.lost && this.lost[id]; if (!l) return null; delete this.lost[id];
+    this.slots[l.i] = l.w; if (!quiet) this.equip(l.i); this.hudSync();
+    return l.w;
+  }
   startReload() {
     const w = this.weapon; if (!w || this.reloading > 0 || w.ammo === w.mag || w.left <= 0) return;
     this.reloading = w.perShell ? w.reload + 0.15 : w.reload;
@@ -532,12 +544,7 @@ export class Arsenal {
     this.camera.getWorldDirection(_dir); const hit = this.trace(this.camera.position, _dir, 180, false);
     this.target.copy(hit.point); this.over = hit.ped && this.aim > 0.5 ? hit.ped : null;
     this.rig.slow = this.aimMode === "free" ? 1 : this.lock ? 0.45 : this.over ? (this.aimMode === "free_assist" ? 0.72 : 0.55) : 1;
-    // a gun pointed at a civilian: they put their hands out and back away (never trigger on cops, shopkeepers, or downed people)
-    this.held = Math.max(0, this.held - dt);
-    if (this.over && this.aim > 0.8 && hit.t < 20 && !this.over.fear && !this.over.cop && !this.over.npc && !this.over.dead && !this.over.incap && this.peds) {
-      const p = this.over.h.group.position; this.peds.alarm(p.x, p.z, 6, false);
-      if (this.held <= 0 && this.hud.subtitle) { const line = HELD[(Math.random() * HELD.length) | 0]; this.hud.subtitle(line); if (this.say) this.say(line, this.over); this.held = 8; }
-    }
+    // (how the person you're aiming at takes it, and the people around them, is peds.js: gunpoint)
 
     if (armed) {
       if (this.reloading > 0) {

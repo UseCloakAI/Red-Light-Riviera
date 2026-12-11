@@ -29,6 +29,7 @@ import { shotgunModel } from "./weapons.js?v=dev";
 import { createSpotlight, updateSpotlight, setSpotlightVisible } from "./spotlight.js?v=dev";
 import { describeCar } from "./carmodels.js?v=dev";
 import { difficulty, radioDelay, line as radioLine, SearchGrid } from "./dispatch.js?v=dev";
+import * as Witness from "./witness.js?v=dev";
 
 export const STATION = Object.assign(STATION_POS, { name: "Vela Keys PD" });
 const CARS = [0, 1, 2, 3, 4, 5, 4], COPS_PER_CAR = 2, HELI_HP = 260, MAX_LEVEL = 6;
@@ -51,16 +52,6 @@ const SAY = {
   respot: ["Visual re-acquired!", "Got eyes on the suspect!"],
   swap: ["Suspect switched vehicles — now in {car}!", "Alert: suspect is now driving {car}!"],
   radio: ["Dispatch, suspect is {dir} on {street}.", "All units, suspect last seen {dir} on {street}.", "Suspect in {car}, heading {dir} on {street}."]
-};
-const CALL = {
-  shots: ["911? Someone's{ fucking|} shooting!", "There's a gun, there's a gun! Send someone!", "Police? Shots fired on {street}!"],
-  assault: ["Police? Someone's getting beaten up on {street}!", "Someone's getting attacked, hurry!"],
-  murder: ["{Oh God, oh shit, someone's dead!|Oh God, someone's dead!} Send an ambulance!", "911? Someone just got killed on {street}!"],
-  carjack: ["Somebody just stole a car on {street}!", "Police? Someone just pulled a driver out of their car!"],
-  explosion: ["A car just blew up on {street}!", "There's been an explosion! Send everyone!"],
-  copcar: ["Someone's stealing a police car!"],
-  copassault: ["Someone's attacking a police officer!"],
-  copkill: ["Officer down, officer down!"]
 };
 // what a witness who doesn't call says about it
 const LOOK = ["{Holy shit, did you see that?|Whoa, did you see that?}", "Nope. Not getting involved.", "I didn't see nothing. I'm going home.", "Somebody should call somebody.",
@@ -136,17 +127,42 @@ function heliModel() {
 
 // directional vision cone check (facing angle `yaw` where forward is (sin(yaw), cos(yaw)))
 // the "?" over an officer who thinks it might be you ("!" once they're sure and on the radio)
+/* The "?" over whoever has noticed you: a red ring fills round it as they make up their mind, then it snaps to a "!".
+   One 96 px canvas, redrawn only when the shown fill moves a step (≈ 40 redraws per sighting), so it costs nothing. */
 function susSprite() {
-  const tex = (ch, col) => {
-    const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
-    g.fillStyle = "rgba(10,12,18,.8)"; g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.fill();
-    g.lineWidth = 4; g.strokeStyle = col; g.stroke();
-    g.fillStyle = col; g.font = "900 40px Arial, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(ch, 32, 35);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  const cv = document.createElement("canvas"); cv.width = cv.height = 96; const g = cv.getContext("2d");
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, toneMapped: false }));
+  s.scale.set(0.85, 0.85, 1); s.visible = false; s.renderOrder = 9;
+  const st = s.userData = { f: 0, to: 0, sure: false, drawn: -1, pop: 0, tex };
+  st.draw = () => {
+    const f = st.f, sure = st.sure, key = sure ? 2 : Math.round(f * 48) / 48;
+    if (key === st.drawn) return; st.drawn = key;
+    g.clearRect(0, 0, 96, 96);
+    g.fillStyle = "rgba(10,12,18,.82)"; g.beginPath(); g.arc(48, 48, 40, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 7; g.lineCap = "round";
+    g.strokeStyle = "rgba(255,255,255,.16)"; g.beginPath(); g.arc(48, 48, 40, 0, Math.PI * 2); g.stroke();
+    const a = sure ? 1 : f;
+    if (a > 0.005) {
+      g.strokeStyle = sure ? "#ff3b30" : `rgb(255,${Math.round(150 - 110 * a)},${Math.round(60 - 30 * a)})`;
+      g.shadowColor = "#ff2a1a"; g.shadowBlur = 6 + 10 * a;
+      g.beginPath(); g.arc(48, 48, 40, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * a); g.stroke();
+      g.shadowBlur = 0;
+    }
+    const ch = sure ? "!" : "?";
+    g.fillStyle = sure ? "#ff4a3a" : `rgb(255,${Math.round(210 - 120 * f)},${Math.round(58 - 20 * f)})`;
+    g.font = "900 54px Arial, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(ch, 48, 52);
+    tex.needsUpdate = true;
   };
-  const q = tex("?", "#ffd23a"), x = tex("!", "#ff4a3a");
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: q, depthTest: false, transparent: true, toneMapped: false }));
-  s.scale.set(0.8, 0.8, 1); s.visible = false; s.renderOrder = 9; s.userData = { q, x };
+  // per frame: ease the shown fill toward the real one, pop when it turns to "!", a slow throb after
+  st.tick = (dt, t) => {
+    if (!s.visible) return;
+    st.f += (st.to - st.f) * Math.min(1, dt * 6);
+    if (st.pop > 0) st.pop = Math.max(0, st.pop - dt * 3.2);
+    st.draw();
+    const k = 0.85 * (1 + st.pop * 0.45 + (st.sure ? 0.06 * Math.sin(t * 9) : 0.03 * st.f * Math.sin(t * 6)));
+    s.scale.set(k, k, 1);
+  };
   return s;
 }
 
@@ -238,7 +254,7 @@ export class Police {
   }
 
   /* a crime at `at` ({x, z}). kind: shots | assault | murder | copassault | copkill | carjack | copcar | explosion */
-  crime(kind, at) {
+  crime(kind, at, info) {
     const P = this.player.pos, x = at ? at.x : P.x, z = at ? at.z : P.z;
     const byCop = this.copSees(x, z, 72, true);
     const witness = byCop || this.peds.peds.some((pd, i) => !pd.cop && !pd.dead && !pd.incap && !pd.ko && !pd.noPoliceCall && !pd.stowedIn && (i < this.peds.limit) && pd.h.group.visible && Math.hypot(pd.h.group.position.x - x, pd.h.group.position.z - z) < 45);
@@ -253,9 +269,9 @@ export class Police {
       if (kind === "murder" && this.kills % 3 === 0) n = Math.max(n, this.level + 1);
     }
     n = Math.min(n, Math.max(5, this.level));   // the sixth star is earned from the drones, never from a crime count
-    const go = () => {
+    const go = (lvl = n) => {
       const wasWanted = this.wanted;
-      this.setLevel(n);
+      this.setLevel(lvl);
       if (byCop) {
         this.seen = true; this.spotFill = 1; this.last.set(P.x, P.y, P.z); this.recordPlayerVel();
         this.evade = 0; this.searchTime = 0; this.radio = null;
@@ -278,25 +294,52 @@ export class Police {
        it in, and they do it after that beat. The worse it is (and the more of it they've seen today), the
        likelier a call. If nobody calls, small stuff goes unreported; a killing or a blast still gets called in
        later by somebody out of sight. Walking off quickly (or talking a caller down) still works. */
-    const street = this.streetAt(x, z), line = pick(CALL[kind] || CALL.shots).replace("{street}", street);
+    /* Every line is put together from what they actually saw (witness.js), per person. Someone who's already
+       taking in something from a moment ago (the shot, then the body) doesn't start over: what they saw just gets
+       worse, and the call they make describes the worst of it. */
+    const street = this.streetAt(x, z), now = this.t || 0;
+    const ev = Object.assign({ kind, perp: this.perp || "man" }, info || {});
+    if (kind === "copkill" || kind === "copassault") ev.victim = "cop";
+    if (kind === "murder" || kind === "copkill") ev.dead = true;
     const sev = { shots: 0.42, assault: 0.26, carjack: 0.36, copcar: 0.55, explosion: 0.6, murder: 0.62, copassault: 0.7, copkill: 0.85 }[kind] ?? 0.4;
+    const worse = Witness.severity(ev);
     const spree = Math.min(0.25, Math.max(0, this.crimeN - 1) * 0.05);
     const ok = (pd) => !pd.dead && !pd.incap && !pd.ko && !pd.noPoliceCall && !(pd.down > 0) && !pd.inCar;
-    let callers = 0, muttered = false;
-    for (const pd of ws.slice(0, 4)) {
+    let callers = 0, muttered = false, shocked = 0;
+    for (const pd of ws.slice(0, 5)) {
       if (pd.calling) continue;
+      const w0 = pd.wit;
+      if (w0 && now - w0.at < 14) {   // already reacting to this: it just got worse
+        if (worse >= w0.worse) { w0.ev = ev; w0.worse = worse; w0.street = street; }
+        w0.n = Math.max(w0.n, n); continue;
+      }
       const g = pd.h.group.position, d = Math.hypot(g.x - x, g.z - z);
-      const beat = 1.1 + Math.random() * 2.2 + d * 0.035;
-      if (this.peds.stare && !pd.fear) this.peds.stare(pd, x, z, beat + Math.random() * 1.5);
+      const shaky = Math.min(1, 0.25 + (1 - (pd.brave ?? 0.5)) * 0.6 + worse * 0.35 + Math.random() * 0.2);
+      const W = pd.wit = { ev, worse, street, n, at: now, shaky };
+      // a moment for it to land (a startle), then the swear, the gasp, the "no no no", from the first couple of them
+      const react = 0.12 + Math.random() * 0.55 + d * 0.012;
+      const beat = 1.2 + Math.random() * 2.4 + d * 0.035 + shaky * 1.2;   // staring at it, taking it in
+      if (this.peds.stare && !pd.fear) this.peds.stare(pd, x, z, react + beat + Math.random() * 1.2);
+      if (shocked < 2 && d < 34 && this.peds.exclaim && Math.random() < 0.55 + worse * 0.4) {
+        shocked++;
+        this.pending.push({ t: react + shocked * (0.25 + Math.random() * 0.5), go: () => { if (ok(pd)) this.peds.exclaim(pd, Witness.shock(W.ev, W.shaky), W.worse); } });
+      }
       const p = (sev + spree) * (d < 15 ? 1 : d < 30 ? 0.8 : 0.6) * (0.7 + pd.brave * 0.6) * (callers ? 0.3 : 1);
       if (Math.random() >= p) {
-        if (!muttered && d < 22 && this.peds.mutter && Math.random() < 0.55) { muttered = true; const m = pd; this.pending.push({ t: beat * 0.6, go: () => { if (ok(m)) this.peds.mutter(m, pick(LOOK)); } }); }
+        if (!muttered && d < 22 && this.peds.mutter && Math.random() < 0.55) { muttered = true; this.pending.push({ t: react + beat * 0.8 + 0.6, go: () => { if (ok(pd)) this.peds.mutter(pd, pick(LOOK)); } }); }
         continue;
       }
       const first = !callers; callers++;
-      this.pending.push({ t: beat, go: () => {
-        if (!ok(pd) || this.level >= n) return;
-        this.peds.call(pd, first ? line : null, 3.5 + Math.random() * 3, () => { if (ok(pd) && this.level < n) go(); });
+      // then the phone: out of the pocket and dialled (longer with shaking hands), and the call itself
+      this.pending.push({ t: react + beat, go: () => {
+        if (!ok(pd) || this.level >= W.n) return;
+        const dial = 1.4 + Math.random() * 2.2 + W.shaky * 1.6;
+        const lines = first || Math.random() < 0.4 ? Witness.call(W.ev, W.street, W.shaky) : [];
+        const script = []; let t = dial + 0.4 + Math.random() * 0.8;   // a ring or two
+        if (first && Math.random() < 0.45) script.push({ t: dial * (0.3 + Math.random() * 0.4), text: Witness.dialing() });
+        for (const l of lines) { script.push({ t, text: l }); t += 0.9 + l.length * 0.062 + Math.random() * 0.7; }
+        const secs = Math.max(t, dial + 3.5) + 0.5 + Math.random() * 1.5;
+        this.peds.call(pd, script, secs, () => { if (ok(pd) && this.level < W.n) go(W.n); }, dial);
       } });
     }
     if (!callers && (sev >= 0.6 || this.crimeN > 4)) this.pending.push({ t: 9 + Math.random() * 9, go: () => { if (this.level < n) go(); } });
@@ -356,8 +399,11 @@ export class Police {
   }
 
   showSus(spotter, sure) {
-    const ic = this.susIcon; ic.visible = true;
-    ic.material.map = sure ? ic.userData.x : ic.userData.q;
+    const ic = this.susIcon, u = ic.userData;
+    if (!ic.visible) { u.f = 0; u.drawn = -1; u.sure = false; }
+    ic.visible = true;
+    if (sure && !u.sure) u.pop = 1;
+    u.sure = sure; u.to = Math.min(1, this.spotFill);
     this.spotterPos(spotter, ic.position);
   }
 
@@ -755,6 +801,7 @@ export class Police {
     this.tickPatrols(dt); this.tickInvestigate(dt);
     if (this.level === 0) this.tickSilent(dt); else if (this.silent) this.silent = null;
     if (this.susIcon.visible && this.radio && this.spotterOk(this.radio.who)) this.spotterPos(this.radio.who, this.susIcon.position);
+    this.susIcon.userData.tick(dt, this.t);
 
     if (this.level > 0) {
       // track hot-car / outfit swap while unseen
@@ -768,6 +815,7 @@ export class Police {
       if ((this.lookT -= dt) <= 0) {
         this.lookT = 0.2;
         const D = this.D, spotter = this.copSees(P.x, P.z, 82, false);
+        this.spotBy = spotter || null;
         if (spotter) {
           const fast = this.seen || this.carKnown || this.armed() || !curCar;
           let inc = (fast ? 0.55 : 0.22) * (this.faceKnown && !(this.masked && this.masked()) ? 1.4 : 1);
@@ -870,7 +918,9 @@ export class Police {
       for (let i = 0; i < this.units.length; i++) {
         const u = this.units[i], c = u.car;
         if (!c.pursue || u.perim) continue;
-        if (!this.seen) {
+        // whoever is looking right at you doesn't wait for the radio: once they're fairly sure, that car comes for you
+        const eyes = !this.seen && this.spotBy && this.spotFill >= 0.5 && (this.spotBy.car === c || (this.spotBy.pd && u.cops.includes(this.spotBy.pd)) || (this.spotFill >= 1 && Math.hypot(c.x - P.x, c.z - P.z) < 45));
+        if (!this.seen && !eyes) {
           if (u.searchPt && u.searchPt.cell && Math.hypot(c.x - u.searchPt.x, c.z - u.searchPt.z) < 18) u.searchPt.cell.done = true;
           if (!u.searchPt || (u.searchPt.cell && u.searchPt.cell.done) || Math.hypot(c.x - u.searchPt.x, c.z - u.searchPt.z) < 18) u.searchPt = this.pickSearchPoint(i);
           c.target = u.searchPt;

@@ -11,6 +11,7 @@ import { Player, CamRig, Input } from "./player.js?v=dev";
 import { Hud } from "./hud.js?v=dev";
 import { spawnPeds } from "./peds.js?v=dev";
 import { Arsenal } from "./weapons.js?v=dev";
+import { Holdup } from "./gunpoint.js?v=dev";
 import { Carry } from "./carry.js?v=dev";
 import { Vehicles } from "./vehicles.js?v=dev";
 import { Customs } from "./customs.js?v=dev";
@@ -179,10 +180,15 @@ export async function start(o) {
   police = new Police({ scene, world, player, peds, traffic, vehicles, life, hud, input, sfx: o.sfx || {}, fx: arsenal.fx, arsenal, cops, camera, rig, sky, root: o.hud,
     outfit: () => (player.human && player.human.p && player.human.p.outfit) || "",
     say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "angry", { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); } });
+  police.perp = player.human && player.human.p && player.human.p.sex < 0.5 ? "woman" : "man";   // how witnesses describe you
   vehicles.onCarDestroyed = (c) => police.carDestroyed(c);
   // what the street knows about you: every moving car (for people crossing) and whether you've a gun out (people and drivers react)
   const armedNow = () => { const w = arsenal.weapon; return !!(w && !w.melee); };
   if (peds && peds.bind) peds.bind({ cars: () => vehicles.all().filter((c) => !c.hidden && (c.ai || c === vehicles.car || vehicles.dyn.has(c))), armed: armedNow, onDriverKilled: (c) => vehicles.driverKilled(c) });
+  // gunpoint: someone going for your gun (the struggle), throwing it, or turning it on you
+  const holdup = new Holdup({ scene, world, player, peds, arsenal, hud, root: o.hud, sfx: o.sfx || {}, fx: arsenal.fx, life, rig,
+    say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "angry", { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); } });
+  if (peds && peds.bind) peds.bind({ grab: (pd) => !interiors || !interiors.inside ? holdup.grab(pd) : false });
   traffic.armed = armedNow;
   traffic.life = life; vehicles.life = life; life.gore = gore; if (peds) peds.fx = arsenal.fx;
   traffic.onImpact = (c, x, z, dx, dz, v) => vehicles.impactCar(c, x, z, dx, dz, v);
@@ -211,14 +217,14 @@ export async function start(o) {
     stats.shots++;
     shot0(pos, hit);
     if (interiors && interiors.inside) interiors.reportCrime("shots");
-    else if (police) police.crime("shots", pos);
+    else if (police) police.crime("shots", pos, { weapon: arsenal.weapon ? arsenal.weapon.id : "gun" });
   };
   wrap(vehicles, "explode", () => stats.wrecks++);
   wrap(vehicles, "breakLamp", () => stats.lamps++);
   wrap(vehicles, "breakHydrant", () => stats.hydrants++);
   wrap(vehicles, "enter", (c) => { if (c && c.ai !== undefined) stats.hijacks++; });
   wrap(life, "die", () => stats.deaths++);
-  if (life && life.respawn) { const r0 = life.respawn.bind(life); life.respawn = () => { const jail = !!life.busted; r0(); stats.bills += jail ? 300 : 150; }; }
+  if (life && life.respawn) { const r0 = life.respawn.bind(life); life.respawn = () => { const jail = !!life.busted; holdup.reset(); r0(); stats.bills += jail ? 300 : 150; }; }
   if (peds && peds.damage) { const d0 = peds.damage.bind(peds);
   const before = (pd) => ({ was: pd.dead, wasHostile: !!(pd.cop || (pd.free && pd.free.mode === "fight") || (pd.anger || 0) >= 2.2), wasHelpless: !!(pd.incap || pd.ko || (pd.hands || 0) > 0 || (pd.cower || 0) > 0) });
   // the bookkeeping after a hit: stats, the mental state, the crime. Also used for kills that skip damage() (a car crushing someone on the ground)
@@ -231,7 +237,13 @@ export async function start(o) {
     if (hit && hit.byPlayer && !was) {
       const crimeKind = pd.dead ? (pd.cop ? "copkill" : "murder") : (pd.cop ? "copassault" : "assault");
       if (interiors && interiors.inside) interiors.reportCrime(crimeKind);
-      else if (police) police.crime(crimeKind, pd.rag ? pd.rag.p[0] : pd.h.group.position);
+      else if (police) {
+        // what a witness saw: what it was done with, to whom, and how (witness.js puts the words together)
+        const w = arsenal.weapon;
+        const weapon = hit.car ? "car" : hit.blast ? "blast" : hit.melee ? (hit.blade ? "machete" : w && w.id === "melee" ? "bat" : "fists") : w && !w.melee ? w.id : "gun";
+        police.crime(crimeKind, pd.rag ? pd.rag.p[0] : pd.h.group.position, { weapon, dead: !!pd.dead, decap: !!(hit.decap || (pd.dead && pd.headless)), fight: wasHostile && !pd.cop,
+          victim: pd.cop ? "cop" : pd.voice && pd.voice.female ? "woman" : "man" });
+      }
     }
   };
   peds.damage = (pd, hit) => { const b = before(pd); const r = d0(pd, hit); after(pd, hit, b); return r; };
@@ -686,7 +698,8 @@ export async function start(o) {
     life.update(dt, input, dw); gore.update(dw);
     // E picks up a severed part or a body; a part is thrown with click or E, a body set down with E
     carry.update(dw, input, input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0));
-    const hands = carry.holding;
+    holdup.update(dw, input);
+    const hands = carry.holding || holdup.busy;
     // hold G to talk to someone (now works on indoor patrons & clerks too)
     const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0), indoors });
     encounters.update(dw, input.locked && !indoors && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !busyMenu && !(police && police.wanted));
@@ -712,7 +725,7 @@ export async function start(o) {
     else if (interiors.watching) { interiors.watchStep(dt); player.animate(dw); interiors.poseWatcher(dt); }
     else if (interiors.grabbing) { interiors.grabStep(dt); player.animate(dw); interiors.poseGrab(dt); }
     else if (menuNow && !inCar) { player.animate(dw); }
-    else if (input.locked && !inCar && !down && !vehicles.busy) { player.update(dw, input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
+    else if (input.locked && !inCar && !down && !vehicles.busy) { player.update(dw, holdup.busy ? NO_INPUT : input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
     else if (!inCar && !down && !vehicles.busy) player.animate(dw);
     if (peds && !indoors) peds.update(dw, player);
     debug.update(dt);
