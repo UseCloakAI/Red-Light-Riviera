@@ -3,18 +3,19 @@
 Neural balance controllers for the game's ragdoll (`lowtide/game/rig.js` `Ragdoll`). A knocked person
 fights to stay up: steps, braces, keeps the head over the feet. If they catch themselves and settle,
 they carry on standing; if they can't, the brain lets go mid-fall and the ragdoll (LGE: Pulse Reflex)
-takes over. Two sizes:
+takes over. The game ships one size, Light (a `heavy` size still trains here but was dropped from the game, Dec 2026):
 
 | Model | Net | MACs / decision | For |
 |---|---|---|---|
-| `light` | 148-64-64-16 ELU, tanh out | 14.6 k | Chromebooks, low/verylow quality |
-| `heavy` | 148-256-256-256-16 ELU, tanh out (shipped as float16) | 173 k | everything stronger |
+| `light` | 148-64-64-16 ELU, tanh out | 14.6 k | every machine (it's cheap enough for Chromebooks) |
 
-Decides at 30 Hz (every 3rd physics substep at 90 Hz). Runtime is plain synchronous JS in
+Decides at 30 Hz (every 3rd physics substep at 90 Hz). Its output is smoothed (`smooth` in the model, 0.5:
+each decision moves the muscle targets halfway to the net's new output) and training penalizes jumpy output, so
+bodies don't flicker on screen. Runtime is plain synchronous JS in
 `lowtide/lge/pulse/instinct.js` (no ONNX Runtime download, no async). Models ship as
-`lowtide/lge/pulse/instinct-<light|heavy>.json`. The player picks it in Settings > Ragdolls
-(`ragdoll`: `on` = Pulse Reflex default, `auto`, `light`, `heavy`, `off` = Classic); a missing heavy model falls back to light,
-a missing light model to Reflex.
+`lowtide/lge/pulse/instinct-light.json`. The player picks it in Settings > Ragdolls
+(`ragdoll`: `on` = Pulse Reflex default, `light`, `off` = Classic; old `auto` / `heavy` saves move to `light`);
+a missing model falls back to Reflex.
 
 ## Files
 - `sim.py` — numba mirror of `rig.js` (same points, masses, sticks, joint limits, ground friction,

@@ -12,7 +12,7 @@ or any other tool.
 import argparse, base64, json, time
 import numpy as np
 import torch
-import sim
+import sim, env as E
 from train import Agent
 
 
@@ -35,7 +35,7 @@ def main():
                exported=time.strftime("%Y-%m-%d"), dtype="f16" if a.half else "f32", act="elu", out="tanh",
                nobs=sim.NOBS, nact=sim.NA, sub=sim.SUB,
                mean=b64(mean, False), std=b64(np.sqrt(var + 1e-8), False), clip=8.0,
-               rest=np.round(sim.MU_R, 6).tolist(), layers=layers)
+               rest=np.round(sim.MU_R, 6).tolist(), smooth=float(ck.get("smooth", 1.0)), layers=layers)
     with open(a.out, "w") as f: json.dump(doc, f, separators=(",", ":"))
     n = sum(l.in_features * l.out_features + l.out_features for l in lins)
     print(f"{a.out}: {n} params, {sum(l.in_features * l.out_features for l in lins)} MACs per decision")

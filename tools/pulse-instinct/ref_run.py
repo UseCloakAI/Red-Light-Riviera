@@ -17,6 +17,7 @@ for k in range(steps):
     E._observe(P, O, pen, strength, 0.0, 0.0, prev, obs)
     o = np.clip((obs - mean) / np.sqrt(var + 1e-8), -8, 8).astype(np.float32)
     with torch.no_grad(): a = torch.tanh(ag.pi(torch.from_numpy(o))).numpy().astype(np.float64)
+    a = prev + ck.get("smooth", 1.0) * (a - prev)   # the same smoothing the game applies
     for s in range(sim.SUB):
         sim._substep(P, O, sim.IM, rb, st, mn, th, ar, pen, a, strength, sim.MU_I, sim.MU_F, eff, True)
     prev = a.copy(); hips.append(P[0].tolist()); acts.append(a[:4].tolist())

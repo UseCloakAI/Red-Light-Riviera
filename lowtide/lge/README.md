@@ -29,10 +29,10 @@ themselves. Reads the same injuries (per limb strength, pain shakes, blood loss)
 straight back to the clips; if they can't stay up, the brain lets go mid-fall and Pulse Reflex takes the fall,
 the ground and the get-up.
 
-- **Models:** `instinct-light.json` (148-64-64-16, ~15 k MACs: Chromebooks), `instinct-heavy.json`
-  (148-256-256-256-16: stronger machines). Plain synchronous JS, no ONNX Runtime download.
-- **API:** `pickModel(setting, lowEnd)` → Promise of a `Model` (or null), `new Instinct(model, ragdoll, { injuries, onFall })`,
+- **Model:** `instinct-light.json` (148-64-64-16, ~15 k MACs, built for Chromebooks). Plain synchronous JS,
+  no ONNX Runtime download.
+- **API:** `pickModel(setting)` → Promise of a `Model` (or null), `new Instinct(model, ragdoll, { injuries, onFall })`,
   `.settled`, `.standing()`, `.hurt(zone)`, `.detach()`, `injuryOf(reflexInjuries, zone)`. The ragdoll calls
   `brain.pre()` once per substep and `brain.solve(ragdoll, passes)` after its joints each solver pass.
 - Training, export and checks: `tools/pulse-instinct/` (repo root, not shipped). Setting: Settings > Ragdolls
-  (Instinct Auto / Light / Heavy).
+  (LGE: Pulse Instinct Light; Pulse Reflex is the default).

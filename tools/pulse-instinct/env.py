@@ -17,6 +17,8 @@ from sim import (H, SUB, NP, NA, NOBS, NINJ, NG, IM, RAD, ST, MN, MU_I, MU_F,
                  _substep, _impulse, _frame, stand_pose, rest_lengths, foot_radii)
 
 EP_LEN = 300                       # 10 s at 30 Hz
+SMOOTH = 0.5                       # applied action moves this far toward the new one per decision (the game does the same)
+RATE_W = 0.05                      # penalty on how far each new action jumps from the applied one
 VEL0 = 0.15                        # start drift (m/s)
 ZONE_GROUP = np.array([1, 1, 0, 0, 2, 3, 4, 5], np.int64)   # head neck chest pelvis armL armR legL legR -> group
 TORSO_PTS = np.array([0, 1, 2, 3, 4, 5, 8], np.int64)       # touching the ground = down
@@ -120,9 +122,10 @@ def step_all(act, P, O, pen, PB, ST_B, MN_B, TH_B, AR_B, RB_B, body, stl, mnl, t
              hit_scale, inj_prob, brain_on):
     N = P.shape[0]
     for e in prange(N):
-        a = np.empty(NA)
+        a = np.empty(NA); ap = np.empty(NA)
         for k in range(NA):
-            a[k] = act[e, k] + np.random.normal(0.0, 0.12 * pain[e]) if pain[e] > 0 else act[e, k]
+            ap[k] = prev[e, k] + SMOOTH * (act[e, k] - prev[e, k])   # smoothed: a policy that flips each decision shakes on screen
+            a[k] = ap[k] + np.random.normal(0.0, 0.12 * pain[e]) if pain[e] > 0 else ap[k]
         eff = np.zeros(1)
         # a hit lands
         hit_t[e] -= SUB * H
@@ -172,7 +175,7 @@ def step_all(act, P, O, pen, PB, ST_B, MN_B, TH_B, AR_B, RB_B, body, stl, mnl, t
         r_v = math.exp(-1.5 * (cvx * cvx + cvz * cvz))
         da = 0.0
         for k in range(NA): da += (act[e, k] - prev[e, k]) ** 2
-        r = 0.25 * r_pose + 0.2 * r_h + 0.2 * r_up + 0.2 * r_com + 0.15 * r_v - 0.01 * eff[0] / SUB - 0.01 * da / NA
+        r = 0.25 * r_pose + 0.2 * r_h + 0.2 * r_up + 0.2 * r_com + 0.15 * r_v - 0.01 * eff[0] / SUB - RATE_W * da / NA
         # ---- down? ----
         fell = False
         for q in range(TORSO_PTS.shape[0]):
@@ -188,7 +191,7 @@ def step_all(act, P, O, pen, PB, ST_B, MN_B, TH_B, AR_B, RB_B, body, stl, mnl, t
         info[e, 2] = r_pose; info[e, 3] = r_com; info[e, 4] = eff[0] / SUB
         rew[e] = 0.0 if fell else r
         done[e] = 1.0 if (fell or t[e] >= EP_LEN) else 0.0
-        for k in range(NA): prev[e, k] = act[e, k]
+        for k in range(NA): prev[e, k] = ap[k]
         if done[e] > 0:
             _observe(P[e], O[e], pen[e], strength[e], pain[e], blood[e], prev[e], obs_last[e])
             _reset_one(e, P, O, PB, ST_B, MN_B, TH_B, AR_B, RB_B, body, stl, mnl, thigh, arm, ref,
