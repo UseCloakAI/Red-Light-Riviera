@@ -901,6 +901,6 @@ export function bodyMaterial(instanced) {
   return m;
 }
 export function glassMaterial() {
-  return new THREE.MeshLambertMaterial({ color: 0x16222c, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, vertexColors: true });
+  return new THREE.MeshLambertMaterial({ color: 0x16222c, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, vertexColors: true });   // one pass: no per-frame program re-resolve
 }
 export function wheelMaterial() { return new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); }
