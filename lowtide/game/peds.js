@@ -235,13 +235,18 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.dead = false;
     pd.hp = Math.max(18, Math.min(pd.hp, 38));
     const hadRag = !!pd.rag;
+    // LGE: Pulse Reflex: a round or a blade doesn't throw them; the legs or the pain take them down (to the knees first)
+    const soft = !!(hit && !hit.car && !hit.blast && (!hit.melee || hit.blade)) && !!(Pulse.ctl(pd) || (!pd.rag && Pulse.can(pd)));
     if (!pd.rag) {
       pd.h.group.updateMatrixWorld(true);
-      pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), hit);
+      pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), soft ? { calm: true } : hit);
+      if (soft) Pulse.shove(pd, hit, hit.zone);
+    } else if (soft) {
+      Pulse.shove(pd, hit, hit.zone);
     } else if (hit && hit.point && hit.dir) {
       pd.rag.impulse(hit.point, hit.dir, hit.force || 3.8, hit.zone);
     }
-    { const c = Pulse.drive(pd, { state: "fall" }); if (c && (c.state === "balance" || c.state === "stood" || c.state === "rise")) c.go("fall"); }   // they go down holding the wound
+    { const c = Pulse.drive(pd, { state: soft ? "kneel" : "fall" }); if (c && (c.state === "balance" || c.state === "stood" || c.state === "rise")) c.go(soft ? "kneel" : "fall"); }   // they go down holding the wound (to the knees first when nothing threw them)
     const zone = (hit && hit.zone) || "legL";
     pd.incap = { zone, side: (zone === "legL" || zone === "armL") ? "L" : "R", t: 45, groanT: 0.35, bleedT: 1.8, rollDir: R() < 0.5 ? 1 : -1 };
     if (gore && !hadRag) gore.pool(() => (pd.rag ? pd.rag.p[0] : null));
@@ -275,14 +280,15 @@ export async function spawnPeds(scene, world, o = {}) {
     const zone = (hit && hit.zone) || "chest", hard = hit && hit.car ? hit.speed || 0 : hit && hit.blast ? 8 : 0;
     const secs = !hit || zone === "head" || hit.decap || pd.headless ? 0 : hit.car || hit.blast ? 0.5 + R() * 0.6 : hit.melee && !hit.blade ? 0.8 + R() * 0.8 : Pulse.dyingSecs(zone);
     if (pd.rag) {
-      if (hit && hit.point && hit.dir) pd.rag.impulse(hit.point, hit.dir, hit.force || 5, hit.zone);
+      if (hit && hit.point && hit.dir) { if (Pulse.ctl(pd) && !hit.car && !hit.blast) Pulse.shove(pd, hit, zone); else pd.rag.impulse(hit.point, hit.dir, hit.force || 5, hit.zone); }
       pd.rag.sleep = 0;
       if (secs) Pulse.drive(pd, { dying: secs, hard }); else Pulse.limp(pd);
     } else {
       pd.h.group.updateMatrixWorld(true);
       // a bullet doesn't throw a body: a small push, and the dying does the rest
-      const reflex = secs > 0 && Pulse.can(pd), soft = mv || (reflex && !hit.car && !hit.blast);
-      pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), soft ? { ...hit, force: (hit.force || 4) * (mv ? 0.28 : 0.4), calm: true } : hit);
+      const reflex = secs > 0 && Pulse.can(pd), mom = reflex && !hit.car && !hit.blast;
+      pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), mom ? { calm: true } : mv ? { ...hit, force: (hit.force || 4) * 0.28, calm: true } : hit);
+      if (mom) Pulse.shove(pd, hit, zone);   // the round's momentum; the dying is the muscles giving out
       if (!(reflex && Pulse.drive(pd, { dying: secs, hard }))) { if (mv) pd.rag.behave(mv.kind, { ...mv, dir: hit.dir }); }
     }
     if (pd.cutBones && pd.cutBones.length) pd.rag.cutBones = pd.cutBones;
@@ -498,7 +504,8 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.B = pd.B || findBones(pd.h.group); if (!pd.B || !Pulse.can(pd, NEAR * 0.6)) return false;
     if (pd.st) breakUp(pd.st.lead ? pd : pd.st.mate);
     pd.h.group.updateMatrixWorld(true);
-    pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), { point: hit.point, dir: hit.dir, force: Math.min(hit.force || 3, 4.5), zone, calm: true });
+    pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), { calm: true });
+    Pulse.shove(pd, hit, zone);   // the hit's momentum on the part it struck: a round moves a limb, not the body; the flinch and stagger are the muscles'
     if (!think(pd, zone, false) && !Pulse.drive(pd, { state: "balance", hard: hit.car ? hit.speed || 0 : 0 })) { pd.rag = null; return false; }
     pd.down = 1.0; pd.downT = 0; pd.free = null; pd.stagger = 0;
     return true;

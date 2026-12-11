@@ -52,6 +52,11 @@ const ZONES = ["head", "neck", "chest", "pelvis", "armL", "armR", "legL", "legR"
 const ZI = PTS.map((n) => ZONE[n]);
 // how much each zone's damage hurts and bleeds (per unit of damage)
 const PAIN = { head: 1.2, neck: 1.3, chest: 1.0, pelvis: 1.1, armL: 0.7, armR: 0.7, legL: 0.85, legR: 0.85 };
+// how much a hit there jolts the whole body (the knees, the tone) for a moment: a limb far less than the trunk
+const SHOCK = { head: 1.0, neck: 1.0, chest: 1.0, pelvis: 0.9, armL: 0.3, armR: 0.3, legL: 0.65, legR: 0.65 };
+// the points a hit to a zone lands on (momentum goes to these first)
+const ZN = { head: ["top", "neck"], neck: ["neck", "top", "chest"], chest: ["chest", "spine", "shL", "shR"], pelvis: ["hips", "spine", "thL", "thR"],
+  armL: ["elL", "shL", "haL"], armR: ["elR", "shR", "haR"], legL: ["knL", "thL", "anL"], legR: ["knR", "thR", "anR"] };
 const BLEED = { head: 0.010, neck: 0.030, chest: 0.018, pelvis: 0.016, armL: 0.006, armR: 0.006, legL: 0.009, legR: 0.009 };
 // a wound sits on a segment between two points
 const SEGS = { head: [["neck", "top"]], neck: [["chest", "neck"]], chest: [["spine", "chest"], ["chest", "neck"]], pelvis: [["hips", "spine"]],
@@ -125,7 +130,9 @@ export class Injuries {
     }
     p.bleed += (kind === "blunt" || kind === "fall" ? 0.15 : kind === "blade" ? 1.6 : 1) * BLEED[z] * d * 10;
     this.pain = clamp(this.pain + d * PAIN[z] * 1.4 + (p.frac ? 0.35 : 0), 0, 2);
-    this.shock = clamp(this.shock + 0.2 + d * 0.8);
+    this.shock = clamp(this.shock + (0.15 + d * 0.8) * SHOCK[z]);
+    // the moment of the hit: the flinch reads it (where, how bad, when)
+    this.hitT = this.t; this.hitZ = z; this.hitSev = clamp(d * 1.6 + 0.15); if (point) (this.hitP || (this.hitP = new THREE.Vector3())).copy(point); else this.hitP = null;
     this.adren = clamp(this.adren + 0.45);
     if (pts && point && kind !== "blast" && kind !== "fall") this.anchor(z, point, pts, d);
     return p;
@@ -186,7 +193,7 @@ function frameOf(pts, a, b, X, Y) {
 }
 
 /* ---------------- the controller ---------------- */
-const STATES = ["balance", "fall", "air", "ground", "rise", "stood", "limp", "swim"];
+const STATES = ["balance", "kneel", "fall", "air", "ground", "rise", "stood", "limp", "swim"];
 // relaxed standing pose built from the body's own bone lengths (x: right, y: up, z: forward, from the hips)
 function relaxedPose(r) {
   const P = r.p, ref = new Float32Array(N * 3);
@@ -245,12 +252,14 @@ export class Active {
   }
   get tone() { return this.alive ? this.inj.tone : 0; }
   str(z) { return this.alive ? this.inj.str(z) : 0; }
+  // what holds the trunk up: the back and core, weakened by a wound there but far less than the wound's own muscles
+  trunk() { if (!this.alive) return 0; const p = this.inj.part; return this.tone * (1 - 0.35 * Math.max(p.chest.dmg, p.pelvis.dmg)) * (p.pelvis.frac ? 0.3 : 1); }
   go(s) { if (this.state === s) return; this.state = s; this.st = 0; if (s === "balance") { this.steps = 0; this.swing = null; } if (s !== "balance") this.swing = null; this.r.sleep = 0; }
   demote() { this.on = false; Reflex.live.delete(this); }
   release() { this.demote(); }
   awake() { return this.on && this.state !== "limp"; }
   // the game asks them to get up (or not)
-  rise() { if (this.state === "ground" || this.state === "fall") { this.want = "up"; } }
+  rise() { if (this.state === "ground" || this.state === "fall") this.want = "up"; else if (this.state === "kneel" && this.canRise()) { this.tries++; this.go("rise"); } }
   canRise() { return this.alive && this.inj.canStand(); }
 
   // PD motor on point i toward (tx, ty, tz); a >= 0: pushes off point a (internal), else external. gc lifts against gravity (0..1)
@@ -324,6 +333,7 @@ export class Active {
     switch (this.state) {
       case "balance": this.balance(tone); break;
       case "fall": this.fall(tone); break;
+      case "kneel": this.kneel(tone); break;
       case "air": this.airborne(tone); break;
       case "ground": this.ground(tone); break;
       case "rise": this.rising(tone); break;
@@ -345,7 +355,8 @@ export class Active {
     const sL = this.plant[0] ? this.str("legL") : 0, sR = this.plant[1] ? this.str("legR") : 0;
     const cL = shL > 0 ? clamp(sL / Math.max(0.05, shL)) : 0, cR = shR > 0 ? clamp(sR / Math.max(0.05, shR)) : 0;
     const upright = this.up.y;
-    let sup = (shL * cL + shR * cR) * sm((upright - 0.3) / 0.45);
+    const legs = shL * cL + shR * cR;
+    let sup = legs * sm((upright - 0.3) / 0.45);
     // the shock of a hit takes the knees for a moment
     sup *= 1 - 0.5 * inj.shock;
     // where the weight is going: the capture point, against the planted feet
@@ -374,12 +385,13 @@ export class Active {
     }
     this.motor(I.hips, -1, NaN, Math.min(this.gnd[0], this.gnd[1]) + hT, NaN, 0.05 * sup, 0.3 * sup);
     // posture: torso and head upright over the hips, shoulders square; strength from tone and the torso's health
-    const sT = Math.min(this.str("chest"), this.str("pelvis")) * (0.4 + 0.6 * sup), sN = this.str("neck");
+    const sT = this.trunk() * (0.4 + 0.6 * sup), sN = this.str("neck");
     for (const i of [I.spine, I.chest]) this.hold(i, 0.05 * sT, 0.3 * sT, 0);
     this.hold(I.neck, 0.045 * sT, 0.3 * sT, 0); this.hold(I.top, 0.04 * sN, 0.28 * sN, 0);
     for (const i of [I.shL, I.shR]) this.hold(i, 0.04 * sT, 0.28 * sT, 0);
+    this.flinch(tone);
     // ankle/hip strategy: push the weight back over the feet (bounded by friction and leg strength)
-    const ka = clamp(sup), amax = 2.5 * ka;
+    const ka = clamp(sup), amax = 2.5 * ka * (1 - 0.6 * inj.shock);
     let ax = -(25 * ex + 4 * this.vcom.x), az = -(25 * ez + 4 * this.vcom.z);
     const al = Math.hypot(ax, az); if (al > amax) { ax *= amax / al; az *= amax / al; }
     for (const i of CORE) if (!r.gone[i]) { r.o[i].x -= ax * H * H; r.o[i].z -= az * H * H; }
@@ -419,11 +431,90 @@ export class Active {
       this.swing = { s, u: 0, dur: 0.2 + 0.12 * (1 - tone) + 0.05 * R(), fx: A.x, fy: A.y, fz: A.z, tx: 0, tz: 0 };
       this.steps++;
     }
+    // the legs are going (not a push): down onto the knees under control rather than folding
+    // (staying up takes more than bare strength to hold the weight: weak legs sink well before they'd fold)
+    if (clamp((sL + sR) / 1.6) < 0.5 && this.st > 0.25 && this.plant[0] && this.plant[1] && cpOff < 0.1 && !this.swing && this.canKneel(upright)) { this.sink = (this.sink || 0) + H; if (this.sink > 0.15) { this.sink = 0; this.go("kneel"); return; } } else this.sink = 0;
     // too low, too bent, too little left to stand on: it's a fall
-    if (sup < 0.18 || this.hh < this.hipsH * 0.55 || upright < 0.45) { this.low += H; if (this.low > 0.12) { this.go("fall"); return; } } else this.low = 0;
+    if (sup < 0.18 || this.hh < this.hipsH * 0.55 || upright < 0.45) { this.low += H; if (this.low > 0.12) { this.go(this.canKneel(upright) ? "kneel" : "fall"); return; } } else this.low = 0;
     // settled: back on their feet
     if (cpOff < 0.01 && Math.hypot(this.vcom.x, this.vcom.z) < 0.3 && upright > 0.92 && this.plant[0] && this.plant[1] && !this.swing) { this.calm += H; if (this.calm > 0.35) this.go("stood"); }
     else this.calm = 0;
+  }
+  /* the flinch: for a moment after a hit the body curls around it (trunk toward the wound and down, a hit arm
+     drawn in), scaled by how bad the hit was and the strength to do it. The shift of weight it makes is what
+     the balance then has to catch: a stagger, steps, or the knees */
+  flinch(tone) {
+    const inj = this.inj, age = inj.t - (inj.hitT ?? -9); if (age > 0.6 || !inj.hitP) return;
+    const k = inj.hitSev * tone * sm(1 - age / 0.6) * sm(age / 0.05), P = this.r.p, W = inj.hitP, z = inj.hitZ;
+    if (k < 0.02) return;
+    if (z === "armL" || z === "armR") {
+      const s = z === "armR" ? 1 : 0, ha = s ? I.haR : I.haL, el = s ? I.elR : I.elL, C = P[I.chest], sa = this.str(z);
+      this.motor(ha, I.chest, C.x + this.fy.x * 0.16 + this.ry.x * (s ? 0.08 : -0.08), C.y - 0.12, C.z + this.fy.z * 0.16 + this.ry.z * (s ? 0.08 : -0.08), 0.05 * k * (0.3 + sa), 0.3, 0);
+      this.motor(el, I.chest, C.x + this.ry.x * (s ? 0.2 : -0.2), C.y - 0.22, C.z + this.ry.z * (s ? 0.2 : -0.2), 0.03 * k * (0.3 + sa), 0.3, 0);
+      this.motor(I.top, I.chest, P[I.top].x + (W.x - P[I.top].x) * 0.15, NaN, P[I.top].z + (W.z - P[I.top].z) * 0.15, 0.015 * k, 0.25, 0);
+      return;
+    }
+    // the trunk folds toward the wound: the top of the body pulled toward it and down, the shoulders round
+    const hp = P[I.hips], T = P[I.top], C = P[I.chest];
+    let dx = W.x - hp.x, dz = W.z - hp.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+    const fold = z === "legL" || z === "legR" ? 0.08 : z === "head" || z === "neck" ? 0.12 : 0.24;
+    this.motor(I.top, I.hips, T.x + dx * fold * 1.4, T.y - fold * 0.9, T.z + dz * fold * 1.4, 0.035 * k, 0.25, 0);
+    this.motor(I.chest, I.hips, C.x + dx * fold, C.y - fold * 0.5, C.z + dz * fold, 0.03 * k, 0.25, 0);
+    for (const sh of [I.shL, I.shR]) this.motor(sh, I.chest, P[sh].x + dx * fold * 0.6, P[sh].y - 0.03, P[sh].z + dz * fold * 0.6, 0.015 * k, 0.25, 0);
+  }
+  // the legs went but the body is still upright and not being thrown: down onto the knees, not flat
+  canKneel(upright) {
+    const v = Math.hypot(this.vcom.x, this.vcom.z), sT = this.trunk();
+    return this.alive && this.tone > 0.08 && upright > 0.7 && v < 1.4 && sT > 0.07 && this.hard <= 4 && !this.r.gone[I.knL] && !this.r.gone[I.knR];
+  }
+  /* on the knees: the knees take the weight, the trunk is held up as far as its strength (tone, the chest and
+     pelvis) allows, hands on the wound. Weakening tips the trunk forward or to the side until it goes over
+     (the fall then braces); strength coming back stands them up again */
+  kneel(tone) {
+    const r = this.r, P = r.p, inj = this.inj, hp = P[I.hips], g = this.gY;
+    const sT = this.trunk(), sLg = Math.max(this.str("legL"), this.str("legR"));
+    const hold = clamp(sT * 1.3) * (0.55 + 0.45 * clamp(sLg * 1.5)), k1 = sm(this.st / 0.45);
+    // knees down under and a little ahead of the hips, shins back along the ground
+    const kr = r.rad[I.knL] || 0.06, th = r.thigh || 0.42;
+    // where the knees go is picked once, as they go down (chasing the hips each step walks them round in circles)
+    if (this.st <= H || !this.kAt) { const f = this.fy, q = this.ry; this.kAt = [hp.x + f.x * 0.1, hp.z + f.z * 0.1, f.x, f.z, q.x, q.z]; }
+    const [bx, bz, fx, fz, rx, rz] = this.kAt;
+    for (let s = 0; s < 2; s++) {
+      const kn = s ? I.knR : I.knL, an = s ? I.anR : I.anL, to = s ? I.toR : I.toL, sd = s ? 1 : -1;
+      const kx = bx + rx * sd * 0.13, kz = bz + rz * sd * 0.13, kg = r.w.heightAt(kx, kz);
+      this.motor(kn, -1, kx, kg + kr, kz, 0.035 * k1, 0.35, 0);
+      // the foot is rigid to the shin here, so the toes tuck under on their own; only the shin is laid back
+      this.motor(an, kn, kx - fx * 0.36, kg + 0.12, kz - fz * 0.36, 0.025 * k1, 0.3, 0);
+      r.o[to].lerp(P[to], 0.15 * k1);   // and the foot's spin about the shin is damped, not left to whirl
+    }
+    // the knees carry it: everything above them is held up as far as the trunk can manage
+    const kneeDown = r.pen[I.knL] > 0 || r.pen[I.knR] > 0 || Math.min(P[I.knL].y, P[I.knR].y) < g + kr + 0.05;
+    const lift = kneeDown ? hold : Math.max(0.4 * hold, 0.75 * (1 - k1));   // on the way down the legs lower it, then the knees carry it
+    for (let i = 0; i < N; i++) { const zz = ZI[i]; if (zz !== "legL" && zz !== "legR") r.o[i].y -= G * lift * 0.92; else if (i === I.thL || i === I.thR) r.o[i].y -= G * lift * 0.6; }
+    this.motor(I.hips, -1, bx - fx * 0.12, g + th * (0.55 + 0.4 * hold), bz - fz * 0.12, 0.04 * hold * k1, 0.35, 0);   // hips over the knees
+    // trunk and head, held as strength allows (it sags as it goes)
+    for (const i of [I.spine, I.chest]) this.hold(i, 0.045 * hold, 0.3 * hold, 0);
+    this.hold(I.neck, 0.04 * hold, 0.3 * hold, 0); this.hold(I.top, 0.035 * this.str("neck") * (0.5 + 0.5 * hold), 0.28, 0);
+    for (const i of [I.shL, I.shR]) this.hold(i, 0.035 * hold, 0.28 * hold, 0);
+    this.flinch(tone);
+    // hands: on the wounds; a free hand goes down to the ground in front when the trunk starts to go
+    const cl = this.clutch(tone, 1), tip = clamp((0.92 - this.up.y) / 0.35);
+    for (let s = 0; s < 2; s++) {
+      if (cl[s] && tip < 0.6) continue;
+      const sh = s ? I.shR : I.shL, el = s ? I.elR : I.elL, ha = s ? I.haR : I.haL, sa = this.str(s ? "armR" : "armL"), S = P[sh];
+      if (tip > 0.05) {
+        const D = _c2.set(this.up.x, 0, this.up.z); if (D.lengthSq() < 1e-4) D.copy(this.fy); D.normalize();
+        const gx = S.x + D.x * this.arm * 0.7, gz = S.z + D.z * this.arm * 0.7;
+        this.motor(ha, sh, gx, r.w.heightAt(gx, gz) + 0.05, gz, 0.05 * sa * tip, 0.3, 0.4 * sa);
+      } else { this.hold(el, 0.02 * sa, 0.2, 0.4 * sa); this.hold(ha, 0.02 * sa, 0.2, 0.4 * sa); }
+    }
+    // over it goes: the trunk can't hold, or it's been pushed past upright
+    if (this.up.y < 0.5 || tone < 0.1 || (this.st > 0.5 && this.hh < th * 0.35) || Math.hypot(this.vcom.x, this.vcom.z) > 1.8) { this.go("fall"); return; }
+    // can't get up from here: after a while on the knees they sink the rest of the way
+    if (this.st <= H) this.kneelFor = 1.5 + 3 * R();
+    if (!this.canRise() && this.st > this.kneelFor * (0.5 + tone)) { this.go("fall"); return; }
+    // the strength came back: up again (the game hands back once they're standing)
+    if (this.st > 1.2 + 1.5 * clamp(inj.pain) && inj.shock < 0.15 && this.canRise() && tone > 0.55 && this.want !== "stay") { this.tries++; this.go("rise"); }
   }
   // how far (m) a point on the ground lies outside the planted feet (0 = over them)
   offFeet(x, z) {
@@ -698,6 +789,17 @@ export function buoy(r) {
 /* ---------------- handing back to animation ---------------- */
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _va = new THREE.Vector3();
 // remember where every bone is (world space) as the ragdoll lets go
+/* a hit as momentum: J (N s) along dir at point, mostly into the struck part (by its mass), a little into what's
+   near it. A round moves a limb, not the body; what the body does next is the muscles' doing */
+export function shove(r, point, dir, J, zone) {
+  if (!point || !dir || !(J > 0)) return; r.sleep = 0;
+  const names = ZN[zone] || ZN.chest, P = r.p;
+  let wsum = 0; const w = names.map((n) => { const i = I[n]; const x = r.gone[i] ? 0 : 1 / (0.06 + P[i].distanceTo(point)); wsum += x; return x; });
+  for (let k = 0; k < names.length; k++) { const i = I[names[k]]; if (!w[k]) continue; r.kick(i, _sv.copy(dir).multiplyScalar(J * 0.75 * (w[k] / wsum) * r.im[i])); }
+  let nsum = 0; for (let i = 0; i < N; i++) { const d = P[i].distanceTo(point); if (d < 0.4 && !r.gone[i]) nsum += 1 - d / 0.4; }
+  if (nsum > 0) for (let i = 0; i < N; i++) { const d = P[i].distanceTo(point); if (d < 0.4 && !r.gone[i]) r.kick(i, _sv.copy(dir).multiplyScalar(J * 0.25 * (1 - d / 0.4) / nsum * r.im[i])); }
+}
+const _sv = new THREE.Vector3();
 export function snapshot(bones) {
   return bones.filter(Boolean).map((b) => ({ b, q: b.getWorldQuaternion(new THREE.Quaternion()), p: b.getWorldPosition(new THREE.Vector3()) }));
 }

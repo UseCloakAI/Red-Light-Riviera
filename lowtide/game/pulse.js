@@ -6,7 +6,7 @@
    peds.js calls these; nothing here walks the peds list. Off (setting "Classic") everything falls back to the
    plain ragdolls and the old get-up snap, exactly as before. */
 import { Ragdoll, roofAt } from "./rig.js?v=dev";
-import { Reflex, Active, Injuries, buoy, snapshot, blendIn, boneList, pointsOf } from "../lge/pulse/reflex.js?v=dev";
+import { Reflex, Active, Injuries, buoy, snapshot, blendIn, boneList, pointsOf, shove } from "../lge/pulse/reflex.js?v=dev";
 
 Reflex.Ragdoll = Ragdoll; Reflex.roofAt = roofAt; Ragdoll.water = buoy;
 
@@ -35,6 +35,15 @@ export const Pulse = {
     inj.add(zone, hit.damage || 0, kind, hit.point || null, pts, energy);
     return inj;
   },
+  /* the push a hit gives the ragdoll, as momentum (N s): a round moves the limb it hits, a punch or a kick
+     moves more of the body; cars and blasts keep their own big shove (rig.js) */
+  shove(pd, hit, zone) {
+    const r = pd.rag; if (!r || !hit || !hit.point || !hit.dir) return;
+    const f = hit.force || 3.8, J = hit.melee ? (hit.blade ? 1.6 : 3.2) * f : 1.3 * f;
+    shove(r, hit.point, hit.dir, J, zone || hit.zone);
+  },
+  // a hit that the body takes standing: no throw, just the momentum, then the muscles react
+  calmHit(hit) { return { calm: true, zone: hit && hit.zone }; },
   // is there room for one more active body (near enough to be worth it)?
   can(pd, near = 70) {
     if (!setting() || !pd.B) return false;
@@ -67,14 +76,15 @@ export const Pulse = {
   down(pd, dt) {
     const c = this.ctl(pd); if (!c) return null;
     pd.downT = (pd.downT || 0) + dt;
-    if (c.state === "stood" || (c.state === "balance" && c.risen)) return "up";   // standing again, or up off the ground: the clips take it from here
+    if ((c.state === "stood" && c.t > 0.9 && !(c.inj.t - (c.inj.hitT ?? -9) < 0.8)) || (c.state === "balance" && c.risen)) return "up";   // settled (past the flinch), or up off the ground   // standing again, or up off the ground: the clips take it from here
     if (c.state === "swim" || c.state === "air") return "wait";
     if (pd.downT > 14) return null;   // it isn't working out: the old snap
     if ((c.state === "ground" || c.state === "fall") && pd.down <= 0) {
       if (!c.canRise()) return "incap";
       c.rise(); return "wait";
     }
-    if (c.state === "rise" || c.state === "balance") return "wait";
+    if (c.state === "kneel" && pd.down <= 0) { if (!c.canRise()) return "incap"; c.rise(); return "wait"; }
+    if (c.state === "rise" || c.state === "balance" || c.state === "kneel") return "wait";
     return pd.down > 0 ? "wait" : null;
   },
   // the worst-hurt limb (for an incapacitation that came out of the physics, not a single hit)
