@@ -534,10 +534,10 @@ export function makeKit(R) {
   return { M, B, T, signs, blades };
 }
 
-/* ---------- LGE Atlas: the kit in three draws per cell ----------
+/* ---------- LGE Atlas: the kit in three atlas draws per cell ----------
    Kit materials that share a shader are folded into one texture-array material each (lge/render/atlas.js):
-   walls (FrontSide, window rooms), surfaces (DoubleSide), decals (polygonOffset). Signs, blades and lamps keep
-   their own. A chunk cell then costs 6 draw calls instead of ~30, with the same pixels. kit.M stays as built
+   walls (FrontSide, window rooms), surfaces (DoubleSide), decals (polygonOffset). Signs and blades keep
+   their own (lamps fold into decals as an unlit layer). A chunk cell then costs 5 draw calls instead of ~30, with the same pixels. kit.M stays as built
    (other meshes and the z-fight guard read it); only the flushed city chunks draw with the atlas. */
 export const KIT_GROUPS = {
   walls: ["stucco", "deco", "office", "office_dark", "brick", "tenement", "concrete_wall", "club_neon", "shop", "motel", "siding", "metal"],

@@ -16,12 +16,14 @@
      const cull = new Cull(camera, { px: 1.5, fog: scene.fog, perFrame: 160 })
      cull.addRoot(scene, { skip: (o) => bool })   // every top-level child that qualifies (see eligible())
      cull.add(object)                              // one object (its whole subtree)
+     cull.addBody(root, anchor, radius)            // an animated body (skinned, ragdolled): a sphere around a live
+                                                   // bone, frustum-tested every frame (three can't: bind-pose bounds)
      cull.update(renderHeightPx)                   // once a frame, before rendering
      cull.stats → { objects, culled, meshes } */
 import * as THREE from "three";
 
 export const LGE_CULLED = 31;
-const _v = new THREE.Vector3(), _b = new THREE.Box3(), _s = new THREE.Sphere();
+const _v = new THREE.Vector3(), _b = new THREE.Box3(), _s = new THREE.Sphere(), _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _bs = new THREE.Sphere();
 
 /* A subtree LGE Cull can own: plain meshes only (skinned and instanced meshes have their own LOD and culling). */
 export function eligible(o) {
@@ -36,7 +38,7 @@ export function eligible(o) {
 export class Cull {
   constructor(camera, o = {}) {
     this.cam = camera; this.px = o.px ?? 1.5; this.fog = o.fog || null; this.perFrame = o.perFrame ?? 160;
-    this.list = []; this.i = 0; this.enabled = o.enabled !== false;
+    this.list = []; this.i = 0; this.enabled = o.enabled !== false; this.bodies = []; this.bodySet = new WeakSet(); this.n = 0;
     this.stats = { objects: 0, culled: 0, meshes: 0 };
   }
   add(root) {
@@ -62,6 +64,32 @@ export class Cull {
   addRoot(scene, o = {}) {
     for (const c of scene.children) if (!(o.skip && o.skip(c)) && eligible(c)) this.add(c);
   }
+  /* Skinned characters are drawn with frustumCulled = false (their bind-pose bounds are wrong once they move),
+     so every one in the pool costs its draws even behind the camera. A sphere around a live bone (the hips)
+     is tested instead: radius ~2.2 m covers limbs, a ragdoll's sprawl and a frame of lag. */
+  addBody(root, anchor, radius = 2.2) {
+    if (this.bodySet.has(root)) return null;
+    this.bodySet.add(root);
+    const e = { root, anchor: anchor || root, r: radius, out: false };
+    this.bodies.push(e); return e;
+  }
+  setBody(e, out) {
+    e.out = out;
+    e.root.traverse((c) => { if (c.isMesh || c.isLine || c.isPoints) c.layers.set(out ? LGE_CULLED : 0); });
+  }
+  updateBodies(k) {
+    const cam = this.cam; cam.updateMatrixWorld();
+    _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    _fr.setFromProjectionMatrix(_pm, THREE.WebGLCoordinateSystem, !!cam.reversedDepth);
+    const cp = cam.position, again = this.n % 15 === 0;
+    for (const e of this.bodies) {
+      if (!e.root.visible) continue;
+      const w = e.anchor.matrixWorld.elements;
+      _bs.center.set(w[12], w[13], w[14]); _bs.radius = e.r;
+      const out = !this.enabled ? false : !_fr.intersectsSphere(_bs) || _bs.center.distanceTo(cp) - e.r > e.r * k;
+      if (out !== e.out || (out && again)) this.setBody(e, out);   // again: parts rebuilt while out start on layer 0
+    }
+  }
   set(e, out) {
     if (e.out === out) return;
     e.out = out; this.stats.culled += out ? 1 : -1;
@@ -69,6 +97,9 @@ export class Cull {
   }
   /* height: the render target's height in pixels this frame */
   update(height) {
+    this.n++;
+    const cam0 = this.cam, kb = 2 / (this.px * THREE.MathUtils.degToRad(cam0.fov) / Math.max(1, height));
+    if (this.bodies.length) this.updateBodies(kb);
     const n = this.list.length; if (!n) return;
     if (!this.enabled) { for (const e of this.list) this.set(e, false); return; }
     const cam = this.cam, cp = cam.getWorldPosition(_v);
@@ -86,5 +117,5 @@ export class Cull {
     }
   }
   /* show everything again (fast travel, photo mode, a cutscene that cuts far away) */
-  reveal() { for (const e of this.list) this.set(e, false); }
+  reveal() { for (const e of this.list) this.set(e, false); for (const e of this.bodies) if (e.out) this.setBody(e, false); }
 }

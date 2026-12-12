@@ -38,10 +38,10 @@ import { PS1, configure, setPs1Grit, applyPS1, makeBlit, crunch } from "./ps1.js
 import { ROOMS_ON, setRoomDetail } from "./city/build.js?v=dev";
 import { Heist } from "./heist.js?v=dev";
 import { MentalState } from "./mental.js?v=dev";
-import { Pulse } from "./pulse.js?v=dev";
-import { DynamicRes } from "../lge/render/scale.js?v=dev";
-import { Cull } from "../lge/render/cull.js?v=dev";
-import { setupDepth } from "../lge/render/depth.js?v=dev";   // LGE Depth: reversed-Z float depth (no far z-fighting, closer near plane)          // LGE Cull: sub-pixel and fogged-out objects skip drawing   // LGE Scale: dynamic resolution (holds 60 instead of dropping to 30)   // LGE: Pulse Reflex active ragdolls (tier follows Graphics quality)
+import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex active ragdolls (tier follows Graphics quality)
+import { DynamicRes } from "../lge/render/scale.js?v=dev";   // LGE Scale: dynamic resolution (holds 60 instead of dropping to 30)
+import { Cull } from "../lge/render/cull.js?v=dev";          // LGE Cull: sub-pixel and fogged-out objects skip drawing
+import { setupDepth } from "../lge/render/depth.js?v=dev";   // LGE Depth: reversed-Z float depth (no far z-fighting, closer near plane)
 
 // the player: custom low-poly PS1 character (game/human.js); Mixamo fallback only if something unexpected fails
 async function loadCharacter(params) {
@@ -571,6 +571,9 @@ export async function start(o) {
   /* LGE Cull: every plain top-level object (props, buildings' extras, doors, signs) stops drawing once it's
      under 1.5 px across or fully fogged; draw() runs it a slice per frame */
   lgeCull.addRoot(scene);
+  // people: a sphere round the hips bone (pooled peds, drivers, cops; rescanned now and then for new ones)
+  const addBodies = () => scene.traverse((o) => { if (o.isGroup && o.name === "human") { const hips = o.children.find((c) => c.isBone); if (hips) lgeCull.addBody(o, hips, 2.2); } });
+  addBodies(); setInterval(() => { if (running) addBodies(); }, 2500);
   if (TIMING) console.info("LGE Cull", lgeCull.stats);
   /* static scenery drawn as instances: on low quality, compact both instanceMatrix AND instanceColor */
   const dynamic = new Set([world.props.hydrantMesh, world.props.redMesh, world.props.amberMesh, world.props.greenMesh, ...vehicles.fleet.meshes, ...street.meshes, gore.splats, gore.gibMesh, arsenal.fx.holes, arsenal.fx.brass, arsenal.fx.hulls]);
@@ -684,6 +687,7 @@ export async function start(o) {
     fpsN++; if (!fpsT0) fpsT0 = now;
     if (now - fpsT0 >= 500) { const f = fpsN * 1000 / (now - fpsT0); fpsEl.textContent = Math.round(f) + " FPS  " + (1000 / f).toFixed(1) + " ms" + (drs.enabled ? "  ·  " + Math.round(drs.scale * 100) + "% res" + (drs.source === "timer" ? "  GPU " + drs.gpuMs.toFixed(1) + " ms" : "") : ""); fpsN = 0; fpsT0 = now; }
   };
+  SET.on((k, v, S) => { if (k && k !== "dynRes") return; drs.enabled = S.dynRes !== false && !/[?&]nodrs/.test(location.search); drs.reset(); });
   SET.on((k, v, S) => { if (k && k !== "fps") return; fpsEl.style.display = S.fps ? "block" : "none"; fpsN = 0; fpsT0 = 0; fpsEl.textContent = "-- FPS"; });
 
   const syncAtmosphere = (dt, indoors) => {
