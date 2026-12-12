@@ -5,6 +5,7 @@
    neon blade signs. All merged per material & chunked for 60fps browser rendering. */
 import * as THREE from "three";
 import { bakePS1Canvas } from "../ps1.js?v=dev";
+import { atlasMaterial } from "../../lge/render/atlas.js?v=dev";
 
 /* ---------- textures ---------- */
 export function canvas(w, h, draw) { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); return c; }
@@ -531,6 +532,59 @@ export function makeKit(R) {
   const B = Object.fromEntries(Object.keys(M).map((k) => [k, { p: [], n: [], u: [], c: [], r: [], ds: M[k].side === THREE.DoubleSide }]));
   resetZf();
   return { M, B, T, signs, blades };
+}
+
+/* ---------- LGE Atlas: the kit in three atlas draws per cell ----------
+   Kit materials that share a shader are folded into one texture-array material each (lge/render/atlas.js):
+   walls (FrontSide, window rooms), surfaces (DoubleSide), decals (polygonOffset). Signs and blades keep
+   their own (lamps fold into decals as an unlit layer). A chunk cell then costs 5 draw calls instead of ~30, with the same pixels. kit.M stays as built
+   (other meshes and the z-fight guard read it); only the flushed city chunks draw with the atlas. */
+export const KIT_GROUPS = {
+  walls: ["stucco", "deco", "office", "office_dark", "brick", "tenement", "concrete_wall", "club_neon", "shop", "motel", "siding", "metal"],
+  surfaces: ["roof", "tile", "shingle", "awning", "plain", "concrete", "wood"],
+  decals: ["door", "entry", "glass", "water", "lamp"]
+};
+export function kitAtlas(kit) {
+  const { M, T } = kit, groups = [];
+  for (const [name, keys0] of Object.entries(KIT_GROUPS)) {
+    const keys = keys0.filter((k) => M[k]);
+    if (!keys.length) continue;
+    const m0 = M[keys[0]];
+    for (const k of keys) {
+      const m = M[k];
+      if (m.side !== m0.side || m.polygonOffset !== m0.polygonOffset || m.polygonOffsetFactor !== m0.polygonOffsetFactor || m.polygonOffsetUnits !== m0.polygonOffsetUnits || m.transparent || !(m.isMeshLambertMaterial || m.isMeshBasicMaterial)) throw new Error("kit atlas: " + k + " does not share " + name + "'s state");
+    }
+    const tpl = new THREE.MeshLambertMaterial({ vertexColors: true, side: m0.side, polygonOffset: m0.polygonOffset, polygonOffsetFactor: m0.polygonOffsetFactor, polygonOffsetUnits: m0.polygonOffsetUnits });
+    tpl.name = "atlas:" + name;
+    const layers = keys.map((k) => { const m = M[k]; return { map: m.map, emissiveMap: m.emissiveMap, color: m.color, emissive: m.emissive ? m.emissive.clone().multiplyScalar(m.emissiveIntensity) : null, vertexColors: m.vertexColors, unlit: !!m.isMeshBasicMaterial }; });
+    const rooms = name === "walls" && ROOM_DETAIL !== "off", simple = ROOM_DETAIL === "simple";
+    const opt = { key: name };
+    if (rooms) {
+      opt.extras = { win: keys.map((k) => (T[k] && T[k].win) || null) };
+      opt.data = {
+        cells: keys.map((k) => (T[k] && T[k].win ? [T[k].cells[0], T[k].cells[1], 1, 0] : [1, 1, 0, 0])),
+        room: keys.map((k) => (T[k] && T[k].room ? [...T[k].room, 0] : [4, 3.5, 4.5, 0]))
+      };
+      opt.key += simple ? ":rooms-simple" : ":rooms2";
+      opt.patch = (sh) => {
+        sh.uniforms.uRoomsOn = ROOMS_ON;
+        if (!simple) sh.uniforms.uRooms = ROOMS;
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vIWP; varying vec3 vIWN;" + (simple ? "" : " attribute float aBld; varying float vBld;"))
+          .replace("#include <project_vertex>", "#include <project_vertex>\nvIWP=(modelMatrix*vec4(transformed,1.)).xyz; vIWN=normalize(mat3(modelMatrix)*objectNormal);" + (simple ? "" : " vBld=aBld;"));
+        // ROOM_GLSL reads uCells / uRoom: per layer here, set just before it runs
+        sh.fragmentShader = sh.fragmentShader.replace("#define lgeLayer vLgeLayer", "#define lgeLayer vLgeLayer\nvec2 uCells; vec3 uRoom; uniform float uRoomsOn; varying vec3 vIWP; varying vec3 vIWN;" + ROOM_GLSL + (simple ? "" : SHOP_GLSL))
+          .replace("#include <opaque_fragment>", `#include <opaque_fragment>
+          if(uLgeData_cells[lgeLayer].z>.5&&distance(vIWP,cameraPosition)<uRoomsOn&&lgeExtra_win(vLgeUv).r>.5){
+            uCells=uLgeData_cells[lgeLayer].xy; uRoom=uLgeData_room[lgeLayer].xyz;
+            float litIn=step(.15,texture(uLgeEmi,vec3(vLgeUv,float(lgeLayer))).r);
+            ${simple ? "gl_FragColor.rgb=interiorRoom(vLgeRawUv,vIWP,vIWN,litIn);" : "vec3 sc; if(vBld>.5&&shopRoom(vIWP,sc)) gl_FragColor.rgb=sc; else gl_FragColor.rgb=interiorRoom(vLgeRawUv,vIWP,vIWN,litIn);"}
+          }`);
+      };
+    }
+    const A = atlasMaterial(tpl, layers, opt);
+    groups.push({ name, keys, material: A.material, atlas: A });
+  }
+  return groups;
 }
 
 /* ---------- the builder ---------- */
