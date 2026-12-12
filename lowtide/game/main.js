@@ -38,7 +38,9 @@ import { PS1, configure, setPs1Grit, applyPS1, makeBlit, crunch } from "./ps1.js
 import { ROOMS_ON, setRoomDetail } from "./city/build.js?v=dev";
 import { Heist } from "./heist.js?v=dev";
 import { MentalState } from "./mental.js?v=dev";
-import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex active ragdolls (tier follows Graphics quality)
+import { Pulse } from "./pulse.js?v=dev";
+import { DynamicRes } from "../lge/render/scale.js?v=dev";
+import { Cull } from "../lge/render/cull.js?v=dev";          // LGE Cull: sub-pixel and fogged-out objects skip drawing   // LGE Scale: dynamic resolution (holds 60 instead of dropping to 30)   // LGE: Pulse Reflex active ragdolls (tier follows Graphics quality)
 
 // the player: custom low-poly PS1 character (game/human.js); Mixamo fallback only if something unexpected fails
 async function loadCharacter(params) {
@@ -124,6 +126,9 @@ export async function start(o) {
   })();
   const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });
   const blit = makeBlit(); blit.mat.uniforms.tSrc.value = rt.texture;
+  // LGE Scale: the scene draws into a sub-rectangle of rt sized to keep the GPU inside its frame budget
+  const drs = new DynamicRes(renderer, { enabled: SET.get("dynRes") !== false && !/[?&]nodrs/.test(location.search) });
+  blit.mat.uniforms.uLgeDrs = drs.uniform; blit.mat.uniforms.uLgeDrsLo = drs.lo;
   const scene = new THREE.Scene();
   scene.matrixAutoUpdate = false;   // the scene root never moves: no forced re-walk of every object's matrix each frame
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.2, veryLowLoad ? 650 : lowLoad ? 900 : 2200);
@@ -431,14 +436,16 @@ export async function start(o) {
   // warm up: compile every shader before the first real frame
   rig.update(0, input, player); sky.update(0, player.pos, camera.position, clockMin, 0);
   const seen = { calls: 0, tris: 0 };
+  const lgeCull = new Cull(camera, { fog: scene.fog, enabled: !/[?&]nocull/.test(location.search) });
   let tier = 0, low = false, veryLow = false, ps1 = SET.get("ps1") !== false;
   const draw = () => {
     vehicles.draw(Math.max(0, (performance.now() - (draw.t || performance.now())) / 1000)); draw.t = performance.now();
     NIGHT.update(camera, world.heightAt);
     // hidden top-level groups (pooled people, far props) skip the per-frame matrix walk; shown again, they update this same frame
     for (const c of scene.children) c.matrixWorldAutoUpdate = c.visible;
+    lgeCull.update(drs.height);
     // every tier goes through the blit (one quad at <=400p on Very Low) so the grade/tint matches High
-    renderer.setRenderTarget(rt); renderer.render(scene, camera);
+    renderer.setRenderTarget(rt); drs.begin(); renderer.render(scene, camera); drs.end();
     seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
     renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
   };
@@ -489,7 +496,7 @@ export async function start(o) {
   await step(1);
 
   let running = false, last = 0, t = 0, raf = 0;
-  const perf = { n: 0, sum: 0, stage: 0, cap30: false }, work = { ms: 0, n: 0 };   // work: time spent per frame (for testing)
+  const perf = { n: 0, sum: 0, cpu: 0, last: 0, stage: 0, cap30: false }, work = { ms: 0, n: 0 };   // work: time spent per frame (for testing)
   const PEDS0 = peds ? peds.limit : 0, CARS0 = traffic.limit;
   if (veryLowLoad && qLoad === "auto") perf.stage = 3;
   else if (lowLoad && qLoad === "auto") perf.stage = 2;   // Auto on a Chromebook/weak GPU: start low
@@ -506,7 +513,10 @@ export async function start(o) {
       w = Math.max(320, Math.round(innerWidth * k));
       h = Math.max(200, Math.round(innerHeight * k));
     }
-    rt.setSize(w, h);
+    drs.attach(rt, w, h);
+    // how far the scale may drop below this tier's size: Very Low is already small
+    drs.setRange(veryLow ? 0.72 : low ? 0.62 : 0.58, 1);
+    drs.budget = fpsCap ? 28 : 13.5;
     blit.mat.uniforms.res.value.set(w, h);
     blit.mat.uniforms.uRetro.value = ps1 ? 1 : 0;
     blit.mat.uniforms.uFastBlit.value = veryLow ? 1 : 0;
@@ -556,6 +566,10 @@ export async function start(o) {
     if (document.body) document.body.classList.toggle("low-ui", isLow || isChromebook);
     if (!isLow) for (const m of world.chunks) m.visible = true;
   };
+  /* LGE Cull: every plain top-level object (props, buildings' extras, doors, signs) stops drawing once it's
+     under 1.5 px across or fully fogged; draw() runs it a slice per frame */
+  lgeCull.addRoot(scene);
+  if (TIMING) console.info("LGE Cull", lgeCull.stats);
   /* static scenery drawn as instances: on low quality, compact both instanceMatrix AND instanceColor */
   const dynamic = new Set([world.props.hydrantMesh, world.props.redMesh, world.props.amberMesh, world.props.greenMesh, ...vehicles.fleet.meshes, ...street.meshes, gore.splats, gore.gibMesh, arsenal.fx.holes, arsenal.fx.brass, arsenal.fx.hulls]);
   if (world.props.lampMeshes) for (const k of ["pI", "hI", "lI"]) dynamic.add(world.props.lampMeshes[k]);
@@ -629,7 +643,7 @@ export async function start(o) {
   SET.on((k, v, S) => {
     if (k && k !== "quality" && k !== "ps1" && k !== "ps1Grit") return;
     if (k === "ps1" || k === null) { const on = S.ps1 !== false; if (on !== ps1) { ps1 = on; crunch(scene, on); } }
-    if (k === "quality") { perf.n = 0; perf.sum = 0; perf.cap30 = false; }
+    if (k === "quality") { perf.n = 0; perf.sum = 0; perf.cpu = 0; perf.cap30 = false; drs.reset(); }
     applyQuality();
   });
   function adapt(dt) {   // target 60 FPS; step down quality in Auto, and drop to steady 30 FPS if even Low/Very Low can't hold 60
@@ -638,8 +652,11 @@ export async function start(o) {
     if (q === "auto" && perf.stage >= 4) return;
     if ((q === "low" || q === "verylow") && perf.cap30) return;
     perf.n++; if (perf.n < 60) return;
-    perf.sum += dt; if (perf.n < 150) return;
-    const avg = perf.sum / 90; perf.n = 0; perf.sum = 0;
+    perf.sum += dt; perf.cpu += perf.last; if (perf.n < 150) return;
+    const avg = perf.sum / 90, cpu = perf.cpu / 90; perf.n = 0; perf.sum = 0; perf.cpu = 0;
+    // LGE Scale first: while dynamic resolution still has room to drop, slow frames are its job (it acts within a
+    // second). Quality steps and the 30 FPS cap are for when it's at its floor, or the CPU is the slow part.
+    if (!drs.atFloor() && cpu < 13) return;
     if (q === "auto") {
       // >22 ms (<45 FPS): step down toward Low -> Very Low -> steady 30 FPS
       if (avg < 0.022) return;
@@ -650,7 +667,7 @@ export async function start(o) {
       console.info("Offshore quality step", perf.stage, "avg frame", (avg * 1000).toFixed(1), "ms");
     } else if (avg > 0.026) {
       // Low or Very Low couldn't hold ~60 FPS (<38 FPS sustained): drop to steady 30 FPS
-      perf.cap30 = true; fpsCap = 30;
+      perf.cap30 = true; fpsCap = 30; drs.budget = 28;
       hud.tip("Capped frame rate to a steady 30 FPS for smoother pacing.");
       console.info("Offshore 30fps fallback on", q, "avg frame", (avg * 1000).toFixed(1), "ms");
     }
@@ -663,7 +680,7 @@ export async function start(o) {
   const fpsTick = (now) => {
     if (fpsEl.style.display === "none") return;
     fpsN++; if (!fpsT0) fpsT0 = now;
-    if (now - fpsT0 >= 500) { const f = fpsN * 1000 / (now - fpsT0); fpsEl.textContent = Math.round(f) + " FPS  " + (1000 / f).toFixed(1) + " ms"; fpsN = 0; fpsT0 = now; }
+    if (now - fpsT0 >= 500) { const f = fpsN * 1000 / (now - fpsT0); fpsEl.textContent = Math.round(f) + " FPS  " + (1000 / f).toFixed(1) + " ms" + (drs.enabled ? "  ·  " + Math.round(drs.scale * 100) + "% res" + (drs.source === "timer" ? "  GPU " + drs.gpuMs.toFixed(1) + " ms" : "") : ""); fpsN = 0; fpsT0 = now; }
   };
   SET.on((k, v, S) => { if (k && k !== "fps") return; fpsEl.style.display = S.fps ? "block" : "none"; fpsN = 0; fpsT0 = 0; fpsEl.textContent = "-- FPS"; });
 
@@ -734,6 +751,7 @@ export async function start(o) {
     if (!running) return;
     raf = requestAnimationFrame(loop);
     if (fpsCap && last && now - last < 1000 / fpsCap - 3) return;   // low quality: a steady 30
+    const rawMs = last ? now - last : 0;
     const dt = Math.min(fpsCap ? 0.07 : 0.05, (now - (last || now)) / 1000); last = now; t += dt;
     if (window.LT_PAD) window.LT_PAD.poll();   // fresh sticks and buttons for this frame
     cull(dt); fpsTick(now); const w0 = performance.now();
@@ -818,7 +836,8 @@ export async function start(o) {
       if (player.farT > 0 && !player._farTold) { player._farTold = true; hud.tip("The current's too strong out here. It's turning you back.", 4200); }
     } else if (player.farT) { player.farT = 0; player._farTold = false; }
     { const m = Math.hypot(player.pos.x - px0, player.pos.z - pz0); if (m < 20) stats[inCar ? "drive" : "foot"] += m; }
-    draw(); work.ms += performance.now() - w0; work.n++;
+    draw(); const cpuMs = performance.now() - w0; work.ms += cpuMs; work.n++; perf.last = cpuMs;
+    drs.frame(rawMs, cpuMs);
     adapt(dt);
   }
   addEventListener("resize", () => {
@@ -880,7 +899,8 @@ export async function start(o) {
       };
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
-    info() { return { calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage }; },
+    info() { return { culled: lgeCull.stats.culled, calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage, scale: drs.scale, gpuMs: drs.gpuMs, drs: drs.source }; },
+    drs,
     rig, world, arsenal, vehicles, traffic, life, gore, carry, mental, homeLife, feel, get peds() { return peds; },
     __gfx: { renderer, scene, camera, THREE },   // for tests and map shots
   };

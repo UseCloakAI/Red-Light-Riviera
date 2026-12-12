@@ -8,7 +8,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildRoads, Mask, promenade, PROMENADE_GLSL, SIDEWALK, KERB, at, inPoly } from "./city/roads.js?v=dev";
-import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, ROOMS } from "./city/build.js?v=dev";
+import { makeKit, kitAtlas, Frame, geometry, ptex, canvas, speckle, setBuilding, ROOMS } from "./city/build.js?v=dev";
 import * as TY from "./city/types.js?v=dev";
 import { playerHouse } from "./city/playerhome.js?v=dev";
 import { flat, bakePS1Canvas } from "./ps1.js?v=dev";
@@ -1210,25 +1210,37 @@ export async function buildWorld(scene, opts = {}) {
     tx.magFilter = THREE.NearestFilter; tx.minFilter = THREE.NearestFilter; tx.generateMipmaps = false; tx.needsUpdate = true; ROOMS.value = tx;
   }
 
-  // Single unified chunked flush (FIXED duplicate flush draw-call bug!)
+  // Single unified chunked flush. Kit materials that share a shader draw as one LGE Atlas material per cell
+  // (city/build.js kitAtlas); anything else (signs, blades, lamps) keeps its own material.
   const CHUNK = 96, chunks = [];
-  for (const [k, Bf] of Object.entries(B)) {
-    if (!Bf.p.length) continue;
-    const nv = Bf.p.length / 3, cells = new Map(), hasR = Bf.r && Bf.r.length === nv;
-    for (let t = 0; t < nv; t += 3) {
-      const i = t * 3, cx = (Bf.p[i] + Bf.p[i + 3] + Bf.p[i + 6]) / 3, cz = (Bf.p[i + 2] + Bf.p[i + 5] + Bf.p[i + 8]) / 3;
-      const key = Math.floor(cx / CHUNK) + "," + Math.floor(cz / CHUNK); let c = cells.get(key);
-      if (!c) cells.set(key, c = { p: [], n: [], u: [], c: [], r: hasR ? [] : null });
-      for (let q = 0; q < 3; q++) {
-        const vi = t + q;
-        c.p.push(Bf.p[vi * 3], Bf.p[vi * 3 + 1], Bf.p[vi * 3 + 2]);
-        c.n.push(Bf.n[vi * 3], Bf.n[vi * 3 + 1], Bf.n[vi * 3 + 2]);
-        c.u.push(Bf.u[vi * 2], Bf.u[vi * 2 + 1]);
-        c.c.push(Bf.c[vi * 3], Bf.c[vi * 3 + 1], Bf.c[vi * 3 + 2]);
-        if (hasR) c.r.push(Bf.r[vi]);
+  let groups = null;
+  try { groups = kitAtlas(kit); } catch (e) { console.warn("Vela Keys: kit atlas off,", e && e.message); groups = []; }
+  const inGroup = new Set(groups.flatMap((g) => g.keys));
+  for (const k of Object.keys(B)) if (!inGroup.has(k)) groups.push({ keys: [k], material: kit.M[k], atlas: null });
+  for (const grp of groups) {
+    const cells = new Map();
+    grp.keys.forEach((k, L) => {
+      const Bf = B[k]; if (!Bf || !Bf.p.length) return;
+      const nv = Bf.p.length / 3, hasR = Bf.r && Bf.r.length === nv;
+      for (let t = 0; t < nv; t += 3) {
+        const i = t * 3, cx = (Bf.p[i] + Bf.p[i + 3] + Bf.p[i + 6]) / 3, cz = (Bf.p[i + 2] + Bf.p[i + 5] + Bf.p[i + 8]) / 3;
+        const key = Math.floor(cx / CHUNK) + "," + Math.floor(cz / CHUNK); let c = cells.get(key);
+        if (!c) cells.set(key, c = { p: [], n: [], u: [], c: [], r: [], l: [] });
+        for (let q = 0; q < 3; q++) {
+          const vi = t + q;
+          c.p.push(Bf.p[vi * 3], Bf.p[vi * 3 + 1], Bf.p[vi * 3 + 2]);
+          c.n.push(Bf.n[vi * 3], Bf.n[vi * 3 + 1], Bf.n[vi * 3 + 2]);
+          c.u.push(Bf.u[vi * 2], Bf.u[vi * 2 + 1]);
+          c.c.push(Bf.c[vi * 3], Bf.c[vi * 3 + 1], Bf.c[vi * 3 + 2]);
+          c.r.push(hasR ? Bf.r[vi] : 0); c.l.push(L);
+        }
       }
+    });
+    for (const c of cells.values()) {
+      const geo = geometry(c);
+      if (grp.atlas) geo.setAttribute("aLayer", new THREE.Float32BufferAttribute(c.l, 1));
+      const m = add(new THREE.Mesh(geo, grp.material), false, true); chunks.push(m);
     }
-    for (const c of cells.values()) { const m = add(new THREE.Mesh(geometry(c), kit.M[k]), false, true); m.geometry.computeBoundingSphere(); chunks.push(m); }
   }
 
   /* ---- unified 3D height query (pier, bridge, walkable platforms/docks, beach, hills + curbs) ---- */
