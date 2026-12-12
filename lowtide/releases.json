@@ -5,13 +5,12 @@
   },
   "releases": [
     {
-      "version": "0.4.0-beta",
-      "date": "2026-12-10",
-      "title": "Beta: cars, customs, garages, street life, new title",
+      "version": "0.4.0",
+      "date": "2026-12-12",
+      "title": "Cars, customs, garages, police, ragdolls and swimming",
       "notes": [
         "Bank: the police kick in the locked staff door to get to you, so you can't hide in the back hallway.",
         "Fixes: about 35 crashes, softlocks and stuck states fixed, plus tighter driving, shooting and on-foot handling.",
-        "Beta build: everything here is for testing on Ludo's beta channel first.",
         "Cars: the gap in every car's rear side windows is gone; bodies have rounded shoulders; six made-up makers (Varo, Pico, Halvard, Bulwark, Ardent, Ostra), each with its own grille, lamps and badges.",
         "Salt Line Customs: drive up to the shop door and press G (d-pad down) for paint, seven new wheel sets, lowered springs, spoilers, window tint and repairs. Previews live; leave without paying and it all goes back.",
         "Garages: the old chop shop is now Salt Line Customs inside and out (lift with a car up, covered bay, tyre rack, tool wall, shop lights). The Pier 9 parking garage has level colours, painted stalls, parked cars, deck lights, a clearance bar and a pay booth.",
@@ -19,7 +18,15 @@
         "Street encounters: odd moments now turn up on their own near you. Go and find them.",
         "Strong language: people on the street swear now. Settings > Strong language turns it off (no slurs either way).",
         "TV: the shows are set up to be re-shot with the new character models.",
-        "Title screen: the Vela Keys wordmark reveal is reanimated (camera settle, waterline flare, letters rise and sink with a settle, light sweep)."
+        "Title screen: the Vela Keys wordmark reveal is reanimated (camera settle, waterline flare, letters rise and sink with a settle, light sweep).",
+        "Police: smarter pursuits with PIT and box-in moves, squads that spread out on foot, a new Hard setting, and lighter budgets on Chromebooks. Cruisers are solid to traffic and shove cars aside on a chase.",
+        "Getting spotted: a ring fills round the ? over whoever has noticed you, then snaps to ! when they're sure. A cop who's looking right at you comes for you without waiting for the radio.",
+        "Gunpoint: people react to a gun in their face in their own way, and some try to grab it.",
+        "Water: swim in the sea, the marina and pools. Cars float, then sink and flood, and you can drown.",
+        "Ragdolls: LGE: Pulse Reflex active ragdolls (people brace, stumble, clutch a wound and get back up). LGE: Pulse Instinct Light is in Settings > Ragdolls to try.",
+        "Driving: firmer suspension you can lower at Customs, real body roll that never digs into the road, vans and pickups can roll over, burnouts, and a home garage.",
+        "Mental state: slow, rare horror moments instead of constant hallucinations.",
+        "Title: no more white flash on the way into the title screen."
       ]
     },
     {

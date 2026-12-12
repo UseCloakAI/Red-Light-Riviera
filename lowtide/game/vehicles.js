@@ -375,12 +375,14 @@ export class Vehicles {
       return;
     }
     if (c.rage && this.sfx.horn) { this.sfx.horn(Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z)); } c.rage = false;
-    if (c.wasAi && c.ai && !c.wreck && c.occ && !c.occ.dead && c.health > 25 && !c.stalled && !(c.dmg && (c.dmg.efire || c.dmg.tfire)) && this.traffic && this.traffic.resume(c)) { c.wasAi = false; return; }
+    const flipped = Math.abs(c.flip || 0) > 0.9;
+    if (c.wasAi && c.ai && !c.wreck && !flipped && c.occ && !c.occ.dead && c.health > 25 && !c.stalled && !(c.dmg && (c.dmg.efire || c.dmg.tfire)) && this.traffic && this.traffic.resume(c)) { c.wasAi = false; return; }
     c.wasAi = false; c.runaway = null;
-    if (c.ai) { c.ai = false; c.taken = true; }
+    // Police cruisers that can't resume driving (wrecked, flipped, stalled) stay owned by PD (c.taken stays false) so police.js deploys crew on foot
+    if (c.ai) { c.ai = false; if (!c.cop) c.taken = true; }
     if (!c.obb && !c.hidden) { c.obb = this.world.grid.obb(c.x, c.z, c.S.hw, c.S.hl, -c.a, (c.y || 0) + (c.m ? c.m.cab.roof : 1.5)); c.obb.car = c; }
-    // a driver that can still walk gets out after a crash and gets away from it
-    if (c.occ && !c.occ.dead && !c.occ.player && c.occ.pd && !c.occ.leaving) this.npcExit(c, true);
+    // a driver that can still walk gets out after a crash and gets away from it (police crew handled by police.js deploy)
+    if (!c.cop && c.occ && !c.occ.dead && !c.occ.player && c.occ.pd && !c.occ.leaving) this.npcExit(c, true);
   }
   physics(dt) {
     if (dt <= 1e-6) return;

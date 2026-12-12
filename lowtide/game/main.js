@@ -66,6 +66,7 @@ export async function start(o) {
   const ps1Load = SET.get("ps1") !== false;
   const gritLoad = ps1Load ? (SET.get("ps1Grit") || "classic") : "off";
   const isChromebook = !!SET.isChromebook || /\bCrOS\b/i.test(navigator.userAgent || "");
+  const isMacChrome = !!SET.isMacChrome || (/\bMacintosh\b|\bMac OS X\b/i.test(navigator.userAgent || "") && /\bChrome\//i.test(navigator.userAgent || ""));
   configure(innerWidth / innerHeight, gritLoad);
   // One context only. A throwaway canvas that calls loseContext() before this one is created
   // drops the real context on ChromeOS (the GPU process is still tearing the first one down),
@@ -83,10 +84,11 @@ export async function start(o) {
       const cores = navigator.hardwareConcurrency || 8;
       const mem = navigator.deviceMemory || 8;
       const sw = /SwiftShader|llvmpipe|Software|Basic Render/i.test(name);
-      const weak = sw || (/Intel|Iris|HD Graphics|UHD Graphics|Radeon (HD|R[579] M|Pro [45]\d\d)|GeForce (GT|9\d\d|[3-7]\d\dM)|Mali|Adreno|PowerVR|Mesa/i.test(name) && !/Apple M|Radeon Pro [5-9]\d{3}/i.test(name)) || cores <= 2;
-      const veryWeak = sw || (isChromebook && (cores <= 4 || mem <= 4 || /Celeron|Pentium|Mali|PowerVR|UHD Graphics 600|HD Graphics 500|HD Graphics 400/i.test(name))) || cores <= 2;
-      return { weak: weak || isChromebook, veryWeak, name };
-    } catch (e) { return { weak: isChromebook, veryWeak: isChromebook, name: "" }; }
+      const appleSilicon = /Apple (M\d|GPU)|ANGLE.*Apple/i.test(name) || (isMacChrome && cores >= 6 && !/Intel/i.test(name));
+      const weak = !appleSilicon && (sw || (/Intel|Iris|HD Graphics|UHD Graphics|Radeon (HD|R[579] M|Pro [45]\d\d)|GeForce (GT|9\d\d|[3-7]\d\dM)|Mali|Adreno|PowerVR|Mesa/i.test(name) && !/Apple M|Apple GPU|Radeon Pro [5-9]\d{3}/i.test(name)) || cores <= 2);
+      const veryWeak = !appleSilicon && (sw || (isChromebook && (cores <= 4 || mem <= 4 || /Celeron|Pentium|Mali|PowerVR|UHD Graphics 600|HD Graphics 500|HD Graphics 400/i.test(name))) || cores <= 2);
+      return { weak: weak || isChromebook, veryWeak, appleSilicon, name };
+    } catch (e) { return { weak: isChromebook, veryWeak: isChromebook, appleSilicon: false, name: "" }; }
   })();
   const lost = () => contextLost || !gl0 || gl0.isContextLost();
   if (lost()) throw new Error("WebGL context lost");
@@ -547,6 +549,9 @@ export async function start(o) {
     if (peds) peds.lod = lv;
     if (hud) { hud.low = isLow; hud.veryLow = isVLow; }
     if (street) { street.low = isLow; street.veryLow = isVLow; }
+    if (police && police.setPerf) police.setPerf(lv);
+    if (traffic && traffic.setPerf) traffic.setPerf(lv);
+    if (drones && drones.setPerf) drones.setPerf(lv);
     if (window.LT && LT.lowAudio) LT.lowAudio(isLow);
     if (document.body) document.body.classList.toggle("low-ui", isLow || isChromebook);
     if (!isLow) for (const m of world.chunks) m.visible = true;

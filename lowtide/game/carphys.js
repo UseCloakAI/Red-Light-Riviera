@@ -397,6 +397,15 @@ export function ride(c, h, heightAt) {
       }
     }
   }
+  // the shell never goes into the road: the body pitches and rolls about its base, so its far corners (the bumpers,
+  // the sills) drop by hl*pitch + hw*roll. Keep that inside the car's ground clearance, like a bump stop would.
+  const room = (m.clear || 0.24) - 0.05 + Math.min(0, c.heave), reach = S.hl * Math.abs(c.pitch) + S.hw * Math.abs(c.roll);
+  if (reach > room) {
+    const k = Math.max(0, room) / reach;
+    c.pitch *= k; c.roll *= k;
+    if (c.pv * c.pitch > 0) c.pv *= -0.3;
+    if (c.rv * c.roll > 0) c.rv *= -0.3;
+  }
   for (let i = 0; i < 4; i++) c.wy[i] = _gy[i];
   return landed;
 }

@@ -127,6 +127,10 @@ export class Drones {
     this.cmd = null; this.hunters = []; this.rings = []; this.dead = new Set(); this.six = null; this.pulsed = new Map();
     this.warn = document.createElement("div"); this.warn.className = "drone-warn"; this.warn.textContent = "DRONE LOCKED ON"; if (o.root) o.root.appendChild(this.warn);
   }
+  setPerf(tier = 0) {
+    this.low = tier >= 1;
+    this.veryLow = tier >= 2;
+  }
   makeLaser() {
     const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
     const laser = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.85, depthWrite: false })); laser.frustumCulled = false; laser.visible = false; this.scene.add(laser);
@@ -359,7 +363,7 @@ export class Drones {
     if (this.police.level < 6) return null;
     for (const h of this.hunters) {
       if (h.leave) continue; const p = h.m.position;
-      if (Math.hypot(p.x - x, p.z - z) < 38 && this.world.grid.hit(p, to).t >= 1) return h;
+      if (Math.hypot(p.x - x, p.z - z) < 38 && this.world.grid.hit(p, to, true).t >= 1) return h;
     }
     return null;
   }
