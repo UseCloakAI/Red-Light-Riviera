@@ -11,10 +11,11 @@ Run: `cd lowtide && python3 -m http.server 8000`. Deploy: push to `main` → `.g
 | `lowtide/js/` | Front end: `intro.js` (menus), `audio.js` (all WebAudio, 126 KB), `pad.js` (controllers, DualSense), `settings.js`, `cues.js`, `scene.js` (title shader), `ludo.js` (bridge to the Ludo console) |
 | `lowtide/game/` | The game, loaded from Story Mode. Entry `main.js` (renderer, loop, adaptive quality tiers). Every file opens with a `/* … */` header saying what it owns; read that before the body |
 | `lowtide/game/city/` | Building kit (`build.js`), building types, district exteriors, roads |
+| `lowtide/lge/` | **LGE (Ludo Games Engine)**, shared with other Ludo games: render core (`render/`: Atlas texture-array batching, Scale dynamic resolution, Cull, reversed-Z Depth, Sector) and physics (`pulse/` ragdolls). Read `lge/README.md` |
 | `lowtide/css/offshore.css` | UI styles |
 | `lowtide/assets/`, `lowtide/media/`, `lowtide/fonts/` | Binary data: textures, GLB, audio, video. Not code |
 | `lowtide/vendor/` | Pinned third party (three, mespeak, ngraph). Never edit, don't read |
-| `lowtide/tools/` | Dev-only, not shipped: `zfight/` scanner, `carlab/`, `tv/` (bakes `media/tv`) |
+| `lowtide/tools/` | Dev-only, not shipped: `zfight/` scanner, `bench/` (frame bench, draw-call census, CPU profile, shots), `carlab/`, `tv/` (bakes `media/tv`) |
 | `story/` | `STORY.md` / `OFFSHORE_BIBLE.md` (story), `missions.json` (missions + ambient lines read by `game/lines.js`) |
 | `tools/` | Offline asset pipelines (human, music, loading art, retarget). Each has a README |
 | `archive/`, `audio-src/`, `brand-concepts/` | Old masters and concept art. Ignore unless asked |
@@ -28,14 +29,16 @@ Game systems by file: player `player.js` · cars `vehicles.js` `carphys.js` `car
 - `lowtide/README.md` is player/dev docs and partly stale (Offshore era). Code wins.
 
 ## Conventions
-- Low-end first (Chromebooks): quality tiers auto/low/verylow, 30 fps fallback. New per-frame work needs a cheap path.
+- Low-end first (Chromebooks): quality tiers auto/low/verylow, LGE Scale dynamic resolution, 30 fps fallback only after it. New per-frame work needs a cheap path.
+- Draw calls are the CPU budget: a new city kit material goes in a `KIT_GROUPS` group (`city/build.js`, LGE Atlas) so it costs no extra draws; new props are plain top-level meshes so LGE Cull can drop them far away. Check with `tools/bench` (`census`) before and after.
 - Shipped files must live under `lowtide/` (Pages uploads only that folder; `tools/` and `README.md` are left out of the Ludo manifest).
 - Script/style URLs carry `?v=dev`; keep it on new imports so deploy stamping covers them.
 
 ## Z-fighting / clipping: never share a plane
 
 Two visible faces on the same plane flicker (z-fight). Depth precision with the exterior camera
-(near 0.2, far 2200, 24-bit depth) is ~1 mm at 10 m, ~2.7 cm at 300 m. Interior camera near is 0.08.
+(near 0.2, far 2200, 24-bit depth) is ~1 mm at 10 m, ~2.7 cm at 300 m. LGE Depth (reversed-Z float depth, near 0.08)
+is far better where EXT_clip_control exists, but not everywhere: keep the rules below. Interior camera near is 0.08.
 Every new surface must **stand off** anything it touches, or abut it edge-to-edge without overlap.
 
 | Where | Minimum offset | How it's enforced |

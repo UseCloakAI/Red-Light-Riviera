@@ -8,6 +8,7 @@
      and grime baked directly into texture canvases (bakePS1Canvas), plus fixed
      crunch() covering human skin uniform maps (mapA/mapB/mapC) and aoMap. */
 import * as THREE from "three";
+import { patchSampler } from "../lge/render/scale.js?v=dev";
 
 export const PS1 = { h: 270, w: 480, grit: "off" };
 export const PS1_UNIFORMS = {
@@ -112,10 +113,12 @@ export function makeBlit() {
       uStatic: { value: 0 },
       uSwitchTint: { value: new THREE.Color(0.22, 0.88, 0.84) },
       uFastBlit: { value: 0 },
-      uMoodTint: { value: new THREE.Color(0.96, 0.98, 1.02) }
+      uMoodTint: { value: new THREE.Color(0.96, 0.98, 1.02) },
+      // LGE Scale: the live rectangle of tSrc (dynamic resolution), set by main.js
+      uLgeDrs: { value: new THREE.Vector4(1, 1, 1, 1) }, uLgeDrsLo: { value: new THREE.Vector2(0, 0) }
     },
     vertexShader: "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}",
-    fragmentShader: `
+    fragmentShader: patchSampler(`
       uniform sampler2D tSrc; uniform vec2 res;
       uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig, uLowHp, uBeat, uBlurRad, uPlayerRad, uFastBlit;
       uniform vec2 uBlurVec, uPlayerBot, uPlayerTop;
@@ -291,7 +294,7 @@ export function makeBlit() {
         #include <colorspace_fragment>
         // ultra-fine native-pixel analog film grain (completely grid-free)
         if (uRetro > 0.5 && uFastBlit < 0.5) gl_FragColor.rgb += grain(gl_FragCoord.xy, uTime) * 0.02;
-      }`,
+      }`, "tSrc"),
     depthTest: false, depthWrite: false
   });
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -316,6 +319,7 @@ export function crunch(root, nearest = true) {
     for (const m of ms) {
       if (!m) continue;
       for (const k of ["map", "emissiveMap", "normalMap", "roughnessMap", "alphaMap", "aoMap"]) touchTex(m[k]);
+      if (m.userData && m.userData.lgeTex) for (const t of m.userData.lgeTex) touchTex(t);   // LGE Atlas arrays
       // human.js skin textures live on userData.u.mapA/mapB/mapC
       const u = m.userData && m.userData.u;
       if (u) {
