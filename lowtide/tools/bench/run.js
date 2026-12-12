@@ -31,6 +31,8 @@ const W = +(process.env.BW || 640), H = +(process.env.BH || 360);
     for (let i = 0; i < profile.samples.length; i++) cnt.set(profile.samples[i], (cnt.get(profile.samples[i]) || 0) + (dt[i] || 0));
     let total = 0;
     for (const [id, us] of cnt) { const n = byId.get(id), f = n.callFrame; const k = (f.functionName || "(anon)") + " " + f.url.replace(/^.*\/(?=[^/]+$)/, "").replace(/\?.*$/, "") + ":" + (f.lineNumber + 1); if (/^\((idle|program|garbage collector)\)/.test(f.functionName)) { self.set(f.functionName, (self.get(f.functionName) || 0) + us); continue; } total += us; self.set(k, (self.get(k) || 0) + us); }
+    const byFile = new Map(); for (const [k, us] of self) { if (k.startsWith("(")) continue; const f = k.split(" ")[1].replace(/:\d+$/, "") || "native"; byFile.set(f, (byFile.get(f) || 0) + us); }
+    console.log("by file:", [...byFile].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([f, us]) => f + " " + (us / 1000).toFixed(0)).join(" | "));
     const top = [...self].sort((a, b) => b[1] - a[1]).slice(0, +process.env.PROF || 40);
     console.log("JS self time total", (total / 1000).toFixed(0), "ms");
     for (const [k, us] of top) console.log((us / 1000).toFixed(1).padStart(8), "ms", k);

@@ -40,7 +40,8 @@ import { Heist } from "./heist.js?v=dev";
 import { MentalState } from "./mental.js?v=dev";
 import { Pulse } from "./pulse.js?v=dev";
 import { DynamicRes } from "../lge/render/scale.js?v=dev";
-import { Cull } from "../lge/render/cull.js?v=dev";          // LGE Cull: sub-pixel and fogged-out objects skip drawing   // LGE Scale: dynamic resolution (holds 60 instead of dropping to 30)   // LGE: Pulse Reflex active ragdolls (tier follows Graphics quality)
+import { Cull } from "../lge/render/cull.js?v=dev";
+import { setupDepth } from "../lge/render/depth.js?v=dev";   // LGE Depth: reversed-Z float depth (no far z-fighting, closer near plane)          // LGE Cull: sub-pixel and fogged-out objects skip drawing   // LGE Scale: dynamic resolution (holds 60 instead of dropping to 30)   // LGE: Pulse Reflex active ragdolls (tier follows Graphics quality)
 
 // the player: custom low-poly PS1 character (game/human.js); Mixamo fallback only if something unexpected fails
 async function loadCharacter(params) {
@@ -74,7 +75,7 @@ export async function start(o) {
   // drops the real context on ChromeOS (the GPU process is still tearing the first one down),
   // and powerPreference "high-performance" asks for a GPU these machines don't have.
   // logarithmicDepthBuffer=false preserves hardware Early-Z / TBDR HSR.
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: isChromebook ? "default" : "high-performance", logarithmicDepthBuffer: false, stencil: false });
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: isChromebook ? "default" : "high-performance", logarithmicDepthBuffer: false, stencil: false, reversedDepthBuffer: !/[?&]noreverse/.test(location.search) });
   let contextLost = false;
   renderer.domElement.addEventListener("webglcontextlost", (ev) => { ev.preventDefault(); contextLost = true; console.warn("Offshore: WebGL context lost"); });
   renderer.domElement.__disposeGL = () => { try { renderer.dispose(); } catch (e) { /* already gone */ } };
@@ -93,6 +94,7 @@ export async function start(o) {
     } catch (e) { return { weak: isChromebook, veryWeak: isChromebook, appleSilicon: false, name: "" }; }
   })();
   const lost = () => contextLost || !gl0 || gl0.isContextLost();
+  const depth = setupDepth(renderer);
   if (lost()) throw new Error("WebGL context lost");
   try { localStorage.removeItem("lowtide_slow"); } catch (e) { /* private window */ }
   const qLoad = SET.get("quality") || (isChromebook ? "low" : "auto");
@@ -124,14 +126,14 @@ export async function start(o) {
       return ok;
     } catch (e) { renderer.setRenderTarget(null); return false; }
   })();
-  const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });
+  const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, ...depth.targetOptions() });
   const blit = makeBlit(); blit.mat.uniforms.tSrc.value = rt.texture;
   // LGE Scale: the scene draws into a sub-rectangle of rt sized to keep the GPU inside its frame budget
   const drs = new DynamicRes(renderer, { enabled: SET.get("dynRes") !== false && !/[?&]nodrs/.test(location.search) });
   blit.mat.uniforms.uLgeDrs = drs.uniform; blit.mat.uniforms.uLgeDrsLo = drs.lo;
   const scene = new THREE.Scene();
   scene.matrixAutoUpdate = false;   // the scene root never moves: no forced re-walk of every object's matrix each frame
-  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.2, veryLowLoad ? 650 : lowLoad ? 900 : 2200);
+  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, depth.near(0.2), veryLowLoad ? 650 : lowLoad ? 900 : 2200);
   await step(0.12);
 
   const charP = loadCharacter(o.character);   // download while the city builds
@@ -899,7 +901,7 @@ export async function start(o) {
       };
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
-    info() { return { culled: lgeCull.stats.culled, calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage, scale: drs.scale, gpuMs: drs.gpuMs, drs: drs.source }; },
+    info() { return { reversedZ: depth.reversed, culled: lgeCull.stats.culled, calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage, scale: drs.scale, gpuMs: drs.gpuMs, drs: drs.source }; },
     drs,
     rig, world, arsenal, vehicles, traffic, life, gore, carry, mental, homeLife, feel, get peds() { return peds; },
     __gfx: { renderer, scene, camera, THREE },   // for tests and map shots

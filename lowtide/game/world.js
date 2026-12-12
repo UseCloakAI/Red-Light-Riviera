@@ -112,11 +112,13 @@ export function districtOf(x, z) {
 
 /* ---------- collision: spatial hash of boxes (straight or turned) and circles ---------- */
 class Grid {
-  constructor(cell) { this.c = cell; this.m = new Map(); this.all = []; }
+  // numeric cell keys and allocation-free queries: every ped, car and the player asks this several times a frame
+  constructor(cell) { this.c = cell; this.m = new Map(); this.all = []; this._ring = [[], [], [], []]; this._ri = 0; this._stamp = 0; }
+  static key(i, k) { return (i + 32768) * 65536 + (k + 32768); }
   _cells(x0, z0, x1, z1, fn) {
     const c = this.c;
     for (let i = Math.floor(x0 / c); i <= Math.floor(x1 / c); i++)
-      for (let k = Math.floor(z0 / c); k <= Math.floor(z1 / c); k++) fn(i + "," + k);
+      for (let k = Math.floor(z0 / c); k <= Math.floor(z1 / c); k++) fn(Grid.key(i, k));
   }
   add(o) {
     this.all.push(o);
@@ -133,9 +135,16 @@ class Grid {
   box(x0, z0, x1, z1, h, y0) { const o = { x0, z0, x1, z1, h: h === undefined ? 50 : h, y0 }; this.add(o); return o; }
   obb(cx, cz, hx, hz, ang, h, y0) { const o = { ob: true, cx, cz, hx, hz, cs: Math.cos(ang), sn: Math.sin(ang), h, y0 }; this.add(o); return o; }
   circle(x, z, r, h, y0) { const o = { x, z, r, h: h || 3, y0 }; this.add(o); return o; }
+  // everything touching the rectangle, each once. The array is reused (a ring of 4, so a query inside a loop
+  // over another query's result is safe): iterate it, don't keep it.
   near(x0, z0, x1, z1) {
-    const out = new Set();
-    this._cells(x0, z0, x1, z1, (k) => { const a = this.m.get(k); if (a) for (const o of a) out.add(o); });
+    const out = this._ring[this._ri = (this._ri + 1) & 3]; out.length = 0;
+    const st = ++this._stamp, c = this.c, i1 = Math.floor(x1 / c), k0 = Math.floor(z0 / c), k1 = Math.floor(z1 / c);
+    for (let i = Math.floor(x0 / c); i <= i1; i++)
+      for (let k = k0; k <= k1; k++) {
+        const a = this.m.get(Grid.key(i, k)); if (!a) continue;
+        for (let j = 0; j < a.length; j++) { const o = a[j]; if (o.__q !== st) { o.__q = st; out.push(o); } }
+      }
     return out;
   }
   resolve(p, r, y = 0, tall = 1.8, skip) {
@@ -1244,10 +1253,26 @@ export async function buildWorld(scene, opts = {}) {
   }
 
   /* ---- unified 3D height query (pier, bridge, walkable platforms/docks, beach, hills + curbs) ---- */
+  // platforms bucketed by 32 m cell (rebuilt if more are added): heightAt runs many times a frame
+  const PC = 32; let pIdx = null, pN = -1;
+  const pIndex = () => {
+    pIdx = new Map(); pN = platforms.length;
+    platforms.forEach((pl, i) => {
+      let x0, z0, x1, z1;
+      if (pl.ob) { const e = Math.abs(pl.hx * pl.cs) + Math.abs(pl.hz * pl.sn), f = Math.abs(pl.hx * pl.sn) + Math.abs(pl.hz * pl.cs); x0 = pl.cx - e; x1 = pl.cx + e; z0 = pl.cz - f; z1 = pl.cz + f; }
+      else { x0 = pl.x0; x1 = pl.x1; z0 = pl.z0; z1 = pl.z1; }
+      for (let a = Math.floor(x0 / PC); a <= Math.floor(x1 / PC); a++) for (let b = Math.floor(z0 / PC); b <= Math.floor(z1 / PC); b++) {
+        const k = (a + 32768) * 65536 + b + 32768; let L = pIdx.get(k); if (!L) pIdx.set(k, L = []); L.push(pl);
+      }
+    });
+  };
   const platformY = (x, z) => {
     let best = -Infinity;
-    for (let i = 0; i < platforms.length; i++) {
-      const pl = platforms[i];
+    if (pN !== platforms.length) pIndex();
+    const list = pIdx.get((Math.floor(x / PC) + 32768) * 65536 + Math.floor(z / PC) + 32768);
+    if (!list) return best;
+    for (let i = 0; i < list.length; i++) {
+      const pl = list[i];
       if (pl.ob) {
         const dx = x - pl.cx, dz = z - pl.cz;
         const lx = dx * pl.cs + dz * pl.sn, lz = -dx * pl.sn + dz * pl.cs;
