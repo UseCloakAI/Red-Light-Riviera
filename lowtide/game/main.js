@@ -905,7 +905,7 @@ export async function start(o) {
       };
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
-    info() { return { reversedZ: depth.reversed, culled: lgeCull.stats.culled, calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage, scale: drs.scale, gpuMs: drs.gpuMs, drs: drs.source }; },
+    info() { return { reversedZ: depth.reversed, culled: lgeCull.stats.culled, dynamic: lgeCull.stats.dynamic, calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage, scale: drs.scale, gpuMs: drs.gpuMs, drs: drs.source }; },
     drs,
     rig, world, arsenal, vehicles, traffic, life, gore, carry, mental, homeLife, feel, get peds() { return peds; },
     __gfx: { renderer, scene, camera, THREE },   // for tests and map shots
