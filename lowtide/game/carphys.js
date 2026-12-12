@@ -79,7 +79,7 @@ const mf = (a, B) => Math.sin(C_LAT * Math.atan(B * a - 0.6 * (B * a - Math.atan
 export function initPhys(c, m) {
   c.m = m; c.S = spec(m);
   Object.assign(c, { vx: c.vx || 0, vz: c.vz || 0, om: c.om || 0, vy: 0, gear: 1, rpm: IDLE, shift: 0, slipF: 0, slipR: 0, spinR: 0, airT: 0,
-    pitch: 0, pv: 0, roll: c.roll || 0, rv: 0, heave: 0, hv: 0, gp: 0, gr: 0, axF: 0, ayF: 0, wheelRot: 0, steer: c.steer || 0, rest: 0,
+    pitch: 0, pv: 0, roll: c.roll || 0, rv: 0, heave: 0, hv: 0, gp: 0, gr: 0, axF: 0, ayF: 0, ayB: 0, wheelRot: 0, steer: c.steer || 0, rest: 0,
     bp: 0, drift: 0, abs: 0, limiter: 0, psi: null, spin: [0, 0, 0, 0], bump: [0, 0, 0, 0], load: [0, 0, 0, 0] });
   c.gy = c.y || 0; c.y = c.y || 0;
 }
@@ -243,6 +243,8 @@ export function step(c, ctl, h, env) {
   // the forces the body feels (smoothed: what the springs see)
   const ax = Fx / S.mass, az = Fz / S.mass;
   c.axF += (az - c.axF) * Math.min(1, h * 10); c.ayF += (ax + u * c.om - c.ayF) * Math.min(1, h * 10);
+  // what the body leans on: the tyres' sideways force alone (ayF counts the turn twice and drives the load transfer the handling is tuned on)
+  c.ayB += (ax - (c.ayB || 0)) * Math.min(1, h * 10);
   c.speed = u; c.steer = ctl.steer; c.abs += ((absOn && c.bp > 0.2 ? 1 : 0) - c.abs) * Math.min(1, h * 12);
   c.slipF = Math.max(slipF, c.abs * 0.3); c.slipR = slipR;
   c.spinR = spinMax;
@@ -328,8 +330,8 @@ export function ride(c, h, heightAt) {
   }
   // the ground's own slope, eased (the wheels sit on it; the body follows)
   c.gp += (gp - c.gp) * Math.min(1, h * 16); c.gr += (gr - c.gr) * Math.min(1, h * 16);
-  // springs: pitch from braking/accelerating (dive and squat), roll from cornering, heave from bumps
-  const tp = -c.axF * S.pitchK, tr = -c.ayF * S.rollK;
+  // springs: pitch from braking/accelerating (dive and squat), roll from cornering (out of the turn), heave from bumps
+  const tp = -c.axF * S.pitchK, tr = (c.ayB ?? c.ayF) * S.rollK;
   const n = Math.max(1, Math.ceil(h / 0.01)), hh = h / n;   // sub-stepped: stiff springs at a low frame rate stay stable
   for (let k = 0; k < n; k++) {
     c.pv += ((tp - c.pitch) * w0 * w0 - 2 * zeta * w0 * c.pv) * hh; c.pitch += c.pv * hh;
@@ -340,6 +342,15 @@ export function ride(c, h, heightAt) {
   if (Math.abs(c.pitch) > 0.15) { c.pitch = clamp(c.pitch, -0.15, 0.15); c.pv *= -0.3; }
   if (Math.abs(c.roll) > 0.16) { c.roll = clamp(c.roll, -0.16, 0.16); c.rv *= -0.3; }
   c.heave = clamp(c.heave, -0.12, 0.12);
+  // the shell never goes into the road: the body pitches and rolls about its base, so its far corners (the bumpers,
+  // the sills) drop by hl*pitch + hw*roll. Keep that inside the car's ground clearance, like a bump stop would.
+  const room = (m.clear || 0.24) - 0.05 + Math.min(0, c.heave), reach = S.hl * Math.abs(c.pitch) + S.hw * Math.abs(c.roll);
+  if (reach > room) {
+    const k = Math.max(0, room) / reach;
+    c.pitch *= k; c.roll *= k;
+    if (c.pv * c.pitch > 0) c.pv *= -0.3;
+    if (c.rv * c.roll > 0) c.rv *= -0.3;
+  }
   for (let i = 0; i < 4; i++) c.wy[i] = _gy[i];
   return landed;
 }
@@ -424,5 +435,5 @@ export function kin(c, h) {
   c.vx = sn * c.speed; c.vz = cs * c.speed; c.om = w;
   c.x += c.vx * h; c.z += c.vz * h;
   c.axF += ((c.speed - u0) / Math.max(h, 1e-4) - c.axF) * Math.min(1, h * 6); c.ayF += (c.speed * w - c.ayF) * Math.min(1, h * 6);
-  c._u = c.speed; c.wheelRot += c.speed / S.R * h;
+  c.ayB = c.ayF; c._u = c.speed; c.wheelRot += c.speed / S.R * h;
 }
