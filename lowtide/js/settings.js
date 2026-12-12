@@ -4,6 +4,7 @@
   "use strict";
   var KEY = "lowtide_settings";
   var isChromeOS = /\bCrOS\b/i.test(navigator.userAgent || "") || !!(navigator.userAgentData && /Chrome\s*OS/i.test(navigator.userAgentData.platform || ""));
+  var isMacChrome = /\bMacintosh\b|\bMac OS X\b/i.test(navigator.userAgent || "") && /\bChrome\//i.test(navigator.userAgent || "");
   var DEF = { master: 100, music: 70, sfx: 100, voices: 100, sens: 100, aimMode: "partial", aimStrength: 80, aimZone: "chest", invert: false, fov: 70, shake: true, motionBlur: true, subtitles: true, pixels: 270, quality: isChromeOS ? "low" : "auto", ps1: true, ps1Grit: "classic", fps: false,
     padSens: 100, padHaptics: 100, padTriggers: true, padLight: true, padHD: true, padHDFmt: "u8", gore: "full", police: "easy" };
   var S = {}, subs = [];
@@ -16,6 +17,7 @@
   window.LT_SET = {
     defaults: DEF,
     isChromebook: isChromeOS,
+    isMacChrome: isMacChrome,
     get: function (k) { return S[k]; },
     all: function () { return S; },
     set: function (k, v) { S[k] = v; save(); tell(k); },
