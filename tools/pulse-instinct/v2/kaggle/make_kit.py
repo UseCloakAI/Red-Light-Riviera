@@ -4,7 +4,7 @@
 
 out_dir (default /mnt/project-files/pulse-instinct-2) gets:
     pulse-instinct-2-code.zip   upload as a Kaggle Dataset (code + the game's animation data, nothing else)
-    pulse-instinct-2.ipynb      import as a Kaggle Notebook, attach the dataset, GPU P100, Save & Run All
+    pulse-instinct-2.ipynb      import as a Kaggle Notebook, attach the dataset, GPU T4 x2 (or P100), Save & Run All
     HOW-TO.txt                  the same steps in plain words
 """
 import json
@@ -22,6 +22,7 @@ sys.path.insert(0, V2)
 FILES = ["tools/pulse-instinct/sim.py",
          "tools/pulse-instinct/v2/core.py", "tools/pulse-instinct/v2/backend.py", "tools/pulse-instinct/v2/motion.py",
          "tools/pulse-instinct/v2/train.py", "tools/pulse-instinct/v2/tests/equivalence.py",
+         "tools/pulse-instinct/v2/tests/precision.py",
          "lowtide/assets/human/motion.json"]
 
 HOURS = 10.0
@@ -43,7 +44,10 @@ def notebook():
            "game's own animations with real physics, fight to stay up when they're hit, then fall back into the animation.",
            "Each gets two browser-ready versions, shrunk to 8-bit numbers: **Mac** (bigger, smoother) and **Chromebook** (small).",
            "",
-           "**Settings (right panel):** Accelerator **GPU P100** · Internet can stay off · attach the dataset `pulse-instinct-2-code`.",
+           "**Settings (right panel):** Accelerator **GPU T4 x2** (P100 works too) · Internet can stay off · attach the dataset `pulse-instinct-2-code`.",
+           "",
+           "On **T4 x2** the male and female bodies train side by side, one per GPU, with float32 physics (T4s are slow at float64).",
+           "On a single P100 they train one after the other with float64 physics. The notebook picks this by itself.",
            "",
            "**Run:** *Save Version* → *Save & Run All (Commit)*. About 10 hours; you can close the tab.",
            "",
@@ -64,7 +68,10 @@ os.makedirs(OUT, exist_ok=True)
 if os.path.exists(V2 + '/motion_bank.npz') and not os.path.exists(OUT + '/motion_bank.npz'):
     shutil.copy(V2 + '/motion_bank.npz', OUT + '/motion_bank.npz')
 print('code from', root)
-print(subprocess.run(['nvidia-smi', '--query-gpu=name,memory.total', '--format=csv'], capture_output=True, text=True).stdout)
+if shutil.which('nvidia-smi'):
+    print(subprocess.run(['nvidia-smi', '--query-gpu=name,memory.total', '--format=csv'], capture_output=True, text=True).stdout)
+else:
+    print('no GPU in this session: set Accelerator to GPU T4 x2 in the right panel')
 """),
         md("### 1. GPU check"),
         code("""
@@ -83,20 +90,27 @@ if not GPU_SIM:
     print(r.stdout[-500:], r.stderr[-500:])
     GPU_SIM = numba_gpu_ok()
 DEVICE = 'cuda' if (GPU_SIM and torch.cuda.is_available()) else 'cpu'
-print('physics on', 'GPU' if GPU_SIM else 'CPU (slow fallback: turn on GPU P100, or Internet so numba-cuda can install)')
+NGPU = torch.cuda.device_count() if DEVICE == 'cuda' else 0
+sys.path.insert(0, V2); sys.path.insert(0, os.path.dirname(V2))
+import train, backend
+PREC = train.pick_prec(DEVICE); backend.PREC = PREC
+print('physics on', 'GPU' if GPU_SIM else 'CPU (slow fallback: turn on GPU T4 x2, or Internet so numba-cuda can install)')
+if DEVICE == 'cuda':
+    print(NGPU, 'GPU(s):', ', '.join(torch.cuda.get_device_name(i) for i in range(NGPU)),
+          '| physics', 'float64' if PREC == 'f64' else 'float32',
+          '| male and female side by side' if NGPU >= 2 else '| male, then female')
 """),
         md("### 2. The GPU physics must match the CPU physics (same game ragdoll)"),
         code("""
-if DEVICE == 'cuda':
+for gpu in range(min(NGPU, 2)):
     r = subprocess.run([sys.executable, 'tests/equivalence.py'], cwd=V2, capture_output=True, text=True,
-                       env=dict(os.environ, BANK=OUT + '/motion_bank.npz', N='64', STEPS='20'))
-    print(r.stdout[-2000:], r.stderr[-3000:])
+                       env=dict(os.environ, BANK=OUT + '/motion_bank.npz', N='64', STEPS='20', PREC=PREC,
+                                CUDA_VISIBLE_DEVICES=str(gpu)))
+    print('GPU', gpu, r.stdout[-2000:], r.stderr[-3000:])
     assert 'ok' in r.stdout, 'GPU and CPU physics disagree; send this output back'
 """),
         md("### 3. Speed check"),
         code("""
-sys.path.insert(0, V2); sys.path.insert(0, os.path.dirname(V2))
-import backend
 bank = backend.load_bank(OUT + '/motion_bank.npz')
 n = 8192 if DEVICE == 'cuda' else 512
 env = backend.Env(n, 'male', DEVICE, bank=bank)
@@ -107,14 +121,17 @@ t = time.time()
 for _ in range(60): env.step(a)
 if DEVICE == 'cuda': torch.cuda.synchronize()
 sps = n * 60 / (time.time() - t)
-print(f'{sps:,.0f} body-decisions per second ({sps * 3600 * HOURS * 0.65 / 1e9:.1f} billion over the teacher stages)')
+lanes = 2 if NGPU >= 2 else 1
+share = 0.72 * lanes if lanes == 2 else 0.65
+print(f'{sps:,.0f} body-decisions per second per GPU ({sps * 3600 * HOURS * share / 1e9:.1f} billion over the teacher stages)')
 ENVS = n
 del env
 """),
         md("### 4. Train (teachers, then Mac + Chromebook students, int8, eval, export)",
            "Progress prints every few minutes. `falls_per_min` should drop and `level` (hits, run speed) should climb to 1."),
         code("""
-cmd = [sys.executable, '-u', 'train.py', 'all', '--hours', str(HOURS), '--out', OUT, '--device', DEVICE, '--envs', str(ENVS)]
+cmd = [sys.executable, '-u', 'train.py', 'all', '--hours', str(HOURS), '--out', OUT, '--device', DEVICE, '--envs', str(ENVS),
+       '--prec', PREC]
 p = subprocess.Popen(cmd, cwd=V2, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 last = 0
 for line in p.stdout:
@@ -140,16 +157,17 @@ shutil.rmtree(SRC, ignore_errors=True)   # keep the Output tab to the results
                 nbformat=4, nbformat_minor=5)
 
 
-HOWTO = """LGE: Pulse Instinct 2: Kaggle steps (free GPU, about 10 hours, no sign-in from Claude)
+HOWTO = """LGE: Pulse Instinct 2: Kaggle steps (free GPUs, about 10 hours, no sign-in from Claude)
 
 1. kaggle.com > Create > New Dataset > upload pulse-instinct-2-code.zip > name it pulse-instinct-2-code > Create (private is fine).
 2. kaggle.com > Create > New Notebook > File > Import Notebook > pulse-instinct-2.ipynb.
-3. Right panel: Add Input > your pulse-instinct-2-code dataset. Accelerator: GPU P100.
+3. Right panel: Add Input > your pulse-instinct-2-code dataset. Accelerator: GPU T4 x2 (P100 also works).
 4. Save Version > Save & Run All (Commit). You can close the tab; it runs on Kaggle.
 5. When the version finishes, open it > Output > download pulse-instinct-2-output.zip and send it back in Claude Duet.
 
 If step 1 of the notebook says numba-cuda is missing, turn Internet on in the right panel (needs a verified phone on Kaggle) and run again.
-Uses about 10 of your ~30 free GPU hours this week. Nothing costs money.
+On T4 x2 the male and female bodies train at the same time, one per GPU. The notebook sets this up by itself.
+Uses about 10 hours of your free weekly Kaggle GPU time (Kaggle shows what is left). Nothing costs money.
 """
 
 

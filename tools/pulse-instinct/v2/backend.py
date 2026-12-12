@@ -5,9 +5,13 @@ one thread per body) and wraps it as a batched environment that speaks torch ten
     obs, priv = env.reset()
     obs, priv, rew, done, timeout, obs_last, priv_last, info = env.step(actions)
 
-Everything is float64 inside the sim (P100 runs fp64 at half speed; it also keeps the CPU and GPU paths
-identical, which tests/equivalence.py checks). Observations come out as float32 for the networks.
+Precision: "f64" (default; P100 runs fp64 at half speed, and the CPU and GPU paths stay identical, which
+tests/equivalence.py checks) or "f32" (for T4-class GPUs, whose fp64 runs at 1/32 speed: core.py is rebuilt
+with every float literal as float32 so no math falls back to float64; tests/precision.py checks it). Observations
+come out as float32 for the networks either way.
 """
+import ast
+import inspect
 import os
 import sys
 import types
@@ -21,6 +25,8 @@ sys.path.insert(0, os.path.dirname(HERE))
 import sim      # noqa: E402
 import core     # noqa: E402
 import motion   # noqa: E402
+
+PREC = "f64"        # default precision for new Envs (train.py sets it from --prec)
 
 CLIP_WEIGHT = dict(idle=0.30, walk=0.35, run=0.20, agree=0.075, headShake=0.075)
 
@@ -63,10 +69,45 @@ def tables(bank, bodies):
 
 
 # ---------------- compile ----------------
-def _namespace():
-    g = dict(core.__dict__)
-    g.update(ST=sim.ST, MN=sim.MN, ZN=sim.ZN, MU_I=sim.MU_I, MU_F=sim.MU_F, MU_R=sim.MU_R,
-             SEG=np.array(motion.SEG_I, np.int64), IMv_BASE=sim.IM.astype(np.float64))
+def _namespace(prec="f64"):
+    if prec == "f64":
+        g = dict(core.__dict__)
+    else:
+        g = _core_f32()
+    fd = np.float64 if prec == "f64" else np.float32
+    g.update(ST=sim.ST, MN=sim.MN, ZN=sim.ZN, MU_I=sim.MU_I, MU_F=sim.MU_F.astype(fd), MU_R=sim.MU_R.astype(fd),
+             SEG=np.array(motion.SEG_I, np.int64), IMv_BASE=sim.IM.astype(fd))
+    return g
+
+
+class _F32(ast.NodeTransformer):
+    """core.py with every float literal and float() cast wrapped in FT(), so float32 arrays stay float32.
+    Integer literals that meet a float (2 * x) are written as floats in core.py itself (2.0 * x)."""
+    def visit_Constant(self, n):
+        if isinstance(n.value, float):
+            return ast.copy_location(ast.Call(ast.Name("FT", ast.Load()), [n], []), n)
+        return n
+
+    def visit_Call(self, n):
+        self.generic_visit(n)
+        if isinstance(n.func, ast.Name) and n.func.id == "float":
+            n.func = ast.copy_location(ast.Name("FT", ast.Load()), n.func)
+        return n
+
+
+def _core_f32():
+    tree = ast.fix_missing_locations(_F32().visit(ast.parse(inspect.getsource(core))))
+    sim_mode = os.environ.get("NUMBA_ENABLE_CUDASIM") == "1"
+    if sim_mode:
+        ft = np.float32
+    else:
+        import numba
+        ft = numba.float32
+    g = {"__name__": "core_f32", "FT": ft}
+    exec(compile(tree, core.__file__, "exec"), g)
+    for k, v in list(g.items()):        # module-level float constants (H, DT, MU_S, ...) -> float32 scalars
+        if isinstance(v, float):
+            g[k] = np.float32(v)
     return g
 
 
@@ -104,25 +145,25 @@ def _reset_kernel(T, MASK, P, O, PEN, IMa, RADa, STL, MNL, LENS, STR, INJ, PREV,
 _CACHE = {}
 
 
-def compile_backend(target):
-    if target in _CACHE:
-        return _CACHE[target]
-    g = _namespace()
+def compile_backend(target, prec="f64"):
+    if (target, prec) in _CACHE:
+        return _CACHE[(target, prec)]
+    g = _namespace(prec)
     if target == "cpu":
         from numba import njit, prange
         g["prange"] = prange
         for name in core.ORDER:
-            g[name] = njit(cache=False, error_model="numpy")(_rebind(g, getattr(core, name)))
+            g[name] = njit(cache=False, error_model="numpy")(_rebind(g, g[name]))
         step = njit(parallel=True, error_model="numpy")(_rebind(g, _step_loop))
         reset = njit(parallel=True, error_model="numpy")(_rebind(g, _reset_loop))
     else:
         from numba import cuda
         g["cuda"] = cuda
         for name in core.ORDER:
-            g[name] = cuda.jit(device=True)(_rebind(g, getattr(core, name)))
+            g[name] = cuda.jit(device=True)(_rebind(g, g[name]))
         step = cuda.jit(_rebind(g, _step_kernel))
         reset = cuda.jit(_rebind(g, _reset_kernel))
-    _CACHE[target] = (step, reset)
+    _CACHE[(target, prec)] = (step, reset)
     return step, reset
 
 
@@ -133,17 +174,21 @@ class Env:
     NA = core.NA
 
     def __init__(self, n, sex="male", device="cpu", bank=None, bodies=None, seed=0, hit=1.0, inj=0.3, run=1.0,
-                 dr=1.0, track=1.0):
-        self.n = n; self.sex = sex
+                 dr=1.0, track=1.0, prec=None):
+        prec = prec or PREC
+        self.n = n; self.sex = sex; self.prec = prec
+        self.fdt = torch.float64 if prec == "f64" else torch.float32
         self.device = torch.device(device)
         self.cuda = self.device.type == "cuda"
         self.gen = torch.Generator(device=self.device); self.gen.manual_seed(seed)
         bank = bank if bank is not None else load_bank()
         bodies = bodies if bodies is not None else body_bank(sex)
         dev = self.device
-        f64 = dict(dtype=torch.float64, device=dev)
+        f64 = dict(dtype=self.fdt, device=dev)
         T = tables(bank, bodies)
-        self.T_t = tuple(torch.as_tensor(np.ascontiguousarray(a), device=dev) for a in T)
+        npf = np.float64 if prec == "f64" else np.float32
+        self.T_t = tuple(torch.as_tensor(np.ascontiguousarray(a.astype(npf) if a.dtype.kind == "f" else a), device=dev)
+                         for a in T)
         nst = sim.ST.shape[0]; nmn = sim.MN.shape[0]
         z = lambda *s: torch.zeros(*s, **f64)
         self.P = z(n, 19, 3); self.O = z(n, 19, 3); self.PEN = z(n, 19); self.IMa = z(n, 19); self.RADa = z(n, 19)
@@ -155,7 +200,7 @@ class Env:
         self.REW = z(n); self.DONE = z(n); self.INFO = z(n, 8)
         self.ACT = z(n, core.NA)
         self.MASK = torch.ones(n, dtype=torch.uint8, device=dev)
-        self._step, self._reset = compile_backend("cuda" if self.cuda else "cpu")
+        self._step, self._reset = compile_backend("cuda" if self.cuda else "cpu", prec)
         self.steps = 0
 
     # numba wants numpy (cpu) or __cuda_array_interface__ (gpu); torch tensors give both without copies
@@ -181,7 +226,7 @@ class Env:
                 self.G[k] = v
 
     def reset(self, mask=None):
-        torch.rand(self.R.shape, generator=self.gen, out=self.R, dtype=torch.float64)
+        torch.rand(self.R.shape, generator=self.gen, out=self.R, dtype=self.fdt)
         if mask is None:
             self.MASK.fill_(1)
         else:
@@ -193,12 +238,12 @@ class Env:
         # stagger episode clocks so resets don't come in waves
         if mask is None:
             self.F[:, core.F_T] = torch.floor(torch.rand(self.n, generator=self.gen, device=self.device,
-                                                         dtype=torch.float64) * core.EP_LEN * 0.9)
+                                                         dtype=self.fdt) * core.EP_LEN * 0.9)
         return self.OBS.float(), self.PRIV.float()
 
     def step(self, act):
-        self.ACT.copy_(act.to(torch.float64))
-        torch.rand(self.R.shape, generator=self.gen, out=self.R, dtype=torch.float64)
+        self.ACT.copy_(act.to(self.fdt))
+        torch.rand(self.R.shape, generator=self.gen, out=self.R, dtype=self.fdt)
         T = tuple(self._v(t) for t in self.T_t)
         args = [T] + self._args(["ACT", "P", "O", "PEN", "IMa", "RADa", "STL", "MNL", "LENS", "STR", "INJ", "PREV",
                                  "AP", "REF", "Iv", "F", "G", "R", "OBS", "OBS_LAST", "PRIV", "PRIV_LAST", "REW", "DONE", "INFO"])

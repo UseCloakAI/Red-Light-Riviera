@@ -5,12 +5,16 @@
     python3 train.py student --sex male --tier chromebook
     python3 train.py eval --out out
     python3 train.py all --smoke                           # 3-minute CPU check of every stage
+    python3 train.py all --smoke --lanes 2 --prec f32      # same, with the two-GPU layout and float32 physics
 
 Stages
   1. teacher (per sex): PPO, 8192 bodies x 32 decisions per update on the GPU sim, actor 512-512-256,
      critic sees privileged extras (friction, mass, solver passes, next hit). Curriculum: hits, injuries,
      run speed and randomization ramp up only while the bodies keep their feet and follow the clips.
-     The female teacher starts from the male one (same skills, different proportions).
+     One GPU: the female teacher starts from the male one (same skills, different proportions).
+     Two GPUs (Kaggle T4 x2): male and female run side by side from scratch, each on its own GPU, with
+     about 2.5x the teacher time each.
+Physics precision (--prec auto): float64 on P100-class GPUs, float32 on T4-class GPUs (tests/precision.py).
   2. student (per sex x tier): DAgger distillation of the teacher into small ReLU nets the browser can run,
      then int8 quantization-aware fine-tuning (per-row symmetric weights), so the shipped file is what was tested.
         mac         281-256-256-16   ~140k multiply-adds per decision, ~150 KB
@@ -43,8 +47,29 @@ TIERS = {"mac": [256, 256], "chromebook": [96, 96]}
 TEACHER = [512, 512, 256]
 
 
+LANE = os.environ.get("PI2_LANE", "")
+
+
 def log(*a):
-    print(time.strftime("%H:%M:%S"), *a, flush=True)
+    if LANE:
+        print(time.strftime("%H:%M:%S"), f"[{LANE}]", *a, flush=True)
+    else:
+        print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def pick_prec(device):
+    """float64 where the GPU has real fp64 units (P100, V100, A100, H100), float32 elsewhere (T4, L4, consumer
+    cards run fp64 at 1/32 to 1/64 speed). CPU keeps float64 so the tests stay bit-exact."""
+    if device != "cuda":
+        return "f64"
+    major, minor = torch.cuda.get_device_capability(0)
+    return "f64" if (major, minor) in ((6, 0), (7, 0), (8, 0), (9, 0)) else "f32"
+
+
+def n_lanes(a):
+    if a.lanes:
+        return a.lanes
+    return 2 if a.device == "cuda" and torch.cuda.device_count() >= 2 else 1
 
 
 # ---------------- nets ----------------
@@ -428,9 +453,44 @@ def gif(policy, sex, dev, bank, path, seconds=10):
 
 
 # ---------------- the whole run ----------------
+def run_lane(a, sex, out, bank):
+    """One sex start to finish on one GPU: teacher, then both students. Two GPUs run two lanes side by side."""
+    budget = a.hours * 60
+    mins = dict(t=1.5, s=0.35) if a.smoke else dict(t=0.72 * budget, s=0.10 * budget)
+    train_teacher(a, sex, mins["t"], out, bank=bank)
+    for tier in TIERS:
+        train_student(a, sex, tier, mins["s"], out, bank=bank)
+    log("lane", sex, "done")
+
+
+def run_all_lanes(a, out, bank):
+    import subprocess
+    t0 = time.time()
+    keep = ["--hours", str(a.hours), "--envs", str(a.envs), "--horizon", str(a.horizon), "--lr", str(a.lr),
+            "--gate-falls", str(a.gate_falls), "--gate-pose", str(a.gate_pose), "--seed", str(a.seed),
+            "--device", a.device, "--out", out, "--prec", a.prec] + (["--smoke"] if a.smoke else [])
+    procs = []
+    for i, sex in enumerate(("male", "female")):
+        env = dict(os.environ, PI2_LANE=sex)
+        if a.device == "cuda":
+            env["CUDA_VISIBLE_DEVICES"] = str(i)
+        procs.append(subprocess.Popen([sys.executable, "-u", os.path.abspath(__file__), "lane", "--sex", sex] + keep,
+                                      env=env))
+    log("training male on GPU 0 and female on GPU 1 side by side" if a.device == "cuda" else "two lanes on the CPU")
+    codes = [p.wait() for p in procs]
+    if any(codes):
+        log("a lane stopped with an error", codes, "- evaluating and packing what finished")
+    rep = run_eval(a, out, bank)
+    pack(out, bank)
+    log("all done in", round((time.time() - t0) / 3600, 2), "h")
+    return rep
+
+
 def run_all(a):
     out = a.out; os.makedirs(out, exist_ok=True)
     bank = backend.load_bank(os.path.join(out, "motion_bank.npz"))
+    if n_lanes(a) >= 2:
+        return run_all_lanes(a, out, bank)
     budget = a.hours * 60
     if a.smoke:
         mins = dict(tm=1.2, tf=0.8, s=0.35)
@@ -467,7 +527,7 @@ def pack(out, bank):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["all", "teacher", "student", "eval", "export"])
+    ap.add_argument("stage", choices=["all", "lane", "teacher", "student", "eval", "export"])
     ap.add_argument("--sex", default="male", choices=["male", "female"])
     ap.add_argument("--tier", default="chromebook", choices=list(TIERS))
     ap.add_argument("--hours", type=float, default=10.0)
@@ -481,16 +541,25 @@ def main():
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--out", default="out")
     ap.add_argument("--init", default=None)
+    ap.add_argument("--prec", default="auto", choices=["auto", "f64", "f32"],
+                    help="physics precision: auto = float64 on P100/V100/A100/H100, float32 on T4 and other GPUs")
+    ap.add_argument("--lanes", type=int, default=0, help="0 = auto: male and female side by side on 2 GPUs")
     ap.add_argument("--smoke", action="store_true", help="tiny CPU run of every stage (minutes, not hours)")
     a = ap.parse_args()
     if a.smoke:
         a.envs = min(a.envs, 256); a.horizon = 16
     torch.manual_seed(a.seed); np.random.seed(a.seed)
     os.makedirs(a.out, exist_ok=True)
-    log("device", a.device, torch.cuda.get_device_name(0) if a.device == "cuda" else f"{os.cpu_count()} CPUs")
+    if a.prec == "auto":
+        a.prec = pick_prec(a.device)
+    backend.PREC = a.prec
+    log("device", a.device, torch.cuda.get_device_name(0) if a.device == "cuda" else f"{os.cpu_count()} CPUs",
+        "| physics", "float64" if a.prec == "f64" else "float32")
     bank = backend.load_bank(os.path.join(a.out, "motion_bank.npz"))
     if a.stage == "all":
         run_all(a)
+    elif a.stage == "lane":
+        run_lane(a, a.sex, a.out, bank)
     elif a.stage == "teacher":
         train_teacher(a, a.sex, a.minutes, a.out, init=a.init, bank=bank)
     elif a.stage == "student":

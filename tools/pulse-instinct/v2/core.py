@@ -203,15 +203,15 @@ def muscles(P, O, IMv, act, strength, ni, F, e, mode):
             O[c, 0] -= dvx * wc / wt; O[c, 1] -= dvy * wc / wt; O[c, 2] -= dvz * wc / wt
             O[a, 0] += dvx * wa / wt; O[a, 1] += dvy * wa / wt; O[a, 2] += dvz * wa / wt
             continue
-        al = 1.0 - (1.0 - kp) ** (1.0 / ni)
+        al = 1.0 - (1.0 - kp) ** (1.0 / float(ni))
         Dx = ex * al; Dy = ey * al; Dz = ez * al
         Dm = math.sqrt(Dx * Dx + Dy * Dy + Dz * Dz)
-        cap = fmax * wt * H * H / ni
+        cap = fmax * wt * H * H / float(ni)
         if Dm > cap:
             sc = cap / Dm; Dx *= sc; Dy *= sc; Dz *= sc; Dm = cap
-        full = MU_F[mi, 6] * wt * H * H / ni
+        full = MU_F[mi, 6] * wt * H * H / float(ni)
         if full > 0:
-            eff += (Dm / full) ** 2 / ni
+            eff += (Dm / full) ** 2 / float(ni)
         P[c, 0] += Dx * wc / wt; P[c, 1] += Dy * wc / wt; P[c, 2] += Dz * wc / wt
         P[a, 0] -= Dx * wa / wt; P[a, 1] -= Dy * wa / wt; P[a, 2] -= Dz * wa / wt
     F[e, F_EFF] += eff
@@ -263,26 +263,26 @@ def impulse(P, O, IMv, px, py, pz, dx, dy, dz, force, zone):
             if idx < 0:
                 break
             mult = 1.15 if k == 0 else 0.65
-            s = force * mult * min(1.6, math.sqrt(IMv[idx] * 4))
+            s = force * mult * min(1.6, math.sqrt(IMv[idx] * 4.0))
             kick(O, idx, dx * s, dy * s, dz * s)
     for i in range(NP):
         d = math.sqrt((P[i, 0] - px) ** 2 + (P[i, 1] - py) ** 2 + (P[i, 2] - pz) ** 2)
         k = max(0.0, 1.0 - d / 0.68)
         if k > 0:
-            s = force * k * (0.55 if hasz else 1.0) * min(1.6, math.sqrt(IMv[i] * 4))
+            s = force * k * (0.55 if hasz else 1.0) * min(1.6, math.sqrt(IMv[i] * 4.0))
             kick(O, i, dx * s, dy * s, dz * s)
 
 
 # ---------------- the clip as a target ----------------
 def clip_dir(T, c, ph, s, a):
     """Segment s direction component a of clip c at fractional frame ph (looping, linear)."""
-    n = T[4][c]; f0 = int(math.floor(ph)) % n; f1 = (f0 + 1) % n; w = ph - math.floor(ph)
+    n = T[4][c]; f0 = int(math.floor(ph)) % n; f1 = (f0 + 1) % n; w = ph - float(math.floor(ph))
     b = T[3][c]
     return T[0][b + f0, s, a] * (1.0 - w) + T[0][b + f1, s, a] * w
 
 
 def clip_val(T, c, ph, arr_kind, k):
-    n = T[4][c]; f0 = int(math.floor(ph)) % n; f1 = (f0 + 1) % n; w = ph - math.floor(ph)
+    n = T[4][c]; f0 = int(math.floor(ph)) % n; f1 = (f0 + 1) % n; w = ph - float(math.floor(ph))
     b = T[3][c]
     if arr_kind == 0:
         return T[2][b + f0] * (1.0 - w) + T[2][b + f1] * w
@@ -303,9 +303,9 @@ def ref_pose(T, Iv, F, LENS, RADv, e, dt, OUT, slot):
     for s in range(NS):
         x = clip_dir(T, c1, ph1, s, 0); y = clip_dir(T, c1, ph1, s, 1); z = clip_dir(T, c1, ph1, s, 2)
         if w2 > 0:
-            x = x * (1 - w2) + clip_dir(T, c2, ph2, s, 0) * w2
-            y = y * (1 - w2) + clip_dir(T, c2, ph2, s, 1) * w2
-            z = z * (1 - w2) + clip_dir(T, c2, ph2, s, 2) * w2
+            x = x * (1.0 - w2) + clip_dir(T, c2, ph2, s, 0) * w2
+            y = y * (1.0 - w2) + clip_dir(T, c2, ph2, s, 1) * w2
+            z = z * (1.0 - w2) + clip_dir(T, c2, ph2, s, 2) * w2
         x, y, z = norm3(x, y, z, 0.0, 1.0, 0.0)
         wx = x * cy + z * sy; wz = -x * sy + z * cy       # facing +z rotated to the heading
         a = SEG[s, 0]; b = SEG[s, 1]; L = LENS[s]
@@ -324,7 +324,7 @@ def ref_act(T, Iv, F, e, k):
     c1 = Iv[e, I_CLIP]; c2 = Iv[e, I_CLIP2]; w2 = F[e, F_BLEND]
     v = clip_val(T, c1, F[e, F_PH], 1, k)
     if w2 > 0:
-        v = v * (1 - w2) + clip_val(T, c2, F[e, F_PH2], 1, k) * w2
+        v = v * (1.0 - w2) + clip_val(T, c2, F[e, F_PH2], 1, k) * w2
     return v
 
 
@@ -380,7 +380,7 @@ def observe(T, P, O, pen, STR, PREV, REF, Iv, F, e, out, priv):
     out[k] = F[e, F_REC]; k += 1
     out[k] = F[e, F_HGT] - 1.75; out[k + 1] = F[e, F_HIP0] - 0.98; k += 2
     # privileged (critic only)
-    priv[0] = F[e, F_FRIC] - 1.0; priv[1] = F[e, F_MSC] - 1.0; priv[2] = Iv[e, I_NI] / 8.0
+    priv[0] = F[e, F_FRIC] - 1.0; priv[1] = F[e, F_MSC] - 1.0; priv[2] = float(Iv[e, I_NI]) / 8.0
     priv[3] = min(3.0, F[e, F_HIT]); priv[4] = F[e, F_SPEED] / 5.0; priv[5] = F[e, F_ERRT]
 
 
@@ -410,10 +410,10 @@ def command(T, Iv, F, G, R, e, kr, first):
     else:
         ts = 0.9 + 0.2 * R[e, kr + 1]
     rate = T[5][c] / 30.0 * ts
-    ph = R[e, kr + 2] * T[4][c]
+    ph = R[e, kr + 2] * float(T[4][c])
     # walk <-> run keep their phase (player.js syncs the two)
     if not first and T[6][old] > 0 and spd > 0:
-        ph = (oph / T[4][old]) * T[4][c]
+        ph = (oph / float(T[4][old])) * float(T[4][c])
     if first:
         Iv[e, I_CLIP2] = c; F[e, F_BLEND] = 0.0; F[e, F_PH2] = ph; F[e, F_RATE2] = rate
     else:
@@ -426,7 +426,7 @@ def command(T, Iv, F, G, R, e, kr, first):
 # ---------------- reset (reference state init) ----------------
 def reset(T, P, O, IMv, RADv, stl, mnl, LENS, STR, INJ, PREV, REF, Iv, F, G, R, e):
     nb = T[10].shape[0]
-    b = min(nb - 1, int(R[e, 0] * nb)); Iv[e, I_BODY] = b
+    b = min(nb - 1, int(R[e, 0] * float(nb))); Iv[e, I_BODY] = b
     for s in range(stl.shape[0]):
         stl[s] = T[8][b, s]
     for s in range(mnl.shape[0]):
@@ -448,7 +448,7 @@ def reset(T, P, O, IMv, RADv, stl, mnl, LENS, STR, INJ, PREV, REF, Iv, F, G, R, 
         INJ[g] = 0.0
     F[e, F_PAIN] = 0.0; F[e, F_BLOOD] = 0.0
     if R[e, 12] < G[G_INJ]:
-        g = min(NG - 1, int(R[e, 13] * NG))
+        g = min(NG - 1, int(R[e, 13] * float(NG)))
         INJ[g] = 0.25 + 0.5 * R[e, 14]
         F[e, F_PAIN] = R[e, 15]
         F[e, F_BLOOD] = 0.6 * R[e, 16] if R[e, 17] < 0.5 else 0.0
@@ -493,7 +493,7 @@ def env_step(T, e, ACT, P, O, PEN, IMa, RADa, STL, MNL, LENS, STR, INJ, PREV, AP
     F[e, F_HIT] -= DT
     if F[e, F_HIT] <= 0 and G[G_HIT] > 0:
         F[e, F_HIT] = 0.6 - 2.4 * math.log(max(1e-6, R[e, 34]))
-        zone = min(7, int(R[e, 35] * 8))
+        zone = min(7, int(R[e, 35] * 8.0))
         ip = ZN[zone, 0]
         ang = R[e, 36] * 6.283185307
         dx = math.cos(ang); dz = math.sin(ang); dy = R[e, 37] * 0.45 - 0.2
@@ -568,7 +568,7 @@ def env_step(T, e, ACT, P, O, PEN, IMa, RADa, STL, MNL, LENS, STR, INJ, PREV, AP
     for k in range(NA):
         da += (ACT[e, k] - prev[k]) ** 2
         res += prev[k] * prev[k]
-    r = (1.0 - 0.7 * rec) * imit + 0.7 * rec * keep - 0.01 * F[e, F_EFF] / SUB - 0.05 * da / NA - 0.02 * res / NA
+    r = (1.0 - 0.7 * rec) * imit + 0.7 * rec * keep - 0.01 * F[e, F_EFF] / float(SUB) - 0.05 * da / float(NA) - 0.02 * res / float(NA)
     # ---- down? off the clip too long? ----
     fell = False
     for q in range(7):
@@ -588,17 +588,17 @@ def env_step(T, e, ACT, P, O, PEN, IMa, RADa, STL, MNL, LENS, STR, INJ, PREV, AP
     t = F[e, F_T]
     INFO[e, 0] = 1.0 if fell else 0.0
     INFO[e, 1] = 1.0 if (t >= EP_LEN and not fell and not lost) else 0.0
-    INFO[e, 2] = r_pose; INFO[e, 3] = r_vel; INFO[e, 4] = F[e, F_EFF] / SUB
+    INFO[e, 2] = r_pose; INFO[e, 3] = r_vel; INFO[e, 4] = F[e, F_EFF] / float(SUB)
     INFO[e, 5] = 1.0 if lost else 0.0; INFO[e, 6] = perr; INFO[e, 7] = float(Iv[e, I_CLIP])
     REW[e] = 0.0 if (fell or lost) else r
     DONE[e] = 1.0 if (fell or lost or t >= EP_LEN) else 0.0
     if DONE[e] > 0:
         ref_pose(T, Iv, F, LENS[e], RADv, e, DT, REFe, 1)
-        ref_pose(T, Iv, F, LENS[e], RADv, e, 4 * DT, REFe, 2)
+        ref_pose(T, Iv, F, LENS[e], RADv, e, 4.0 * DT, REFe, 2)
         observe(T, Pe, Oe, pen, STR[e], prev, REFe, Iv, F, e, OBS_LAST[e], PRIV_LAST[e])
         reset(T, Pe, Oe, IMv, RADv, STL[e], MNL[e], LENS[e], STR[e], INJ[e], prev, REFe, Iv, F, G, R, e)
     ref_pose(T, Iv, F, LENS[e], RADv, e, DT, REFe, 1)
-    ref_pose(T, Iv, F, LENS[e], RADv, e, 4 * DT, REFe, 2)
+    ref_pose(T, Iv, F, LENS[e], RADv, e, 4.0 * DT, REFe, 2)
     observe(T, Pe, Oe, pen, STR[e], prev, REFe, Iv, F, e, OBS[e], PRIV[e])
 
 
@@ -607,7 +607,7 @@ def env_reset(T, e, P, O, PEN, IMa, RADa, STL, MNL, LENS, STR, INJ, PREV, REF, I
     for i in range(NP):
         PEN[e, i] = 0.0
     ref_pose(T, Iv, F, LENS[e], RADa[e], e, DT, REF[e], 1)
-    ref_pose(T, Iv, F, LENS[e], RADa[e], e, 4 * DT, REF[e], 2)
+    ref_pose(T, Iv, F, LENS[e], RADa[e], e, 4.0 * DT, REF[e], 2)
     observe(T, P[e], O[e], PEN[e], STR[e], PREV[e], REF[e], Iv, F, e, OBS[e], PRIV[e])
 
 
