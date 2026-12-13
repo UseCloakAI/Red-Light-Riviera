@@ -325,7 +325,8 @@ export class Travel {
       F.zoom = isLand ? 0.82 : 0.95;
       F.streak = up ? 0.95 : -0.95;
       // critically damped optical lens pulse: clean barrel/pincushion punch that glides monotonically back to rest
-      F.lensV = isLand ? -9.5 : (up ? 11.0 + k * 1.1 : -(9.8 + (2 - k) * 0.9));
+      // the climb cuts now punch the same barrel warp as the descent cuts (it used to kick the other way, which the zoom compensation mostly hid)
+      F.lensV = isLand ? -9.5 : (up ? -(9.8 + k * 0.9) : -(9.8 + (2 - k) * 0.9));
       F.rollV = (k % 2 ? -1 : 1) * (isLand ? 0.12 : 0.20) * shMul;
       F.shake = (isLand ? 0.36 : 0.44) * shMul;
       F.pre = 0;
