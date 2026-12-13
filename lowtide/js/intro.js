@@ -480,7 +480,7 @@
   setInterval(function () { if (state === "pause" && tab === 3 && window.LT_PAD && LT_PAD.paired) renderSettings(); }, 1000);   // live stream stats
   function onLock(locked) {
     if (locked) { clickToPlay(false); return; }
-    if (state === "game") openPause(0);   // Esc releases the mouse: that's the pause button
+    if (state === "game") openPause("hub");   // Esc releases the mouse: that's the pause button
   }
   $(".clickplay").addEventListener("click", function (e) { e.stopPropagation(); fullscreen(); if (GAME) GAME.lock(); });
   $("#gl").addEventListener("click", function () { if (GAME && state === "game") GAME.lock(); });
@@ -535,27 +535,75 @@
   var ludoPaused = false;
   addEventListener("message", function (e) {
     if (e.source !== window.parent || !e.data) return;
-    if (e.data.ludo === "pause") { if (state === "game") { ludoPaused = true; openPause(0); } }
+    if (e.data.ludo === "pause") { if (state === "game") { ludoPaused = true; openPause("hub"); } }
     else if (e.data.ludo === "resume") { if (ludoPaused && state === "pause") closePause(); ludoPaused = false; }
   });
 
-  /* ---- pause ---- */
-  var pauseT = 0, pauseAnim = null;
+  /* ---- pause (GTA 6-structured Hub + Full-Bleed Map + Sunset-Dusk Settings) ---- */
+  var pauseT = 0, pauseAnim = null, pauseMode = "hub", pauseFromHub = false, hubSel = 0;
+  var hubAll = $$(".p-hub-list li");
+  function hubVisible() {
+    var ig = ingame();
+    return hubAll.filter(function (li) { return ig || !li.classList.contains("only-ingame"); });
+  }
+  function setHubSel(i, quiet) {
+    var vis = hubVisible(); if (!vis.length) return;
+    hubSel = (i + vis.length) % vis.length;
+    hubAll.forEach(function (li) { li.classList.remove("sel"); });
+    vis[hubSel].classList.add("sel");
+    if (!quiet) LT.ui.move();
+  }
+  function activateHub() {
+    var vis = hubVisible(), li = vis[hubSel]; if (!li) return;
+    var act = li.dataset.hub;
+    if (act === "resume") { closePause(); return; }
+    pauseFromHub = true;
+    LT.ui.select();
+    enterPanel(+act, true);
+  }
+  function showHub(quiet) {
+    pauseMode = "hub";
+    stopPauseView();
+    el.pause.classList.add("mode-hub");
+    el.pause.classList.remove("mode-panel");
+    setHubSel(hubSel, true);
+    header();
+    if (!quiet) LT.ui.back();
+  }
+  function enterPanel(i, quiet, instant) {
+    pauseMode = "panel";
+    el.pause.classList.remove("mode-hub");
+    el.pause.classList.add("mode-panel");
+    setTab(i, quiet, instant);
+  }
   function openPause(t) {
-    if (state === "pause") { setTab(t); return; }
+    var wantHub = (t === "hub" || t === undefined || t === null);
+    if (state === "pause") {
+      if (wantHub) showHub(true);
+      else enterPanel(+t);
+      return;
+    }
     if (base === "game" && GAME && GAME.traveling) return;
     if (pauseAnim) { pauseAnim.cancel(); pauseAnim = null; }
     state = "pause"; show("pause"); LT.ui.select(); LT.pause(true);
     el.pause.classList.toggle("ingame", base === "game");
     if (base === "game") GAME.pause();
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
-    var s0 = cueNow();
-    play(el.pause, [{ opacity: 0 }, { opacity: 1 }], 280, s0, E.out);
-    play(el.ptop, [{ opacity: 0, transform: "translateY(-16px)" }, { opacity: 1, transform: "none" }], 520, s0 + 0.04, E.out);
-    play(el.pbody, [{ opacity: 0, transform: "translateY(22px)" }, { opacity: 1, transform: "none" }], 580, s0 + 0.12, E.out);
     MV.pick = null; MV.hover = null; MV.zoom = 1; MV.cx = MV.cz = null;
-    tab = t; refresh(); setTab(t, true, true);
-    clearInterval(pauseT); pauseT = setInterval(function () { if (state === "pause") { header(); if (tab === 0) ftInfo(); } }, 500);
+    pauseFromHub = wantHub;
+    hubSel = 0;
+    var s0 = cueNow();
+    play(el.pause, [{ opacity: 0 }, { opacity: 1 }], 240, s0, E.out);
+    if (wantHub) {
+      showHub(true);
+      play($(".p-hub"), [{ opacity: 0, transform: "translateX(-24px)" }, { opacity: 1, transform: "none" }], 360, s0 + 0.02, E.out);
+    } else {
+      tab = +t;
+      enterPanel(+t, true, true);
+      play(el.ptop, [{ opacity: 0, transform: "translateY(-14px)" }, { opacity: 1, transform: "none" }], 380, s0 + 0.03, E.out);
+      play(el.pbody, [{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], 420, s0 + 0.06, E.out);
+    }
+    clearInterval(pauseT); pauseT = setInterval(function () { if (state === "pause") { header(); if (pauseMode === "panel" && tab === 0) ftInfo(); } }, 500);
   }
   var pauseViewMod = null;
   function stopPauseView() { if (pauseViewMod && pauseViewMod.hidePausePlayer) pauseViewMod.hidePausePlayer(); }
@@ -576,13 +624,16 @@
   function setTab(i, quiet, instant) {
     var dir = i === tab ? 0 : (i > tab ? 1 : -1);
     tab = (i + tabs.length) % tabs.length;
+    el.pause.dataset.tab = String(tab);
     tabs.forEach(function (b, k) { b.classList.toggle("sel", k === tab); });
     panels.forEach(function (p, k) { p.classList.toggle("on", k === tab); });
     var b = tabs[tab];
-    if (instant) el.ink.style.transition = "none";
-    el.ink.style.transform = "translateX(" + b.offsetLeft + "px) scaleX(" + b.offsetWidth + ")";
-    if (instant) { void el.ink.offsetWidth; el.ink.style.transition = ""; }
-    if (dir) play(panels[tab], [{ opacity: 0, transform: "translateX(" + dir * 28 + "px)" }, { opacity: 1, transform: "none" }], 360, cueNow(), E.out, "none");
+    if (b) {
+      if (instant) el.ink.style.transition = "none";
+      el.ink.style.transform = "translateX(" + b.offsetLeft + "px) scaleX(" + b.offsetWidth + ")";
+      if (instant) { void el.ink.offsetWidth; el.ink.style.transition = ""; }
+    }
+    if (dir) play(panels[tab], [{ opacity: 0, transform: "translateX(" + dir * 22 + "px)" }, { opacity: 1, transform: "none" }], 300, cueNow(), E.out, "none");
     if (!quiet) LT.ui.tab();
     refresh();
   }
@@ -591,22 +642,70 @@
   function header() {
     if (!ingame()) return; var h = GAME.header();
     $(".p-area").textContent = h.area; $(".p-clock").textContent = h.clock; $(".p-cash").textContent = h.cash;
+    var ha = $(".p-hub-area"), hc = $(".p-hub-clock"), hm = $(".p-hub-cash"), mc = $(".map-cash-val");
+    if (ha) ha.textContent = h.area;
+    if (hc) hc.textContent = h.clock;
+    if (hm) hm.textContent = h.cash;
+    if (mc) mc.textContent = h.cash;
   }
   function refresh() {
     header();
-    if (tab !== 2) stopPauseView();
+    if (pauseMode !== "panel" || tab !== 2) stopPauseView();
+    if (pauseMode !== "panel") return;
     if (tab === 0) mapDraw();
     else if (tab === 1) renderBrief();
     else if (tab === 2) renderStats();
     else if (tab === 3) renderSettings();
     else if (tab === 4) renderGame();
   }
+  hubAll.forEach(function (li) {
+    li.addEventListener("mouseenter", function () {
+      if (state !== "pause" || pauseMode !== "hub") return;
+      var vis = hubVisible(), idx = vis.indexOf(li);
+      if (idx >= 0 && idx !== hubSel) setHubSel(idx);
+    });
+    li.addEventListener("click", function () {
+      if (state !== "pause" || pauseMode !== "hub") return;
+      var vis = hubVisible(), idx = vis.indexOf(li);
+      if (idx >= 0) { setHubSel(idx, true); activateHub(); }
+    });
+  });
+  var backHubBtn = $(".p-back-hub");
+  if (backHubBtn) backHubBtn.addEventListener("click", function () {
+    if (state === "pause") showHub();
+  });
 
   /* map + fast travel: click to set a point (it snaps to the nearest street if you pick a roof), wheel to zoom, drag to pan */
   var MV = { zoom: 1, cx: null, cz: null, pick: null, hover: null, T: null }, drag = null, pmap = $(".pmap");
   var ft = { where: $(".ft-where"), note: $(".ft-note"), go: $(".ft-go"), cool: $(".ft-cool") };
+  var mapStage = $(".map-stage"), mapTiltBtn = $(".map-tilt-btn"), mapCenterBtn = $(".map-center-btn"), mapExitBtn = $(".map-exit-btn");
+  var mapTilted = false;
+  function setMapTilt(on) {
+    mapTilted = !!on;
+    if (mapStage) mapStage.classList.toggle("tilt3d", mapTilted);
+    if (mapTiltBtn) {
+      mapTiltBtn.classList.toggle("on", mapTilted);
+      var sp = mapTiltBtn.querySelector("span");
+      if (sp) sp.textContent = mapTilted ? "2D VIEW" : "3D VIEW";
+    }
+  }
+  function mapRecenter() {
+    MV.zoom = 1; MV.cx = MV.cz = null;
+    LT.ui.move();
+    mapDraw();
+  }
+  if (mapTiltBtn) mapTiltBtn.addEventListener("click", function () { setMapTilt(!mapTilted); LT.ui.tab(); });
+  if (mapCenterBtn) mapCenterBtn.addEventListener("click", mapRecenter);
+  if (mapExitBtn) mapExitBtn.addEventListener("click", function () { closePause(); });
   function mapDraw() {
-    if (!ingame()) return; MV.T = GAME.drawMap(pmap.getContext("2d"), pmap.width, pmap.height, MV);
+    if (!ingame()) return;
+    var r = pmap.getBoundingClientRect();
+    if (r.width > 100 && r.height > 100) {
+      var dpr = Math.min(window.devicePixelRatio || 1, document.body.classList.contains("low-ui") ? 1 : 1.5);
+      var tw = Math.min(1600, Math.round(r.width * dpr)), th = Math.min(960, Math.round(r.height * dpr));
+      if (Math.abs(pmap.width - tw) > 12 || Math.abs(pmap.height - th) > 12) { pmap.width = tw; pmap.height = th; }
+    }
+    MV.T = GAME.drawMap(pmap.getContext("2d"), pmap.width, pmap.height, MV);
     if (MV.cursor) MV.hover = MV.T.toWorld(MV.cursor[0], MV.cursor[1]);
     ftInfo();
   }
@@ -623,7 +722,7 @@
   var mapRaf = 0;
   function mapSchedule() { if (mapRaf) return; mapRaf = requestAnimationFrame(function () { mapRaf = 0; mapDraw(); }); }
   addEventListener("mousemove", function (e) {
-    if (state !== "pause" || tab !== 0 || !MV.T) return;
+    if (state !== "pause" || pauseMode !== "panel" || tab !== 0 || !MV.T) return;
     if (e.isTrusted && MV.cursor && Math.abs(e.movementX) + Math.abs(e.movementY) > 6) MV.cursor = null;   // the mouse takes the map back
     else if (MV.cursor) return;
     var p = evPos(e);
@@ -635,7 +734,7 @@
   });
   addEventListener("mouseup", function (e) {
     if (!drag) return; var d = drag; drag = null; pmap.classList.remove("drag");
-    if (d.moved || e.target !== pmap || state !== "pause" || !ingame()) return;
+    if (d.moved || e.target !== pmap || state !== "pause" || pauseMode !== "panel" || !ingame()) return;
     var p = evPos(e), w = MV.T.toWorld(p[0], p[1]);
     MV.pick = GAME.travelCheck(w.x, w.z); if (MV.pick.ok) LT.ui.move(); else LT.sfx.dry && LT.sfx.dry(); mapDraw();
   });
@@ -662,7 +761,7 @@
   }
   function padNudge(dx, dy) { var c = padCursor(); c[0] = Math.max(0, Math.min(pmap.width, c[0] + dx)); c[1] = Math.max(0, Math.min(pmap.height, c[1] + dy)); mapDraw(); }
   if (window.LT_PAD) LT_PAD.menuStick = function (s, dt) {
-    if (state !== "pause" || tab !== 0 || !ingame() || !MV.T) return false;
+    if (state !== "pause" || pauseMode !== "panel" || tab !== 0 || !ingame() || !MV.T) return false;
     var cur = Math.hypot(s.lx, s.ly), pan = Math.hypot(s.rx, s.ry), zk = s.r2 - s.l2;
     if (!cur && !pan && Math.abs(zk) < 0.08) return true;
     var c = padCursor(), T = MV.T, edge = 36;
@@ -721,69 +820,121 @@
       } else {
         import(new URL("game/pauseview.js?v=dev", document.baseURI).href).then(function (m) {
           pauseViewMod = m;
-          if (state === "pause" && tab === 2) m.showPausePlayer(mount, charP);
+          if (state === "pause" && pauseMode === "panel" && tab === 2) m.showPausePlayer(mount, charP);
         }).catch(function (e) { console.warn("Pause 3D view failed", e); });
       }
     }
   }
 
-  /* settings: everything here is live and saved */
+  /* settings: everything here is live and saved, organized by category */
   var SROWS = [
-    { k: "master", label: "Master volume", min: 0, max: 100, step: 10, bar: true },
-    { k: "music", label: "Music", min: 0, max: 100, step: 10, bar: true },
-    { k: "sfx", label: "Sound effects", min: 0, max: 100, step: 10, bar: true },
-    { k: "voices", label: "Voices", min: 0, max: 100, step: 10, bar: true },
-    { k: "sens", label: "Mouse sensitivity", min: 20, max: 300, step: 10, fmt: function (v) { return (v / 100).toFixed(1) + "x"; } },
-    { k: "aimMode", label: "Targeting mode", choice: [["full", "Assisted Aim - Full"], ["partial", "Assisted Aim - Partial"], ["free_assist", "Free Aim - Assisted"], ["free", "Free Aim"]], note: "Full & Partial lock onto targets; nudge mouse up for headshots, Z/C or swipe to switch" },
-    { k: "aimStrength", label: "Lock-on strength", min: 20, max: 100, step: 10, fmt: function (v) { return v + "%"; } },
-    { k: "aimZone", label: "Lock-on zone", choice: [["chest", "Center Mass"], ["head", "Head"], ["limb", "Limbs"]] },
-    { k: "invert", label: "Invert look", bool: true },
-    { k: "fov", label: "Field of view", min: 55, max: 95, step: 5, fmt: function (v) { return v + "°"; } },
-    { k: "shake", label: "Camera shake", bool: true },
-    { k: "motionBlur", label: "Motion blur", bool: true, note: "Slight directional & speed blur when turning fast or sprinting" },
-    { k: "subtitles", label: "Subtitles", bool: true },
-    { k: "gore", label: "Gore", choice: [["full", "Full"], ["medium", "Medium"], ["low", "Low"], ["confetti", "Confetti"], ["none", "None"]], note: "Full: as real as it gets. Medium: blood only. Low: wounds, little blood. Confetti: a party (and toy weapons). None: nothing" },
-    { k: "language", label: "Strong language", choice: [["on", "On"], ["off", "Off"]], note: "On: people on the street curse like real people (no slurs, ever). Off: the same lines, cleaned up" },
-    { k: "police", label: "Police", choice: [["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"]], note: "Easy: slower to spot, slower radio, looser aim. Normal: balanced Rockstar chase. Hard: sharp vision, aggressive PIT/box-in, lethal squads" },
-    { k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High Performance"], ["low", "Low (Chromebook)"], ["verylow", "Very Low"]], note: "High Performance: full squad sizes, 60 FPS native res for Chrome on Mac & desktop GPUs. Low / Very Low: Chromebook-tuned budgets & 30 FPS fallback" },
-    { k: "ragdoll", label: "Ragdolls", choice: [["on", "LGE: Pulse Reflex"], ["light", "LGE: Pulse Instinct Light"], ["off", "Classic"]], note: "LGE: Pulse Instinct Light (beta): a trained neural brain keeps people on their feet when they get hit, then Pulse Reflex takes the fall. LGE: Pulse Reflex (Ludo Games Engine): people fight to stay on their feet, stumble, brace, grab, limp and hold their wounds. Follows Graphics quality. Classic: plain ragdolls" },
-    { k: "ps1", label: "PS1 look", bool: true, note: "Crisp nearest-neighbour PS1 textures & retro shading (zero screen gridlines or wobble)" },
-    { k: "fps", label: "Show FPS", bool: true },
-    { act: "pad", label: function () { var s = window.LT_PAD ? LT_PAD.state() : null; return !s ? "Controller" : s.paired ? "DualSense paired" : "Pair a DualSense"; },
-      note: function () { var s = window.LT_PAD ? LT_PAD.state() : null; if (!s) return ""; if (s.paired) return (s.bt ? "Bluetooth" : "USB") + ": " + (s.hd ? "HD haptics" : "rumble emulation") + ", adaptive triggers, light bar. Click to pair another";
-        return (s.kind !== "none" ? s.name + " connected. " : "Xbox and other pads work as they are. ") + (s.webhid ? "Click (or press Enter on the keyboard) to unlock HD haptics, adaptive triggers and the light bar" : "DualSense extras need Chrome or Edge"); } },
-    { k: "padSens", label: "Controller look speed", min: 30, max: 300, step: 10, fmt: function (v) { return (v / 100).toFixed(1) + "x"; } },
-    { k: "padHaptics", label: "Controller vibration", min: 0, max: 150, step: 10, fmt: function (v) { return v ? v + "%" : "Off"; } },
-    { k: "padTriggers", label: "Adaptive triggers", bool: true, note: "DualSense trigger resistance; trigger rumble on Xbox pads" },
-    { k: "padLight", label: "Controller light bar", bool: true, note: "Health, the heartbeat and your wanted level, on the DualSense" },
-    { k: "padHD", label: "HD haptics", bool: true, note: "Experimental, DualSense over Bluetooth: streams real haptic waveforms (footsteps, road texture). Off uses rumble emulation" },
-    { k: "padHDFmt", label: "HD haptics signal", choice: [["u8", "Type A"], ["s8", "Type B"]], note: "The two signal types the reverse-engineered format might use. If HD haptics feel weak, patchy or dead, switch this, then test" },
-    { act: "padusb", label: function () { return window.LT_PAD && LT_PAD.state().usb ? "HD haptics over USB: on" : "HD haptics over USB"; },
-      note: "Best quality, and the way to get HD haptics on a Mac: connect the DualSense with a USB cable, then click. Chrome asks for the microphone once so it can see the DualSense's sound channels; nothing is recorded" },
-    { act: "padtest", label: "Test HD haptics", note: function () { var P = window.LT_PAD, s = P && P.paired ? P.stats() : null; if (P && P.state().usb) return "Plays left, right, left, through the USB haptic channels (audio " + P.usbInfo() + ")"; return s ? (s.starved ? "The link couldn't keep up, so it's on rumble emulation. Click to retry. " : "Plays left, right, left. ") + "Stream: " + s.rate + " packets a second (about 94 is right), " + s.lat + " ms a write, queue " + s.cap + ", " + s.dropped + " dropped, " + s.late + " late, " + s.stuck + " stuck, " + s.err + " errors" : "Pair a DualSense over Bluetooth, or plug it in and turn on HD haptics over USB"; } },
-    { act: "tips", label: "Show tips again" },
-    { act: "reset", label: "Restore defaults" }
-  ], ssel = 0;
+    { cat: "audio", k: "master", label: "Master volume", min: 0, max: 100, step: 10, bar: true, note: "Overall output level for music, voices, and world sound." },
+    { cat: "audio", k: "music", label: "Music", min: 0, max: 100, step: 10, bar: true, note: "Radio stations, score, and menu soundtrack volume." },
+    { cat: "audio", k: "sfx", label: "Sound effects", min: 0, max: 100, step: 10, bar: true, note: "Vehicles, weapons, ambience, and interface cues." },
+    { cat: "audio", k: "voices", label: "Voices", min: 0, max: 100, step: 10, bar: true, note: "Dialogue, street chatter, and police dispatch." },
+
+    { cat: "gameplay", k: "sens", label: "Mouse sensitivity", min: 20, max: 300, step: 10, fmt: function (v) { return (v / 100).toFixed(1) + "x"; }, note: "Camera and aiming speed when playing with a mouse." },
+    { cat: "gameplay", k: "aimMode", label: "Targeting mode", choice: [["full", "Assisted Aim - Full"], ["partial", "Assisted Aim - Partial"], ["free_assist", "Free Aim - Assisted"], ["free", "Free Aim"]], note: "Full & Partial lock onto targets; nudge mouse up for headshots, Z/C or swipe to switch." },
+    { cat: "gameplay", k: "aimStrength", label: "Lock-on strength", min: 20, max: 100, step: 10, fmt: function (v) { return v + "%"; }, note: "How strongly assisted aim tracks moving targets." },
+    { cat: "gameplay", k: "aimZone", label: "Lock-on zone", choice: [["chest", "Center Mass"], ["head", "Head"], ["limb", "Limbs"]], note: "Default body region targeted when locking on." },
+    { cat: "gameplay", k: "invert", label: "Invert look", bool: true, note: "Flips vertical camera pitch for mouse and controller." },
+    { cat: "gameplay", k: "subtitles", label: "Subtitles", bool: true, note: "Show spoken dialogue and police broadcasts on screen." },
+    { cat: "gameplay", k: "gore", label: "Gore", choice: [["full", "Full"], ["medium", "Medium"], ["low", "Low"], ["confetti", "Confetti"], ["none", "None"]], note: "Full: as real as it gets. Medium: blood only. Low: wounds, little blood. Confetti: a party (and toy weapons). None: nothing." },
+    { cat: "gameplay", k: "language", label: "Strong language", choice: [["on", "On"], ["off", "Off"]], note: "On: people on the street curse like real people (no slurs, ever). Off: the same lines, cleaned up." },
+    { cat: "gameplay", k: "police", label: "Police", choice: [["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"]], note: "Easy: slower to spot, slower radio, looser aim. Normal: balanced chase. Hard: sharp vision, aggressive PIT/box-in, lethal squads." },
+    { cat: "gameplay", act: "tips", label: "Show tips again", actLabel: "Reset", note: "Re-enable contextual gameplay tutorials and hints." },
+
+    { cat: "display", k: "fov", label: "Field of view", min: 55, max: 95, step: 5, fmt: function (v) { return v + "°"; }, note: "Horizontal camera field of view on foot and in vehicles." },
+    { cat: "display", k: "shake", label: "Camera shake", bool: true, note: "Subtle camera impact on gunfire, collisions, and blasts." },
+    { cat: "display", k: "motionBlur", label: "Motion blur", bool: true, note: "Slight directional & speed blur when turning fast or sprinting." },
+    { cat: "display", k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High Performance"], ["low", "Low (Chromebook)"], ["verylow", "Very Low"]], note: "High Performance: full squad sizes, 60 FPS native res for desktop GPUs. Low / Very Low: Chromebook-tuned budgets & 30 FPS fallback." },
+    { cat: "display", k: "ragdoll", label: "Ragdolls", choice: [["on", "LGE: Pulse Reflex"], ["light", "LGE: Pulse Instinct Light"], ["off", "Classic"]], note: "LGE: Pulse Instinct Light (beta): neural balance keeps people upright when hit, then Pulse Reflex takes the fall. Classic: plain ragdolls." },
+    { cat: "display", k: "ps1", label: "PS1 look", bool: true, note: "Crisp nearest-neighbour PS1 textures & retro shading (zero screen gridlines or wobble)." },
+    { cat: "display", k: "fps", label: "Show FPS", bool: true, note: "Display live frame rate counter in the corner." },
+
+    { cat: "controller", act: "pad", actLabel: "Pair", label: function () { var s = window.LT_PAD ? LT_PAD.state() : null; return !s ? "Controller" : s.paired ? "DualSense paired" : "Pair a DualSense"; },
+      note: function () { var s = window.LT_PAD ? LT_PAD.state() : null; if (!s) return ""; if (s.paired) return (s.bt ? "Bluetooth" : "USB") + ": " + (s.hd ? "HD haptics" : "rumble emulation") + ", adaptive triggers, light bar. Click to pair another.";
+        return (s.kind !== "none" ? s.name + " connected. " : "Xbox and other pads work as they are. ") + (s.webhid ? "Click (or press Enter) to unlock HD haptics, adaptive triggers and the light bar." : "DualSense extras need Chrome or Edge."); } },
+    { cat: "controller", k: "padSens", label: "Controller look speed", min: 30, max: 300, step: 10, fmt: function (v) { return (v / 100).toFixed(1) + "x"; }, note: "Right-stick camera turn rate." },
+    { cat: "controller", k: "padHaptics", label: "Controller vibration", min: 0, max: 150, step: 10, fmt: function (v) { return v ? v + "%" : "Off"; }, note: "Intensity of rumble and haptic feedback." },
+    { cat: "controller", k: "padTriggers", label: "Adaptive triggers", bool: true, note: "DualSense trigger resistance; trigger rumble on Xbox pads." },
+    { cat: "controller", k: "padLight", label: "Controller light bar", bool: true, note: "Health, the heartbeat and your wanted level, on the DualSense." },
+    { cat: "controller", k: "padHD", label: "HD haptics", bool: true, note: "Experimental, DualSense over Bluetooth: streams real haptic waveforms (footsteps, road texture). Off uses rumble emulation." },
+    { cat: "controller", k: "padHDFmt", label: "HD haptics signal", choice: [["u8", "Type A"], ["s8", "Type B"]], note: "Signal format for Bluetooth HD haptics. Switch and test if haptics feel weak or patchy." },
+    { cat: "controller", act: "padusb", actLabel: "Enable", label: function () { return window.LT_PAD && LT_PAD.state().usb ? "HD haptics over USB: on" : "HD haptics over USB"; },
+      note: "Best quality, and the way to get HD haptics on a Mac: connect the DualSense with a USB cable, then click. Nothing is recorded." },
+    { cat: "controller", act: "padtest", actLabel: "Test", label: "Test HD haptics", note: function () { var P = window.LT_PAD, s = P && P.paired ? P.stats() : null; if (P && P.state().usb) return "Plays left, right, left, through the USB haptic channels (audio " + P.usbInfo() + ")."; return s ? (s.starved ? "The link couldn't keep up, so it's on rumble emulation. Click to retry. " : "Plays left, right, left. ") + "Stream: " + s.rate + " pkt/s, " + s.lat + " ms write, " + s.dropped + " dropped." : "Pair a DualSense over Bluetooth, or plug it in and turn on HD haptics over USB."; } }
+  ];
+  var SCAT_ORDER = ["controls", "audio", "gameplay", "display", "controller"];
+  var scat = "audio", ssel = 0;
+  var sCatBtns = $$(".s-cats button"), sScheme = $(".s-scheme"), sUl = $(".settings"), sNote = $(".s-note"), sIdx = $(".s-index"), sResetBtn = $(".s-reset-btn");
+
+  function sVisible() {
+    var out = [];
+    for (var i = 0; i < SROWS.length; i++) if (SROWS[i].cat === scat) out.push(i);
+    return out;
+  }
+  function setSettingsCat(cat, quiet) {
+    if (SCAT_ORDER.indexOf(cat) < 0) cat = "audio";
+    scat = cat; ssel = 0;
+    if (!quiet) LT.ui.tab();
+    renderSettings();
+  }
+  sCatBtns.forEach(function (b) {
+    b.addEventListener("click", function () { setSettingsCat(b.dataset.cat); });
+  });
+  if (sResetBtn) sResetBtn.addEventListener("click", function () {
+    LT_SET.reset(); LT.ui.select(); renderSettings();
+  });
+
   function sval(r) {
     var v = LT_SET.get(r.k);
-    if (r.bool) return v ? "On" : "Off";
     if (r.choice) { for (var i = 0; i < r.choice.length; i++) if (r.choice[i][0] === v) return r.choice[i][1]; return String(v); }
     if (r.bar) return '<span class="bar"><i style="width:' + v + '%"></i></span> ' + v;
     return r.fmt ? r.fmt(v) : String(v);
   }
   function renderSettings() {
-    var ul = $(".settings");
-    ul.innerHTML = SROWS.map(function (r, i) {
-      var right = r.act ? "" : '<span class="sv"><button data-d="-1" aria-label="Less">‹</button><em>' + sval(r) + '</em><button data-d="1" aria-label="More">›</button></span>';
-      var lab = typeof r.label === "function" ? r.label() : r.label, note = typeof r.note === "function" ? r.note() : r.note;
-      return '<li data-i="' + i + '" class="' + (i === ssel ? "sel" : "") + (r.act ? " act" : "") + '"><div>' + lab + (note ? "<small>" + esc(note) + "</small>" : "") + "</div>" + right + "</li>";
+    sCatBtns.forEach(function (b) {
+      var on = b.dataset.cat === scat;
+      b.classList.toggle("sel", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    if (scat === "controls") {
+      if (sScheme) sScheme.hidden = false;
+      if (sUl) sUl.hidden = true;
+      if (sIdx) sIdx.textContent = "SCHEME";
+      if (sNote) sNote.textContent = "Default Keyboard & Mouse and DualSense bindings for The Vela Keys.";
+      return;
+    }
+    if (sScheme) sScheme.hidden = true;
+    if (sUl) sUl.hidden = false;
+    var vis = sVisible();
+    if (ssel >= vis.length) ssel = 0;
+    sUl.innerHTML = vis.map(function (idx, pos) {
+      var r = SROWS[idx];
+      var lab = typeof r.label === "function" ? r.label() : r.label;
+      var right;
+      if (r.act) {
+        right = '<span class="s-act-pill">' + esc(r.actLabel || "Select") + "</span>";
+      } else if (r.bool) {
+        var on = !!LT_SET.get(r.k);
+        right = '<span class="sv"><span class="s-pill' + (on ? " on" : "") + '"><span class="s-pill-txt">' + (on ? "On" : "Off") + '</span><span class="s-pill-track"><i></i></span></span></span>';
+      } else {
+        right = '<span class="sv"><button type="button" data-d="-1" aria-label="Less">‹</button><em>' + sval(r) + '</em><button type="button" data-d="1" aria-label="More">›</button></span>';
+      }
+      return '<li data-pos="' + pos + '" data-i="' + idx + '" class="' + (pos === ssel ? "sel" : "") + (r.act ? " act" : "") + '"><span class="s-label">' + esc(lab) + "</span>" + right + "</li>";
     }).join("");
-    var cur = ul.querySelector("li.sel"); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+    var cur = sUl.querySelector("li.sel"); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+    var activeRow = vis.length ? SROWS[vis[ssel]] : null;
+    if (sIdx) sIdx.textContent = vis.length ? (ssel + 1) + " / " + vis.length : "";
+    if (sNote) {
+      var note = activeRow ? (typeof activeRow.note === "function" ? activeRow.note() : activeRow.note) : "";
+      sNote.textContent = note || "";
+    }
   }
-  function sChange(i, d) {
-    var r = SROWS[i]; if (!r) return;
+  function sChange(idx, d) {
+    var r = SROWS[idx]; if (!r) return;
     if (r.act === "tips") { try { localStorage.removeItem("lowtide_tips"); } catch (e) { /* */ } LT.ui.select(); r.label = "Tips will show again"; renderSettings(); return; }
-    if (r.act === "reset") { LT_SET.reset(); LT.ui.select(); renderSettings(); return; }
     if (r.act === "pad") { LT.ui.select(); if (window.LT_PAD) LT_PAD.pair().then(renderSettings); return; }
     if (r.act === "padusb") { LT.ui.select(); if (window.LT_PAD) LT_PAD.usbHaptics().then(renderSettings); return; }
     if (r.act === "padtest") { if (window.LT_PAD) { LT_PAD.test(); setTimeout(renderSettings, 900); } return; }
@@ -793,17 +944,26 @@
     else v = Math.max(r.min, Math.min(r.max, v + (d || 1) * r.step));
     LT_SET.set(r.k, v); LT.ui.move(); renderSettings();
   }
-  $(".settings").addEventListener("click", function (e) {
-    var li = e.target.closest("li"); if (!li) return; ssel = +li.dataset.i;
-    var b = e.target.closest("button"); var r = SROWS[ssel];
-    if (b) sChange(ssel, +b.dataset.d); else if (r.bool || r.act || r.choice) sChange(ssel, 1); else renderSettings();
+  sUl.addEventListener("click", function (e) {
+    var li = e.target.closest("li"); if (!li) return;
+    ssel = +li.dataset.pos;
+    var idx = +li.dataset.i;
+    var b = e.target.closest("button"); var r = SROWS[idx];
+    if (b) sChange(idx, +b.dataset.d); else if (r.bool || r.act || r.choice) sChange(idx, 1); else renderSettings();
   });
   function settingsKey(k) {
-    if (k === "ArrowDown" || k === "s" || k === "S") { ssel = (ssel + 1) % SROWS.length; LT.ui.move(); renderSettings(); }
-    else if (k === "ArrowUp" || k === "w" || k === "W") { ssel = (ssel - 1 + SROWS.length) % SROWS.length; LT.ui.move(); renderSettings(); }
-    else if (k === "ArrowRight" || k === "d" || k === "D") sChange(ssel, 1);
-    else if (k === "ArrowLeft" || k === "a" || k === "A") sChange(ssel, -1);
-    else if (k === "Enter" || k === " ") sChange(ssel, 1);
+    if (k === "r" || k === "R") { LT_SET.reset(); LT.ui.select(); renderSettings(); return; }
+    if (scat === "controls") {
+      if (k === "ArrowRight" || k === "d" || k === "D") setSettingsCat(SCAT_ORDER[1]);
+      else if (k === "ArrowLeft" || k === "a" || k === "A") setSettingsCat(SCAT_ORDER[SCAT_ORDER.length - 1]);
+      return;
+    }
+    var vis = sVisible(); if (!vis.length) return;
+    if (k === "ArrowDown" || k === "s" || k === "S") { ssel = (ssel + 1) % vis.length; LT.ui.move(); renderSettings(); }
+    else if (k === "ArrowUp" || k === "w" || k === "W") { ssel = (ssel - 1 + vis.length) % vis.length; LT.ui.move(); renderSettings(); }
+    else if (k === "ArrowRight" || k === "d" || k === "D") sChange(vis[ssel], 1);
+    else if (k === "ArrowLeft" || k === "a" || k === "A") sChange(vis[ssel], -1);
+    else if (k === "Enter" || k === " ") sChange(vis[ssel], 1);
   }
 
   /* game: resume, the map, back to the title */
@@ -811,7 +971,7 @@
   function gacts() {
     return ingame() ? [
       { label: "Resume", sub: "Back to Vela Keys", go: function () { closePause(); } },
-      { label: "Map and fast travel", sub: GAME.travelBlock() || "Ready", go: function () { setTab(0); } },
+      { label: "Map and fast travel", sub: GAME.travelBlock() || "Ready", go: function () { enterPanel(0); } },
       { label: "Quit to title", sub: "Unsaved progress on the island is lost", go: function () { location.href = location.pathname + "?scene=menu"; } }
     ] : [{ label: "Back", sub: "To the main menu", go: function () { closePause(); } }];
   }
@@ -840,27 +1000,40 @@
       return;
     }
     if (state === "game") {
-      if (k === "Escape") openPause(0);
+      if (k === "Escape") openPause("hub");
       else if ((k === "m" || k === "M") && !e.repeat && GAME && !GAME.traveling) openPause(0);   // the map
       return;
     }
     if (state === "load-error") { if (k === "Enter" || k === " " || k === "r" || k === "R") location.reload(); return; }
     if (state === "creator" || state === "loading-game") return;
     if (state === "pause") {
+      if (pauseMode === "hub") {
+        if (k === "ArrowDown" || k === "s" || k === "S") { e.preventDefault(); setHubSel(hubSel + 1); }
+        else if (k === "ArrowUp" || k === "w" || k === "W") { e.preventDefault(); setHubSel(hubSel - 1); }
+        else if (k === "Enter" || k === " ") { e.preventDefault(); activateHub(); }
+        else if (k === "Escape" || k === "Backspace") closePause();
+        else if ((k === "m" || k === "M") && !e.repeat) { pauseFromHub = true; enterPanel(0); }
+        return;
+      }
       var nav = k === "ArrowUp" || k === "ArrowDown" || k === "ArrowLeft" || k === "ArrowRight" || k === "Enter" || k === " " || k === "w" || k === "W" || k === "s" || k === "S" || k === "a" || k === "A" || k === "d" || k === "D";
       var pad = !!e.fromPad;   // a controller changes pages with the bumpers only (they type Q / E)
       if (k === "e" || k === "E") setTab(tab + 1);
       else if (k === "q" || k === "Q") setTab(tab - 1);
-      else if (k === "Escape" || k === "Backspace") closePause();
+      else if (k === "Escape" || k === "Backspace") {
+        if (pauseFromHub) showHub();
+        else closePause();
+      }
       else if (tab === 0 && pad && ingame()) {
         if (k === "Enter") { e.preventDefault(); padPick(); }
         else if (k === "ArrowUp") padNudge(0, -24); else if (k === "ArrowDown") padNudge(0, 24);
         else if (k === "ArrowLeft") padNudge(-24, 0); else if (k === "ArrowRight") padNudge(24, 0);
         else if ((k === "m" || k === "M") && !e.repeat) closePause();
       }
-      else if (tab === 3 && nav) { e.preventDefault(); settingsKey(k); }
+      else if (tab === 3 && (nav || k === "r" || k === "R")) { e.preventDefault(); settingsKey(k); }
       else if (tab === 4 && nav && k !== "ArrowRight" && k !== "ArrowLeft") { e.preventDefault(); gameKey(k); }
       else if (tab === 0 && k === "Enter") { e.preventDefault(); travelGo(); }
+      else if (tab === 0 && (k === "v" || k === "V") && !e.repeat) { setMapTilt(!mapTilted); LT.ui.tab(); }
+      else if (tab === 0 && (k === "c" || k === "C") && !e.repeat) mapRecenter();
       else if (tab === 0 && (k === "m" || k === "M") && !e.repeat) closePause();
       else if (k === "ArrowRight" && !pad) setTab(tab + 1);
       else if (k === "ArrowLeft" && !pad) setTab(tab - 1);
@@ -872,12 +1045,12 @@
     li.addEventListener("mouseenter", function () { if (state === "menu" && sel !== k) setSel(k); });
     li.addEventListener("click", function (e) { e.stopPropagation(); if (state === "menu") { setSel(k, true); choose(); } });
   });
-  tabs.forEach(function (b, k) { b.addEventListener("click", function () { if (k !== tab) setTab(k); }); });
-  $$(".p-bump").forEach(function (b, k) { b.addEventListener("click", function () { if (state === "pause") setTab(tab + (k ? 1 : -1)); }); });
+  tabs.forEach(function (b, k) { b.addEventListener("click", function () { if (k !== tab || pauseMode !== "panel") enterPanel(k); }); });
+  $$(".p-bump").forEach(function (b, k) { b.addEventListener("click", function () { if (state === "pause" && pauseMode === "panel") setTab(tab + (k ? 1 : -1)); }); });
   function relayout() {
     placeLogo();
     if (state === "menu" || state === "pause") { menuLogo(1); setSel(sel, true); }
-    if (state === "pause") setTab(tab, true, true);
+    if (state === "pause" && pauseMode === "panel") setTab(tab, true, true);
   }
   addEventListener("resize", relayout);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(relayout);
@@ -908,15 +1081,19 @@
     return;
   }
 
-  // QA deep links & Quit-to-title: ?scene=title | reveal | menu | pause
-  var q = new URLSearchParams(location.search).get("scene");
+  // QA deep links & Quit-to-title: ?scene=title | reveal | menu | pause (&tab=0..4 &cat=controls|audio|gameplay|display|controller)
+  var sp = new URLSearchParams(location.search), q = sp.get("scene");
   if (q) {
     filmed = true; el.title.classList.add("filmed");
     V.bg.src = MEDIA + "ocean.mp4"; V.bg.play().catch(function () {});
     show("title"); placeLogo(); state = "title";
     if (q === "reveal") { T0 = clock(); logoReveal(0.3); tagIn(2.05, 1700); pressIn(3.3); }
     else if (q !== "title") openMenu(true);
-    if (q === "pause") openPause(0);
+    if (q === "pause") {
+      var qTab = sp.get("tab"), qCat = sp.get("cat");
+      if (qCat) setSettingsCat(qCat, true);
+      openPause(qTab !== null ? +qTab : "hub");
+    }
     var menuAudStarted = false;
     var startMenuAudio = function () {
       try { if (!LT.ctx) LT.init(); } catch (e) { console.warn("Offshore: audio", e); }
