@@ -836,11 +836,14 @@ export async function start(o) {
     lock() { input.lock(); },
     drawMap(ctx, w, h, opt = {}) { const I = interiors.inside; return hud.drawFull(ctx, w, h, I ? { pos: { x: I.e.x, y: 0, z: I.e.z }, yaw: I.e.yaw + Math.PI } : player, Object.assign({ hospital: HOSPITAL, station: STATION, home: interiors.home }, opt)); },
     get police() { return police; }, get street() { return street; }, get __drones() { return drones; }, get debug() { return debug; },
-    // fast travel: check a map pick, why not now, go (done() once you've landed)
+    // destination & fast travel: set a persistent GPS waypoint, or double-click / fastTravel to jump there
     travelCheck(x, z) { return travel.check(x, z); },
     travelBlock() { return travel.blocked(); },
     get traveling() { return travel.active; },
-    fastTravel(spot, done) { const ok = travel.start(spot, done); if (ok) { input.keys.clear(); api.resume(); } return ok; },
+    setDestination(spot) { return hud.setDestination(spot, player); },
+    clearDestination() { hud.clearDestination(); },
+    getDestination() { return hud.getDestination(); },
+    fastTravel(spot, done) { const ok = travel.start(spot, () => { hud.clearDestination(); if (done) done(); }); if (ok) { input.keys.clear(); api.resume(); } return ok; },
     header() { return { area: DISTRICT_NAMES[world.districtAt(player.pos.x, player.pos.z)] || "Vela Keys", clock: clockStr(), cash: "$" + hud.cash.toLocaleString("en-US") }; },
     brief() { return brief; },
     stats() {

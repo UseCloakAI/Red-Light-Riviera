@@ -10,37 +10,69 @@ export function drawMap(world) {
   const x0 = EDGE.w - pad, z0 = EDGE.n - pad, x1 = Math.max(EDGE.e + pad, BRIDGE.x1 + 30), z1 = PIER.z1 + 30;
   const c = document.createElement("canvas"); c.width = Math.ceil((x1 - x0) * S); c.height = Math.ceil((z1 - z0) * S);
   const g = c.getContext("2d"), X = (x) => (x - x0) * S, Z = (z) => (z - z0) * S;
-  const poly = (P, fill) => { g.beginPath(); P.forEach((p, k) => (k ? g.lineTo(X(p.x), Z(p.z)) : g.moveTo(X(p.x), Z(p.z)))); g.closePath(); g.fillStyle = fill; g.fill(); };
-  g.fillStyle = "#0E2436"; g.fillRect(0, 0, c.width, c.height);
-  // Beach sand west of Marina Basin and east of Marina Basin (never covering Marina water)
+  const poly = (P, fill, stroke, lw) => {
+    g.beginPath(); P.forEach((p, k) => (k ? g.lineTo(X(p.x), Z(p.z)) : g.moveTo(X(p.x), Z(p.z)))); g.closePath();
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw || 2; g.stroke(); }
+  };
+  // Deep Vela Keys coastal ocean + subtle nautical bathymetry grid
+  g.fillStyle = "#0A2236"; g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = "rgba(25, 195, 177, 0.08)"; g.lineWidth = 1;
+  const step = 80 * S;
+  g.beginPath();
+  for (let gx = 0; gx < c.width; gx += step) { g.moveTo(gx, 0); g.lineTo(gx, c.height); }
+  for (let gz = 0; gz < c.height; gz += step) { g.moveTo(0, gz); g.lineTo(c.width, gz); }
+  g.stroke();
+
+  // Warm coastal beach sand west and east of Marina Basin (never covering Marina water)
   const drawSand = (xa, xb) => {
-    g.fillStyle = "#8C7A58"; g.beginPath(); g.moveTo(X(xa), Z(promenade(xa)));
+    g.fillStyle = "#6F644C"; g.beginPath(); g.moveTo(X(xa), Z(promenade(xa)));
     for (let x = xa; x <= xb; x += 4) g.lineTo(X(x), Z(waterline(x)));
     for (let x = xb; x >= xa; x -= 4) g.lineTo(X(x), Z(promenade(x)));
     g.closePath(); g.fill();
   };
   drawSand(EDGE.w - 25, MARINA.x0);
   drawSand(MARINA.x1, EDGE.e + 20);
-  poly(map.outline, "#1B2433");
-  for (const P of map.parks) poly(P, "#2B4C34");
-  for (const P of map.lots) poly(P, "#20283a");
-  // Connected Mainland Viaduct Bridge
-  g.fillStyle = "#4d586b";
-  g.fillRect(X(BRIDGE.x0), Z(BRIDGE.zc - BRIDGE.hw), (BRIDGE.x1 - BRIDGE.x0) * S, BRIDGE.hw * 2 * S);
-  g.strokeStyle = "#b89638"; g.lineWidth = 1.5;
-  g.beginPath(); g.moveTo(X(BRIDGE.x0), Z(BRIDGE.zc)); g.lineTo(X(BRIDGE.x1 - 10), Z(BRIDGE.zc)); g.stroke();
-  // streets: pavement, then road
-  g.lineCap = "round"; g.lineJoin = "round";
-  for (const [col, extra] of [["#3c4658", 6], ["#5E6A80", 0]]) for (const r of map.roads) {
-    g.strokeStyle = col; g.lineWidth = (r.w + extra) * S; g.beginPath();
-    r.pts.forEach((p, k) => (k ? g.lineTo(X(p.x), Z(p.z)) : g.moveTo(X(p.x), Z(p.z)))); g.stroke();
+
+  // Slate-navy landmass + crisp shoreline contour
+  poly(map.outline, "#172A3D", "#284A66", 2.5);
+  for (const P of map.parks) poly(P, "#16634D");
+  for (const P of map.lots) poly(P, "#122334");
+
+  // Deterministic building footprints (beneath arterials for clean vector clarity)
+  for (const b of map.buildings) {
+    poly(b.pts, b.h > 40 ? "#1F3B54" : "#132C40", b.h > 40 ? "rgba(72,112,148,.35)" : null, 1);
   }
-  for (const b of map.buildings) poly(b.pts, b.h > 40 ? "#33405c" : "#26324A");
-  for (const P of map.pools) poly(P, "#3f8fb0");
+  for (const P of map.pools) poly(P, "#1E8BA8");
+
+  // Road hierarchy: local streets (#1E4159) then crisp salt-sand arterial avenues (#B9C0C6)
+  g.lineCap = "round"; g.lineJoin = "round";
+  const local = [], arterial = [];
+  for (const r of map.roads) (r.w >= 10 ? arterial : local).push(r);
+  for (const [list, casing, fill, extra] of [
+    [local, "#102334", "#1E4159", 3.5],
+    [arterial, "#0E2030", "#B9C0C6", 4.5]
+  ]) {
+    for (const [col, ex] of [[casing, extra], [fill, 0]]) {
+      g.strokeStyle = col;
+      for (const r of list) {
+        g.lineWidth = Math.max(1.5, (r.w + ex) * S); g.beginPath();
+        r.pts.forEach((p, k) => (k ? g.lineTo(X(p.x), Z(p.z)) : g.moveTo(X(p.x), Z(p.z)))); g.stroke();
+      }
+    }
+  }
+
+  // Connected Mainland Viaduct Bridge
+  g.fillStyle = "#B9C0C6";
+  g.fillRect(X(BRIDGE.x0), Z(BRIDGE.zc - BRIDGE.hw), (BRIDGE.x1 - BRIDGE.x0) * S, BRIDGE.hw * 2 * S);
+  g.strokeStyle = "#FFD36E"; g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(X(BRIDGE.x0), Z(BRIDGE.zc)); g.lineTo(X(BRIDGE.x1 - 10), Z(BRIDGE.zc)); g.stroke();
+
   // Marina finger piers + Tideline Pier
-  g.fillStyle = "#7A6248";
+  g.fillStyle = "#5B788E";
   g.fillRect(X(MARINA.x0), Z(MARINA.z0), (MARINA.x1 - MARINA.x0) * S, 4 * S);
   for (const fx of [MARINA.x0 + 24, MARINA.x0 + 60, MARINA.x0 + 96, MARINA.x0 + 130]) g.fillRect(X(fx - 1.3), Z(MARINA.z0 + 4), 2.6 * S, 58 * S);
+  g.fillStyle = "#9BA5AC";
   g.fillRect(X(PIER.x0), Z(PIER.z0), (PIER.x1 - PIER.x0) * S, (PIER.z1 - PIER.z0) * S);
   return { canvas: c, x0, z0 };
 }
@@ -127,6 +159,8 @@ export class Hud {
     this.root = root; this.world = world; this.sfx = sfx || null; this.map = drawMap(world);
     try { paintIcons(); } catch (e) {}
     this.radar = root.querySelector(".radar"); this.g = this.radar.getContext("2d");
+    this.radarDist = root.querySelector(".radar-dist");
+    this.dest = null; this.route = null; this._roadGraph = null; this._routeOrigin = null;
     this.areaEl = root.querySelector(".area"); this.area = null;
     this.cashEl = root.querySelector(".cash"); this.starsEl = root.querySelector(".stars");
     this._cash = 4820; this._cashReady = false; this.wanted = 0;
@@ -497,24 +531,190 @@ export class Hud {
     this.polEl.textContent = text;
     this.polEl.style.display = "block";
   }
+  /* Lightweight street-graph GPS router from world.map.roads */
+  _buildRoadGraph() {
+    if (this._roadGraph) return this._roadGraph;
+    const nodes = [], adj = [], CELL = 6;
+    const keyMap = new Map();
+    const getNode = (x, z) => {
+      const kx = Math.round(x / CELL), kz = Math.round(z / CELL), k = kx + "," + kz;
+      let id = keyMap.get(k);
+      if (id === undefined) {
+        id = nodes.length;
+        nodes.push({ x, z });
+        adj.push([]);
+        keyMap.set(k, id);
+      }
+      return id;
+    };
+    const link = (a, b) => {
+      if (a === b) return;
+      const d = Math.hypot(nodes[a].x - nodes[b].x, nodes[a].z - nodes[b].z);
+      if (d < 0.5) return;
+      if (!adj[a].some((e) => e.to === b)) adj[a].push({ to: b, d });
+      if (!adj[b].some((e) => e.to === a)) adj[b].push({ to: a, d });
+    };
+    const roads = (this.world.map && this.world.map.roads) || [];
+    for (const r of roads) {
+      const pts = r.pts;
+      if (!pts || pts.length < 2) continue;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i], p1 = pts[i + 1];
+        const segLen = Math.hypot(p1.x - p0.x, p1.z - p0.z);
+        const steps = Math.max(1, Math.round(segLen / 32));
+        let prev = getNode(p0.x, p0.z);
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps;
+          const cur = getNode(p0.x + (p1.x - p0.x) * t, p0.z + (p1.z - p0.z) * t);
+          link(prev, cur);
+          prev = cur;
+        }
+      }
+    }
+    this._roadGraph = { nodes, adj };
+    return this._roadGraph;
+  }
+  _computeRoute(px, pz, tx, tz) {
+    const direct = [{ x: px, z: pz }, { x: tx, z: tz }];
+    if (Math.hypot(tx - px, tz - pz) < 42) return direct;
+    const { nodes, adj } = this._buildRoadGraph();
+    if (!nodes.length) return direct;
+    let sId = -1, gId = -1, sBest = Infinity, gBest = Infinity;
+    for (let i = 0; i < nodes.length; i++) {
+      const ds = Math.hypot(nodes[i].x - px, nodes[i].z - pz);
+      if (ds < sBest) { sBest = ds; sId = i; }
+      const dg = Math.hypot(nodes[i].x - tx, nodes[i].z - tz);
+      if (dg < gBest) { gBest = dg; gId = i; }
+    }
+    if (sId < 0 || gId < 0 || sId === gId || sBest > 140 || gBest > 140) return direct;
+    const n = nodes.length;
+    const dist = new Float32Array(n).fill(Infinity);
+    const prev = new Int32Array(n).fill(-1);
+    const seen = new Uint8Array(n);
+    dist[sId] = 0;
+    const pq = [sId];
+    let guard = 0;
+    while (pq.length && guard++ < 1200) {
+      let bestIdx = 0;
+      for (let i = 1; i < pq.length; i++) if (dist[pq[i]] < dist[pq[bestIdx]]) bestIdx = i;
+      const u = pq.splice(bestIdx, 1)[0];
+      if (seen[u]) continue;
+      seen[u] = 1;
+      if (u === gId) break;
+      const edges = adj[u];
+      for (let i = 0; i < edges.length; i++) {
+        const v = edges[i].to, nd = dist[u] + edges[i].d;
+        if (nd < dist[v]) { dist[v] = nd; prev[v] = u; pq.push(v); }
+      }
+    }
+    if (prev[gId] < 0) return direct;
+    const path = [{ x: tx, z: tz }];
+    let cur = gId;
+    while (cur >= 0) {
+      path.push(nodes[cur]);
+      if (cur === sId) break;
+      cur = prev[cur];
+    }
+    path.push({ x: px, z: pz });
+    path.reverse();
+    return path;
+  }
+  _fmtDist(m) {
+    if (m < 400) return Math.round(m) + " m";
+    return (m / 1609.34).toFixed(2) + " mi";
+  }
+  setDestination(spot, player) {
+    if (!spot || !spot.ok) { this.clearDestination(); return null; }
+    this.dest = Object.assign({}, spot);
+    this._routeOrigin = null;
+    if (player) this._ensureRoute(player);
+    return this.dest;
+  }
+  clearDestination() {
+    this.dest = null;
+    this.route = null;
+    this._routeOrigin = null;
+    if (this.radarDist) { this.radarDist.textContent = ""; this.radarDist.hidden = true; }
+  }
+  getDestination() { return this.dest; }
+  _ensureRoute(player) {
+    if (!this.dest || !player) { this.route = null; return; }
+    const px = player.pos.x, pz = player.pos.z;
+    if (!this.route || !this._routeOrigin || Math.hypot(px - this._routeOrigin.x, pz - this._routeOrigin.z) > 22) {
+      this._routeOrigin = { x: px, z: pz };
+      this.route = this._computeRoute(px, pz, this.dest.x, this.dest.z);
+    } else if (this.route.length) {
+      this.route[0] = { x: px, z: pz };
+    }
+  }
   update(player, camYaw) {
     this.showArea(this.world.districtAt(player.pos.x, player.pos.z));
     const now = performance.now(), minMs = this.veryLow ? 100 : this.low ? 50 : 32;
     if (this._radarT && now - this._radarT < minMs) return;
     this._radarT = now;
-    const g = this.g, W = this.radar.width, r = W / 2, k = r / 120 / S;   // ~120 m to the rim
-    g.clearRect(0, 0, W, W);
-    g.save(); g.beginPath(); g.arc(r, r, r - 2, 0, Math.PI * 2); g.clip();
-    g.fillStyle = "#0E2436"; g.fillRect(0, 0, W, W);
-    g.translate(r, r); g.rotate(camYaw); g.scale(k, k);
+
+    // Auto-clear destination on arrival + update top-left distance readout
+    if (this.dest) {
+      const dm = Math.hypot(this.dest.x - player.pos.x, this.dest.z - player.pos.z);
+      if (dm < 18) {
+        this.clearDestination();
+      } else {
+        this._ensureRoute(player);
+        if (this.radarDist) {
+          this.radarDist.textContent = this._fmtDist(dm);
+          this.radarDist.hidden = false;
+        }
+      }
+    } else if (this.radarDist && !this.radarDist.hidden) {
+      this.radarDist.hidden = true;
+    }
+
+    // 2D flat rectangular translucent minimap (536 x 312 canvas, displayed at 268 x 156)
+    const g = this.g, W = this.radar.width, H = this.radar.height;
+    const cx = W * 0.5, cy = H * 0.62;
+    const k = (H * 0.56) / 115 / S;   // ~115m forward lookahead
+    const padX = 18, padY = 18;
+    const clampRect = (sx, sy) => {
+      const dx = sx - cx, dy = sy - cy;
+      if (Math.abs(dx) <= cx - padX && Math.abs(dy) <= (dy < 0 ? cy - padY : H - cy - padY)) return [sx, sy, false];
+      const tx = dx ? (dx > 0 ? (W - padX - cx) / dx : (padX - cx) / dx) : Infinity;
+      const ty = dy ? (dy > 0 ? (H - padY - cy) / dy : (padY - cy) / dy) : Infinity;
+      const t = Math.min(tx, ty);
+      return [cx + dx * t, cy + dy * t, true];
+    };
+    const worldToScreen = (wx, wz) => {
+      const rx = (wx - player.pos.x) * S * k, rz = (wz - player.pos.z) * S * k;
+      const cs = Math.cos(camYaw), sn = Math.sin(camYaw);
+      return [cx + rx * cs - rz * sn, cy + rx * sn + rz * cs];
+    };
+
+    g.clearRect(0, 0, W, H);
+    g.save();
+    g.fillStyle = "#0A2236"; g.fillRect(0, 0, W, H);
+    g.translate(cx, cy); g.rotate(camYaw); g.scale(k, k);
     g.drawImage(this.map.canvas, -(player.pos.x - this.map.x0) * S, -(player.pos.z - this.map.z0) * S);
+
+    // Active GPS route ribbon (vivid Sunset Coral #FF6B4A, matching the 2D minimap design)
+    if (this.dest && this.route && this.route.length >= 2) {
+      g.lineCap = "round"; g.lineJoin = "round";
+      g.strokeStyle = "rgba(10, 18, 28, 0.72)"; g.lineWidth = 10 / k;
+      g.beginPath();
+      this.route.forEach((pt, idx) => {
+        const rx = (pt.x - player.pos.x) * S, rz = (pt.z - player.pos.z) * S;
+        if (idx === 0) g.moveTo(rx, rz); else g.lineTo(rx, rz);
+      });
+      g.stroke();
+      g.strokeStyle = "#FF6B4A"; g.lineWidth = 6.2 / k;
+      g.stroke();
+    }
+
     const flash = (performance.now() / 260 | 0) % 2;
     if (this.search && this.search.cells) {   // the search grid: cleared cells grey, the rest still to check
       for (const c of this.search.cells) {
-        const cx = (c.x - player.pos.x) * S, cz = (c.z - player.pos.z) * S, h = c.s * S / 2 - 1 / k;
+        const scx = (c.x - player.pos.x) * S, scz = (c.z - player.pos.z) * S, h = c.s * S / 2 - 1 / k;
         g.fillStyle = c.done ? "rgba(150,156,166,.32)" : "rgba(60,110,255,.06)";
-        g.fillRect(cx - h, cz - h, h * 2, h * 2);
-        if (!c.done) { g.strokeStyle = "rgba(120,160,255,.35)"; g.lineWidth = 1 / k; g.strokeRect(cx - h, cz - h, h * 2, h * 2); }
+        g.fillRect(scx - h, scz - h, h * 2, h * 2);
+        if (!c.done) { g.strokeStyle = "rgba(120,160,255,.35)"; g.lineWidth = 1 / k; g.strokeRect(scx - h, scz - h, h * 2, h * 2); }
       }
     }
     if (this.search) {   // where they're looking for you
@@ -531,13 +731,13 @@ export class Hud {
       }
       if (!b.cone) continue;
       const bx = (b.x - player.pos.x) * S, bz = (b.z - player.pos.z) * S;
-      // world heading: x = sin(yaw), z = cos(yaw); canvas angle atan2(dz, dx) = PI/2 - yaw
       const ca = Math.PI / 2 - b.cone.yaw, fov = b.cone.fov || 0.8, rng = (b.cone.range || 45) * S;
       g.fillStyle = b.cone.patrol ? "rgba(80,150,255,.14)" : b.cone.perim ? "rgba(255,176,48,.2)" : (flash ? "rgba(229,72,77,.22)" : "rgba(60,110,255,.22)");
       g.beginPath(); g.moveTo(bx, bz); g.arc(bx, bz, rng, ca - fov, ca + fov); g.closePath(); g.fill();
     }
     // pass 2: unit blips
     for (const b of blips) {
+      if (b.drone) continue;
       const bx = (b.x - player.pos.x) * S, bz = (b.z - player.pos.z) * S, rr = (b.heli ? 9 : b.swat ? 8 : b.foot ? 5 : 7) / k;
       if (b.witness) {
         const q = 6.5 / k; g.fillStyle = flash ? "#FFB830" : "#FFF0A0"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
@@ -547,13 +747,6 @@ export class Hud {
         const q = 6 / k; g.fillStyle = "#FF7A30"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
         g.beginPath(); g.rect(bx - q, bz - q * 0.6, q * 2, q * 1.2); g.fill(); g.stroke(); continue;
       }
-      if (b.drone) {   // drones: a diamond (loudspeaker) or a triangle (strike: red, flashing once it's locked on), kept on the rim when off it
-        let dx = bx, dz = bz; const lim = (r - 12) / k, L = Math.hypot(dx, dz); if (L > lim) { dx *= lim / L; dz *= lim / L; }
-        const q = (b.drone === "cmd" ? 11 : b.drone === "strike" ? 8 : 7) / k; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
-        g.fillStyle = b.drone === "pa" ? "#3C6EFF" : b.drone === "cmd" ? "#B04CFF" : b.drone === "hunter" ? (b.locked && flash ? "#FFFFFF" : "#40A0FF") : b.locked ? (flash ? "#FF2A2A" : "#FFE0E0") : "#E5484D";
-        g.beginPath(); if (b.drone === "pa") { g.moveTo(dx, dz - q); g.lineTo(dx + q, dz); g.lineTo(dx, dz + q); g.lineTo(dx - q, dz); } else { g.moveTo(dx, dz - q); g.lineTo(dx + q * 0.9, dz + q * 0.75); g.lineTo(dx - q * 0.9, dz + q * 0.75); }
-        g.closePath(); g.fill(); g.stroke(); continue;
-      }
       if (b.patrol) {
         g.fillStyle = b.investigate && flash ? "#FFB830" : "#4B8BFF"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
         g.beginPath(); g.arc(bx, bz, 5.5 / k, 0, Math.PI * 2); g.fill(); g.stroke(); continue;
@@ -561,24 +754,54 @@ export class Hud {
       g.fillStyle = b.state === "contain" ? "#FFB030" : b.swat ? (flash ? "#1F2633" : "#3C6EFF") : (((b.x * 7 + b.z) | 0) % 2 === flash ? "#E5484D" : "#3C6EFF"); g.strokeStyle = b.swat ? "#F7F2EA" : "#0A0A0A"; g.lineWidth = 2 / k;
       g.beginPath(); if (b.heli || b.swat) { g.rect(bx - rr, bz - rr, rr * 2, rr * 2); } else g.arc(bx, bz, rr, 0, Math.PI * 2); g.fill(); g.stroke();
     }
-    if (this.home) {   // home: a little house, held to the rim when it's off the radar
-      let hx = (this.home.x - player.pos.x) * S, hz = (this.home.z - player.pos.z) * S; const lim = (r - 16) / k, L = Math.hypot(hx, hz);
-      if (L > lim) { hx *= lim / L; hz *= lim / L; }
-      g.save(); g.translate(hx, hz); g.rotate(-camYaw); g.scale(1 / k, 1 / k); house(g, 9); g.restore();
+    g.restore();
+
+    // Screen-space clamped blips (drones, home, active destination pin)
+    for (const b of blips) {
+      if (!b.drone) continue;
+      const [sx, sy] = worldToScreen(b.x, b.z);
+      const [dx, dy] = clampRect(sx, sy);
+      const q = b.drone === "cmd" ? 11 : b.drone === "strike" ? 8 : 7;
+      g.strokeStyle = "#0A0A0A"; g.lineWidth = 2.2;
+      g.fillStyle = b.drone === "pa" ? "#3C6EFF" : b.drone === "cmd" ? "#B04CFF" : b.drone === "hunter" ? (b.locked && flash ? "#FFFFFF" : "#40A0FF") : b.locked ? (flash ? "#FF2A2A" : "#FFE0E0") : "#E5484D";
+      g.beginPath();
+      if (b.drone === "pa") { g.moveTo(dx, dy - q); g.lineTo(dx + q, dy); g.lineTo(dx, dy + q); g.lineTo(dx - q, dy); }
+      else { g.moveTo(dx, dy - q); g.lineTo(dx + q * 0.9, dy + q * 0.75); g.lineTo(dx - q * 0.9, dy + q * 0.75); }
+      g.closePath(); g.fill(); g.stroke();
     }
+    if (this.home) {
+      const [sx, sy] = worldToScreen(this.home.x, this.home.z);
+      const [hx, hy] = clampRect(sx, sy);
+      g.save(); g.translate(hx, hy); house(g, 9); g.restore();
+    }
+    if (this.dest) {
+      const [sx, sy] = worldToScreen(this.dest.x, this.dest.z);
+      const [dx, dy] = clampRect(sx, sy);
+      g.save();
+      g.beginPath(); g.arc(dx, dy, 9, 0, Math.PI * 2);
+      g.fillStyle = "#FF6B4A"; g.fill();
+      g.strokeStyle = "#101219"; g.lineWidth = 3; g.stroke();
+      g.restore();
+    }
+
+    // Player chevron inside Atlantic Night badge (matching 2D minimap design)
+    g.save(); g.translate(cx, cy);
+    g.beginPath(); g.arc(0, 0, 14, 0, Math.PI * 2);
+    g.fillStyle = "#101219"; g.fill();
+    g.strokeStyle = "rgba(255,255,255,.38)"; g.lineWidth = 2; g.stroke();
+    g.rotate(camYaw + Math.PI - player.yaw);
+    g.fillStyle = "#F7F2EA";
+    g.beginPath(); g.moveTo(0, -8); g.lineTo(6.5, 6.5); g.lineTo(0, 3); g.lineTo(-6.5, 6.5); g.closePath(); g.fill();
     g.restore();
-    // the player: a teal arrow pointing the way they face, relative to the camera
-    g.save(); g.translate(r, r); g.rotate(camYaw + Math.PI - player.yaw);
-    g.fillStyle = "#19C3B1"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2.5;
-    g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.closePath(); g.fill(); g.stroke();
-    g.restore();
-    // north on the rim
-    const nx = r + Math.sin(-camYaw) * -(r - 14), ny = r - Math.cos(-camYaw) * (r - 14);
-    g.fillStyle = "rgba(10,10,10,.75)"; g.beginPath(); g.arc(nx, ny, 11, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "#F7F2EA"; g.font = "italic 800 13px Chivo, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("N", nx, ny + 1);
+
+    // North badge orbiting cleanly along the rectangular rim
+    const [nsx, nsy] = clampRect(cx + Math.sin(camYaw) * 400, cy - Math.cos(camYaw) * 400);
+    g.fillStyle = "#101219"; g.beginPath(); g.arc(nsx, nsy, 12, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(255,255,255,.28)"; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = "#F7F2EA"; g.font = "700 13px 'Barlow Condensed', sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("N", nsx, nsy + 0.5);
   }
   /* full map for the pause screen. opt: { zoom (1 = whole island), cx, cz (centre, world m; null = middle),
-     hover {x,z}, pick (a fast-travel check: ok, x, z), hospital {x,z} }. Returns how to read it back. */
+     hover {x,z}, pick (optional invalid pick flash), dest (active destination), hospital {x,z} }. Returns how to read it back. */
   drawFull(ctx, w, h, player, opt = {}) {
     const m = this.map.canvas, base = Math.min(w / m.width, h / m.height) * S, z = Math.max(1, opt.zoom || 1), sc = base * z;
     const mw = m.width / S, mh = m.height / S, mx = this.map.x0 + mw / 2, mz = this.map.z0 + mh / 2;
@@ -586,42 +809,97 @@ export class Hud {
     const hw = w / 2 / sc, hh = h / 2 / sc, lim = (v, c, half, span) => (half * 2 >= span ? c : Math.max(c - span / 2 + half, Math.min(c + span / 2 - half, v)));
     const cx = lim(opt.cx == null ? mx : opt.cx, mx, hw, mw), cz = lim(opt.cz == null ? mz : opt.cz, mz, hh, mh);
     const X = (x) => w / 2 + (x - cx) * sc, Y = (zz) => h / 2 + (zz - cz) * sc;
-    ctx.fillStyle = "#0E2436"; ctx.fillRect(0, 0, w, h);
+
+    // Deep Vela Keys ocean background
+    ctx.fillStyle = "#0A2236"; ctx.fillRect(0, 0, w, h);
     ctx.imageSmoothingEnabled = z < 2.5;
     ctx.drawImage(m, X(this.map.x0), Y(this.map.z0), m.width / S * sc, m.height / S * sc);
+
+    // Crisp Barlow Condensed district labels
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillStyle = "rgba(247,242,234,.62)"; ctx.font = `italic 800 ${Math.round(13 + z * 2.5)}px Chivo, sans-serif`;
-    for (const [t, x, zz] of this.world.map.labels) ctx.fillText(t.toUpperCase(), X(x), Y(zz));
+    ctx.font = `700 ${Math.round(14 + z * 2.4)}px 'Barlow Condensed', sans-serif`;
+    for (const [t, x, zz] of this.world.map.labels) {
+      const lx = X(x), ly = Y(zz), txt = t.toUpperCase();
+      ctx.strokeStyle = "rgba(10, 27, 42, 0.78)"; ctx.lineWidth = 3.5;
+      ctx.strokeText(txt, lx, ly);
+      ctx.fillStyle = "rgba(247, 242, 234, 0.62)";
+      ctx.fillText(txt, lx, ly);
+    }
+
+    // Active Vela Tide Teal (#19C3B1) street-following GPS route
+    const activeDest = (opt.dest !== undefined ? opt.dest : this.dest);
+    if (activeDest && activeDest.ok) {
+      this._ensureRoute(player);
+      const pts = (this.route && this.route.length >= 2) ? this.route : [{ x: player.pos.x, z: player.pos.z }, { x: activeDest.x, z: activeDest.z }];
+      ctx.save();
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.strokeStyle = "rgba(10, 24, 38, 0.72)"; ctx.lineWidth = 8.5;
+      ctx.beginPath();
+      pts.forEach((pt, idx) => { const rx = X(pt.x), ry = Y(pt.z); if (idx === 0) ctx.moveTo(rx, ry); else ctx.lineTo(rx, ry); });
+      ctx.stroke();
+      ctx.strokeStyle = "#19C3B1"; ctx.lineWidth = 4.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Landmarks & POIs
     const pin = (kind, x, zz, size) => { ctx.save(); ctx.translate(X(x), Y(zz)); mapIcon(ctx, kind, size); ctx.restore(); };
     if (this.world.map && this.world.map.landmarks) {
-      // corner stores first and smaller, so the big landmarks sit on top
       const st = Math.min(11, 6 + z * 1.2);
       for (const lm of this.world.map.landmarks) if (lm.kind === "store") pin("store", lm.x, lm.z, st);
       for (const lm of this.world.map.landmarks) if (lm.kind !== "store" && ICONS[lm.kind] && lm.kind !== "hospital" && lm.kind !== "precinct") pin(lm.kind, lm.x, lm.z, 10);
     }
     if (opt.station) pin("precinct", opt.station.x, opt.station.z, 12);
-    if (opt.home) { pin("home", opt.home.x, opt.home.z, 13); ctx.fillStyle = "#F7F2EA"; ctx.font = "italic 800 13px Chivo, sans-serif"; ctx.fillText("HOME", X(opt.home.x), Y(opt.home.z) + 24); }
-    if (opt.hospital) pin("hospital", opt.hospital.x, opt.hospital.z, 12);
-    const px = X(player.pos.x), py = Y(player.pos.z), p = opt.pick;
-    if (p) {
-      const tx = X(p.x), ty = Y(p.z);
-      if (p.ok) {
-        ctx.setLineDash([10, 8]); ctx.strokeStyle = "rgba(255,211,110,.85)"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = "#FFD36E"; ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(tx, ty, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(tx, ty - 10); ctx.lineTo(tx, ty - 30); ctx.stroke();
-      } else {
-        ctx.strokeStyle = "#E5484D"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(tx - 10, ty - 10); ctx.lineTo(tx + 10, ty + 10); ctx.moveTo(tx + 10, ty - 10); ctx.lineTo(tx - 10, ty + 10); ctx.stroke();
-      }
+    if (opt.home) {
+      pin("home", opt.home.x, opt.home.z, 13);
+      ctx.fillStyle = "#F7F2EA"; ctx.font = "700 13px 'Barlow Condensed', sans-serif";
+      ctx.fillText("HOME", X(opt.home.x), Y(opt.home.z) + 23);
     }
-    // you: an arrow the way you face
-    ctx.save(); ctx.translate(px, py); ctx.rotate(Math.PI - player.yaw);
-    ctx.fillStyle = "#19C3B1"; ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(10, 10); ctx.lineTo(0, 5); ctx.lineTo(-10, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+    if (opt.hospital) pin("hospital", opt.hospital.x, opt.hospital.z, 12);
+
+    // Active Destination Pin (Sunset Coral #FF6B4A + Tide Teal dashed halo + white double-bracket target ring + distance)
+    const px = X(player.pos.x), py = Y(player.pos.z);
+    if (activeDest && activeDest.ok) {
+      const tx = X(activeDest.x), ty = Y(activeDest.z);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(tx, ty, 19, 0, Math.PI * 2);
+      ctx.strokeStyle = "#19C3B1"; ctx.lineWidth = 2.2; ctx.setLineDash([7, 5]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(tx, ty, 11.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#FF6B4A"; ctx.fill();
+      ctx.strokeStyle = "#0B1E2D"; ctx.lineWidth = 2.4; ctx.stroke();
+      // White parentheses target brackets
+      ctx.strokeStyle = "#F7F2EA"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(tx, ty, 25, -0.62, 0.62); ctx.stroke();
+      ctx.beginPath(); ctx.arc(tx, ty, 25, Math.PI - 0.62, Math.PI + 0.62); ctx.stroke();
+      // Distance readout beneath
+      const distTxt = this._fmtDist(Math.hypot(activeDest.x - player.pos.x, activeDest.z - player.pos.z));
+      ctx.font = "700 14px 'Barlow Condensed', sans-serif";
+      ctx.strokeStyle = "#0B1E2D"; ctx.lineWidth = 3.5; ctx.strokeText(distTxt, tx, ty + 38);
+      ctx.fillStyle = "#F7F2EA"; ctx.fillText(distTxt, tx, ty + 38);
+      ctx.restore();
+    } else if (opt.pick && !opt.pick.ok) {
+      const tx = X(opt.pick.x), ty = Y(opt.pick.z);
+      ctx.strokeStyle = "#E5484D"; ctx.lineWidth = 4.5;
+      ctx.beginPath(); ctx.moveTo(tx - 10, ty - 10); ctx.lineTo(tx + 10, ty + 10); ctx.moveTo(tx + 10, ty - 10); ctx.lineTo(tx - 10, ty + 10); ctx.stroke();
+    }
+
+    // Player Arrow Marker (white chevron inside Atlantic Night circle)
+    ctx.save(); ctx.translate(px, py);
+    ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.fillStyle = "#0B1E2D"; ctx.fill();
+    ctx.strokeStyle = "#F7F2EA"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.rotate(Math.PI - player.yaw);
+    ctx.fillStyle = "#F7F2EA";
+    ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(5.8, 5.5); ctx.lineTo(0, 2.5); ctx.lineTo(-5.8, 5.5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+
     const toWorld = (qx, qy) => ({ x: cx + (qx - w / 2) / sc, z: cz + (qy - h / 2) / sc });
     const hov = opt.cursor ? toWorld(opt.cursor[0], opt.cursor[1]) : opt.hover;
-    if (hov) {   // the cursor's crosshair
+    if (hov) {   // subtle crosshair
       const hx = X(hov.x), hy = Y(hov.z);
-      ctx.strokeStyle = "rgba(247,242,234,.55)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(hx, 0); ctx.lineTo(hx, h); ctx.moveTo(0, hy); ctx.lineTo(w, hy); ctx.stroke();
-      if (opt.cursor) {   // a controller's cursor: a reticle, since there's no mouse pointer
+      ctx.strokeStyle = "rgba(247,242,234,.28)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(hx, 0); ctx.lineTo(hx, h); ctx.moveTo(0, hy); ctx.lineTo(w, hy); ctx.stroke();
+      if (opt.cursor) {
         ctx.strokeStyle = "#0A0A0A"; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(hx, hy, 13, 0, Math.PI * 2); ctx.stroke();
         ctx.strokeStyle = "#F7F2EA"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(hx, hy, 13, 0, Math.PI * 2); ctx.stroke();
         ctx.fillStyle = "#F7F2EA"; ctx.fillRect(hx - 1.5, hy - 1.5, 3, 3);

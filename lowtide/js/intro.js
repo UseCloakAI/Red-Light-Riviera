@@ -692,9 +692,9 @@
     if (state === "pause") showHub();
   });
 
-  /* map + fast travel: click to set a point (it snaps to the nearest street if you pick a roof), wheel to zoom, drag to pan */
+  /* map + destination + fast travel: single-click sets persistent GPS destination, double-click fast travels, right-click/X clears, wheel zooms, drag pans */
   var MV = { zoom: 1, cx: null, cz: null, pick: null, hover: null, T: null }, drag = null, pmap = $(".pmap");
-  var ft = { where: $(".ft-where"), note: $(".ft-note"), go: $(".ft-go"), cool: $(".ft-cool") };
+  var ft = { where: $(".ft-where"), note: $(".ft-note"), go: $(".ft-go"), clear: $(".ft-clear"), cool: $(".ft-cool") };
   var mapStage = $(".map-stage"), mapTiltBtn = $(".map-tilt-btn"), mapCenterBtn = $(".map-center-btn"), mapExitBtn = $(".map-exit-btn");
   var mapTilted = false;
   function setMapTilt(on) {
@@ -711,9 +711,17 @@
     LT.ui.move();
     mapDraw();
   }
+  function clearDest() {
+    if (!ingame()) return;
+    GAME.clearDestination();
+    MV.pick = null;
+    LT.ui.back();
+    mapDraw();
+  }
   if (mapTiltBtn) mapTiltBtn.addEventListener("click", function () { setMapTilt(!mapTilted); LT.ui.tab(); });
   if (mapCenterBtn) mapCenterBtn.addEventListener("click", mapRecenter);
   if (mapExitBtn) mapExitBtn.addEventListener("click", function () { closePause(); });
+  if (ft.clear) ft.clear.addEventListener("click", clearDest);
   function mapDraw() {
     if (!ingame()) return;
     var r = pmap.getBoundingClientRect();
@@ -722,20 +730,36 @@
       var tw = Math.min(1600, Math.round(r.width * dpr)), th = Math.min(960, Math.round(r.height * dpr));
       if (Math.abs(pmap.width - tw) > 12 || Math.abs(pmap.height - th) > 12) { pmap.width = tw; pmap.height = th; }
     }
+    MV.dest = GAME.getDestination();
     MV.T = GAME.drawMap(pmap.getContext("2d"), pmap.width, pmap.height, MV);
     if (MV.cursor) MV.hover = MV.T.toWorld(MV.cursor[0], MV.cursor[1]);
     ftInfo();
   }
   function ftInfo() {
     if (!ingame()) return;
-    var p = MV.pick, why = GAME.travelBlock();
-    ft.where.textContent = p ? (p.ok ? p.name : "Can't land there") : "Pick a spot";
-    ft.note.textContent = p ? (p.ok ? (p.snapped ? "The nearest street to your pick" : p.kind) + ", " + Math.round(p.dist) + " m from you." : p.reason) : (MV.cursor ? "Move the cursor to a street or open ground and set a point." : "Click a street or open ground on the map.") + " Never inside a building.";
-    ft.go.disabled = !(p && p.ok) || !!why;
-    ft.cool.textContent = why || "Fast travel ready"; ft.cool.classList.toggle("wait", !!why);
+    var d = GAME.getDestination(), bad = MV.pick && !MV.pick.ok ? MV.pick : null, why = GAME.travelBlock();
+    if (bad) {
+      ft.where.textContent = "Can't set destination";
+      ft.note.textContent = bad.reason || "Pick a street or open ground on the map.";
+    } else if (d && d.ok) {
+      var dm = Math.hypot(d.x - GAME.player.pos.x, d.z - GAME.player.pos.z);
+      var distTxt = dm < 400 ? Math.round(dm) + " m" : (dm / 1609.34).toFixed(2) + " mi";
+      ft.where.textContent = d.name;
+      ft.note.textContent = (d.snapped ? "Nearest street" : d.kind) + " · " + distTxt + " away. Double-click map to fast travel.";
+    } else {
+      ft.where.textContent = "No destination";
+      ft.note.textContent = MV.cursor
+        ? "Move the cursor to a street or open ground to set a GPS destination."
+        : "Click anywhere on the map to set a GPS destination. Double-click to fast travel.";
+    }
+    ft.go.disabled = !(d && d.ok) || !!why;
+    if (ft.clear) ft.clear.hidden = !(d && d.ok);
+    ft.cool.textContent = why || (d && d.ok ? "GPS route active · Fast travel ready" : "Fast travel ready");
+    ft.cool.classList.toggle("wait", !!why);
   }
   function evPos(e) { var r = pmap.getBoundingClientRect(); return [(e.clientX - r.left) * pmap.width / r.width, (e.clientY - r.top) * pmap.height / r.height]; }
-  pmap.addEventListener("mousedown", function (e) { if (!MV.T) return; var p = evPos(e); drag = { x: p[0], y: p[1], cx: MV.T.cx, cz: MV.T.cz, moved: false }; });
+  pmap.addEventListener("mousedown", function (e) { if (e.button !== 0 || !MV.T) return; var p = evPos(e); drag = { x: p[0], y: p[1], cx: MV.T.cx, cz: MV.T.cz, moved: false }; });
+  pmap.addEventListener("contextmenu", function (e) { if (state === "pause" && pauseMode === "panel" && tab === 0 && ingame()) { e.preventDefault(); clearDest(); } });
   var mapRaf = 0;
   function mapSchedule() { if (mapRaf) return; mapRaf = requestAnimationFrame(function () { mapRaf = 0; mapDraw(); }); }
   addEventListener("mousemove", function (e) {
@@ -753,9 +777,18 @@
     if (!drag) return; var d = drag; drag = null; pmap.classList.remove("drag");
     if (d.moved || e.target !== pmap || state !== "pause" || pauseMode !== "panel" || !ingame()) return;
     var p = evPos(e), w = MV.T.toWorld(p[0], p[1]);
-    MV.pick = GAME.travelCheck(w.x, w.z); if (MV.pick.ok) LT.ui.move(); else LT.sfx.dry && LT.sfx.dry(); mapDraw();
+    var spot = GAME.travelCheck(w.x, w.z);
+    if (spot.ok) { MV.pick = null; GAME.setDestination(spot); LT.ui.move(); }
+    else { MV.pick = spot; if (LT.sfx.dry) LT.sfx.dry(); }
+    mapDraw();
   });
-  pmap.addEventListener("dblclick", function () { travelGo(); });
+  pmap.addEventListener("dblclick", function (e) {
+    if (state !== "pause" || pauseMode !== "panel" || tab !== 0 || !ingame() || !MV.T) return;
+    var p = evPos(e), w = MV.T.toWorld(p[0], p[1]);
+    var spot = GAME.travelCheck(w.x, w.z);
+    if (spot.ok) { MV.pick = null; GAME.setDestination(spot); mapDraw(); travelGo(); }
+    else { MV.pick = spot; if (LT.sfx.dry) LT.sfx.dry(); mapDraw(); }
+  });
   function zoomAt(px, py, k) {   // zoom by k, keeping the point under (px, py) where it is
     var w = MV.T.toWorld(px, py), z = Math.max(1, Math.min(6, MV.zoom * k)), sc = MV.T.base * z;
     MV.cx = w.x - (px - pmap.width / 2) / sc; MV.cz = w.z - (py - pmap.height / 2) / sc; MV.zoom = z;
@@ -765,12 +798,15 @@
     var p = evPos(e); zoomAt(p[0], p[1], e.deltaY < 0 ? 1.2 : 1 / 1.2); mapDraw();
   }, { passive: false });
   /* the map on a controller: left stick moves a cursor (pushing it past the edge pans), right stick pans,
-     L2 / R2 zoom, Cross / A sets the point, and again on the same point travels; the d-pad nudges the cursor */
+     L2 / R2 zoom, Cross / A sets the destination, and again on the same destination fast travels; the d-pad nudges the cursor */
   function padPick() {
     if (!MV.T || !MV.cursor) return;
-    var w = MV.T.toWorld(MV.cursor[0], MV.cursor[1]), p = MV.pick;
-    if (p && p.ok && Math.hypot(p.x - w.x, p.z - w.z) * MV.T.scale < 24) { travelGo(); return; }
-    MV.pick = GAME.travelCheck(w.x, w.z); if (MV.pick.ok) LT.ui.move(); else LT.sfx.dry && LT.sfx.dry(); mapDraw();
+    var w = MV.T.toWorld(MV.cursor[0], MV.cursor[1]), d = GAME.getDestination();
+    if (d && d.ok && Math.hypot(d.x - w.x, d.z - w.z) * MV.T.scale < 24) { travelGo(); return; }
+    var spot = GAME.travelCheck(w.x, w.z);
+    if (spot.ok) { MV.pick = null; GAME.setDestination(spot); LT.ui.move(); }
+    else { MV.pick = spot; if (LT.sfx.dry) LT.sfx.dry(); }
+    mapDraw();
   }
   function padCursor() {
     if (!MV.cursor) { MV.cursor = [pmap.width / 2, pmap.height / 2]; drag = null; pmap.classList.remove("drag"); }
@@ -796,8 +832,9 @@
   };
   ft.go.addEventListener("click", function () { travelGo(); });
   function travelGo() {
-    if (!ingame() || ft.go.disabled || !MV.pick || !MV.pick.ok) { LT.ui.back(); return; }
-    var spot = MV.pick; MV.pick = null; ft.go.disabled = true; LT.ui.select();
+    var spot = ingame() ? GAME.getDestination() : null;
+    if (!ingame() || ft.go.disabled || !spot || !spot.ok) { LT.ui.back(); return; }
+    ft.go.disabled = true; LT.ui.select();
     closePause(function () { if (!GAME.fastTravel(spot, function () { clickToPlay(true); })) { GAME.resume(); clickToPlay(true); } });
   }
 
@@ -1049,6 +1086,7 @@
       else if (tab === 3 && (nav || k === "r" || k === "R")) { e.preventDefault(); settingsKey(k); }
       else if (tab === 4 && nav && k !== "ArrowRight" && k !== "ArrowLeft") { e.preventDefault(); gameKey(k); }
       else if (tab === 0 && k === "Enter") { e.preventDefault(); travelGo(); }
+      else if (tab === 0 && (k === "x" || k === "X") && !e.repeat) clearDest();
       else if (tab === 0 && (k === "v" || k === "V") && !e.repeat) { setMapTilt(!mapTilted); LT.ui.tab(); }
       else if (tab === 0 && (k === "c" || k === "C") && !e.repeat) mapRecenter();
       else if (tab === 0 && (k === "m" || k === "M") && !e.repeat) closePause();
