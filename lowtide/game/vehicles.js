@@ -18,14 +18,17 @@ import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
 import { MODEL, MODELS, pickModel, pickPaint, carName } from "./carmodels.js?v=dev";
 import { Fleet } from "./carrender.js?v=dev";
-import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed, crash } from "./carphys.js?v=dev";
+import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed, crash, jolt, IMP } from "./carphys.js?v=dev";
 import { Damage, dmgOf } from "./cardamage.js?v=dev";
 import { Seats, person } from "./occupants.js?v=dev";
 import { Ragdoll } from "./rig.js?v=dev";
 import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex: a car hitting someone already in a ragdoll
 import { Boom } from "./boom.js?v=dev";
 
-const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0), _w = new THREE.Vector3(), _v = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
+// what it takes to break street furniture (N·s along the hit): a hydrant's breakaway flange, a lamp post's base; and
+// what breaks off with it (kg), carried away at the car's speed
+const HYD_SHEAR = 4500, HYD_MASS = 130, LAMP_SHEAR = 7500, LAMP_MASS = 180;
 const HZ = 120, REST = { thr: 0, brk: 0, steer: 0, hand: true, park: true }, COAST = { thr: 0, brk: 0.06, steer: 0, hand: false };
 const WRECK = { thr: 0, brk: 0.28, steer: 0, hand: false };   // a burnt-out shell: no handbrake, just dragging on its rims
 const FLOODED = { thr: 0, brk: 0.1, steer: 0, hand: false };   // the sea got in
@@ -63,7 +66,7 @@ export class Vehicles {
     this.props = world.props || { lamps: [], hydrants: [] };
     for (const L of this.props.lamps) if (L.obj) L.obj.lamp = L;
     for (const H of this.props.hydrants) if (H.obj) H.obj.hydrant = H;
-    this.falling = []; this.geysers = []; this.burning = new Set(); this.blastHooks = [];   // others that want to feel a blast (the police chopper's wreck)
+    this.falling = []; this.geysers = []; this.lumps = []; this.burning = new Set(); this.blastHooks = [];   // others that want to feel a blast (the police chopper's wreck)
     // the geysers' spray: one pool of square points
     const N = 360, g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3).fill(-999), 3));
     this.spray = { N, pts: Array.from({ length: N }, () => ({ p: new THREE.Vector3(0, -999, 0), v: new THREE.Vector3(), life: 0 })), k: 0, g };
@@ -140,7 +143,9 @@ export class Vehicles {
     if (c.detail) c.detail.tint(Math.max(0.45, 1 - (c.dmg ? c.dmg.body : 0) / 260));
     const broke = d.hit(lp, ln, v, k);
     // anything knocked off falls to the road as its own piece
-    if (broke.parts && this.damage) for (const part of broke.parts) { const wp = part.c.clone().applyMatrix4(_m); this.damage.shed(wp, part.size, part.col, c.vx * 0.6 - n[0] * 2, c.vz * 0.6 - n[1] * 2, c.a); if (this.sfx.impact) this.sfx.impact("hard", Math.hypot(wp.x - this.player.pos.x, wp.z - this.player.pos.z), 0); }
+    if (broke.parts && this.damage) for (const part of broke.parts) { const wp = part.c.clone().applyMatrix4(_m), out = part.door ? 3 + v * 0.12 : 2; this.damage.shed(wp, part.size, part.col, c.vx * 0.6 - n[0] * out, c.vz * 0.6 - n[1] * out, c.a, part.door ? { vy: 1 + v * 0.06 } : null); if (this.sfx.impact) this.sfx.impact("hard", Math.hypot(wp.x - this.player.pos.x, wp.z - this.player.pos.z), 0); }
+    // the windows that went: a hard enough hit pops a whole one out of its frame (it breaks up when it lands), the rest burst into chips
+    if (broke.panes && broke.panes.length && this.damage) for (const q of broke.panes) this.glassOut(c, q, v, -n[0], -n[1]);
     if (broke.parts && broke.parts.some((q) => q.burst) && this.sfx.glass) this.sfx.glass(0.35);
     if (broke.pops && this.fx) for (const pt of broke.pops) {   // a lamp or grille bursting: a small shower of sparks and shards
       const wp = pt.clone().applyMatrix4(_m); this.fx.sparks(wp, 8, new THREE.Vector3(n[0] * -1, 0.8, n[1] * -1), 3.2, 0xfff2c0, 0.4);
@@ -156,6 +161,54 @@ export class Vehicles {
     if (c.occ && !c.occ.player && v > 20 && Math.random() < 0.5) c.occ.dead = true;
     if (c.occ && v > 6) c.stun = Math.max(c.stun || 0, 1.5 + v * 0.1);
     if (c.runaway && !c.runaway.crashed && v > 2.2) { c.runaway.crashed = true; c.coast = false; }
+  }
+  /* a window out of car c (q from the body's smash(), car space; _m holds the car's matrix): v how hard it went, (ox, oz)
+     the way the blow throws it. Chips mostly; a big pane under a hard hit comes out whole */
+  glassOut(c, q, v, ox, oz) {
+    const wp = _w.copy(q.c).applyMatrix4(_m), s = q.size.slice().sort((a, b) => b - a), area = s[0] * s[1];
+    const vx = c.vx * 0.8 + ox * (1 + v * 0.06), vz = c.vz * 0.8 + oz * (1 + v * 0.06);
+    if (v > 14 && area > 0.25 && Math.random() < 0.3 + (v - 14) * 0.04) this.damage.shed(wp.clone(), [s[0], 0.012, Math.hypot(s[1], s[2]) * 0.9], null, vx, vz, c.a + (Math.random() - 0.5), { glass: true, vy: 1 + Math.random() * 1.5 });
+    else this.damage.glass(wp, Math.round(Math.min(26, 6 + area * 30)), vx, 0.6, vz, 1.2 + v * 0.05);
+  }
+  /* thrown through the windscreen: car c stopped dead nose first (dv m/s of it in one hit), and whoever's at the wheel
+     carries on at what it was doing, (vx, vz). The glass goes first. You: out on the road as a ragdoll (LGE: Pulse
+     Reflex), hurt badly; an NPC: their body leaves the seat the same way. Who goes depends on how hard the stop was */
+  thrown(c, n, J) {
+    if (!c.m || !c.occ || c.cop || c.hidden) return;
+    const m = c.S.mass, dv = -(J / m) * (n[0] * Math.sin(c.a) + n[1] * Math.cos(c.a)), you = c === this.car;
+    if (dv < 12 || (you && this.act)) return;
+    if (Math.random() > (you ? (dv - 16) / 8 : (dv - 12) / 8)) return;
+    this.eject(c, c.vx - (J / m) * n[0], c.vz - (J / m) * n[1], dv);
+  }
+  eject(c, vx, vz, dv) {
+    const d = this.fleet.detail(c); this.fleet.matrix(c, _m);
+    if (this.damage) for (const q of d.windscreen()) this.glassOut(c, q, dv, Math.sin(c.a), Math.cos(c.a));
+    if (this.sfx.glass) this.sfx.glass(1);
+    const sp = Math.hypot(vx, vz) || 1, dir = new THREE.Vector3(vx / sp, 0.3, vz / sp).normalize(), up = 1.4 + Math.min(3, dv * 0.07);
+    if (c === this.car) {
+      if (!this.player.model) return;
+      if (this.engine) { this.engine.stop(); this.engine = null; } if (this.skid) { this.skid.stop(); this.skid = null; }
+      this.car = null; c.occ = null; this.leaving = false; this.ctl = { thr: 0, brk: 0, steer: 0, hand: false, rev: false };
+      this.dyn.add(c); c.restT = 0; c.dynT = 0; c.coast = true; this.lastCar = c;
+      const P = this.player, g = P.model.position; P.pos.set(g.x, g.y, g.z); P.vel.set(vx * 0.92, 0, vz * 0.92);
+      if (this.life) {
+        this.life.fling({ point: P.pos.clone().setY(g.y + 1.0), dir, force: 6 }, 3 + Math.min(2, dv * 0.06));
+        const r = this.life.rag; if (r) { r.skip = c; r.skipT = 0.6; for (let i = 0; i < r.p.length; i++) r.kick(i, _w.set(0, up, 0)); }
+        this.life.damage(Math.min(90, 12 + (dv - 12) * 5), { force: 0, cause: "crash" });
+      }
+      if (this.rig) this.rig.shake = 1.2;
+      return;
+    }
+    const dr = this.drivers.find((x) => x.car === c); if (!dr || !this.peds || !dr.pd.h.group.visible) return;
+    const pd = dr.pd, g = pd.h.group, pos = g.position.clone(), quat = g.quaternion.clone();
+    this.releaseDriver(pd); c.occ = null;
+    this.peds.toStreet(pd, pos.x, pos.z, { scared: true });
+    g.position.copy(pos); g.quaternion.copy(quat); g.updateMatrixWorld(true);   // from the seat, as they sat
+    pd.vx = vx * 0.92; pd.vz = vz * 0.92;
+    const hit = { point: pos.clone().setY(pos.y + 0.9), dir, force: 6, car: true, speed: dv, from: { x: c.x, z: c.z }, damage: 20 + (dv - 12) * 8, zone: "chest" };
+    this.peds.damage(pd, hit);
+    if (!pd.rag && !pd.dead) this.peds.knock(pd, hit);
+    if (pd.rag) { pd.rag.skip = c; pd.rag.skipT = 0.6; for (let i = 0; i < pd.rag.p.length; i++) pd.rag.kick(i, _w.set(0, up, 0)); }
   }
   // an NPC driver was shot and killed at the wheel: keep driving how it was until it crashes, then stop
   driverKilled(c) {
@@ -337,11 +390,69 @@ export class Vehicles {
       f.grp.quaternion.setFromAxisAngle(f.axis, f.th).multiply(f.yaw);
     }
   }
-  breakHydrant(H) {
+  /* a hydrant sheared off its flange: the stump stays (a step a wheel can catch), and the barrel goes over and along the
+     road at (vx, vz), slower than the car that hit it, so the car usually runs over it. Both are things under the
+     wheels (lumps): a wheel that rides up one throws that corner up, a floor that hits one throws the nose */
+  breakHydrant(H, vx = 0, vz = 0) {
     H.broken = true; this.world.grid.remove(H.obj);
     const im = this.props.hydrantMesh, i = this.props.hydrants.indexOf(H); if (im && i >= 0) { im.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); im.instanceMatrix.needsUpdate = true; }
     this.geysers.push({ x: H.x, z: H.z, t: 30, hiss: this.sfx.hiss ? this.sfx.hiss() : null });
     if (this.sfx.crash) this.sfx.crash(0.4);
+    const gy = this.world.heightAt(H.x, H.z), col = (im && im.material && im.material.color) ? im.material.color : new THREE.Color(0xa43022);
+    if (!this.lumpMats) this.lumpMats = [new THREE.MeshLambertMaterial({ color: col }), new THREE.MeshLambertMaterial({ color: 0x3a3632 })];
+    const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.12, 8).translate(0, 0.06, 0), this.lumpMats[1]); stump.position.set(H.x, gy, H.z);
+    this.addLump({ x: H.x, z: H.z, y: gy, h: 0.12, r: 0.17, mesh: stump, rest: true });
+    const sp = Math.hypot(vx, vz);
+    if (sp > 0.5) {
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.62, 8).rotateZ(Math.PI / 2), this.lumpMats[0]); barrel.rotation.order = "YXZ";
+      barrel.position.set(H.x, gy + 0.4, H.z); barrel.rotation.y = Math.atan2(vx, vz);
+      this.addLump({ x: H.x, z: H.z, y: gy + 0.4, h: 0.27, r: 0.34, vx: vx * 0.55, vy: 1.2 + sp * 0.05, vz: vz * 0.55, mesh: barrel, rest: false });
+    }
+  }
+  addLump(L) {
+    if (this.lumps.length >= 12) { const o = this.lumps.shift(); this.scene.remove(o.mesh); o.mesh.geometry.dispose(); }
+    this.scene.add(L.mesh); this.lumps.push(L);
+  }
+  // a barrel rolling along the road: bounces, rolls to a stop, and lies there
+  lumpsMove(dt) {
+    for (const L of this.lumps) {
+      if (L.rest) continue;
+      L.vy -= 9.8 * dt; L.x += L.vx * dt; L.z += L.vz * dt; L.y += L.vy * dt;
+      const gy = this.world.heightAt(L.x, L.z) + 0.14;
+      if (L.y < gy) { L.y = gy; L.vy = Math.abs(L.vy) > 1.5 ? -L.vy * 0.3 : 0; const f = Math.exp(-dt * 1.6); L.vx *= f; L.vz *= f; }
+      const sp = Math.hypot(L.vx, L.vz); L.mesh.rotation.x += sp * dt / 0.14;
+      if (sp < 0.15 && L.vy === 0 && L.y <= gy + 0.001) L.rest = true;
+      L.mesh.position.set(L.x, L.y, L.z);
+    }
+  }
+  /* car c over the lumps (a stump, a barrel): a wheel that meets one rides up it, which throws that corner of the car
+     up as hard as the step and the speed make it (the tyre and spring take most); between the wheels, if it's taller
+     than the car sits off the road, it hits the floor. h: this substep */
+  lumpsUnder(c, h) {
+    const S = c.S, m = c.m, cd = c.lw || (c.lw = [0, 0, 0, 0, 0]);
+    for (let k = 0; k < 5; k++) if (cd[k] > 0) cd[k] -= h;
+    if (!m || c.airT > 0 || Math.abs(c.flip || 0) > 0.5) return;
+    const sp = Math.hypot(c.vx, c.vz); if (sp < 0.8) return;
+    const sn = Math.sin(c.a), cs = Math.cos(c.a), y0 = c.y || 0;
+    for (const L of this.lumps) {
+      const rx = L.x - c.x, rz = L.z - c.z; if (rx * rx + rz * rz > (S.hl + 1) ** 2 || L.y - L.h > y0 + 0.3) continue;
+      const lx = rx * cs - rz * sn, lz = rx * sn + rz * cs; if (Math.abs(lx) > S.hw + L.r || Math.abs(lz) > S.hl + L.r) continue;
+      let wi = -1;
+      for (let i = 0; i < 4; i++) { const wx = S.wx ? S.wx[i] : (i % 2 ? -1 : 1) * S.track / 2, wz = i < 2 ? m.axle[0] : m.axle[1]; if (Math.hypot(lx - wx, lz - wz) < L.r + 0.12) { wi = i; break; } }
+      if (wi >= 0) { if (cd[wi] > 0) continue; cd[wi] = 0.35; const wx = S.wx ? S.wx[wi] : (wi % 2 ? -1 : 1) * S.track / 2; this.bumpOver(c, L.h, m.wheelR, wx, wi < 2 ? m.axle[0] : m.axle[1], sp, 0.32); }
+      else if (L.h > (m.clear || 0.2) && Math.abs(lx) < S.hw - 0.1 && Math.abs(lz) < S.hl - 0.2 && cd[4] <= 0) {
+        cd[4] = 0.4; this.bumpOver(c, L.h - (m.clear || 0.2), 0.4, lx, lz, sp, 0.4);
+        if (this.fx) this.fx.sparks(new THREE.Vector3(L.x, y0 + 0.1, L.z), 14, new THREE.Vector3(-c.vx, 1.5, -c.vz).normalize(), 3, 0xffc070, 0.35);
+      }
+    }
+  }
+  // over a step s high, met with an edge of radius R at u m/s; k how much of the kick gets through to the body
+  bumpOver(c, s, R, lx, lz, u, k) {
+    const q = Math.min(1, s / R), dv = u * Math.sqrt(1 - (1 - q) * (1 - q)) * k; if (dv < 0.3) return;
+    jolt(c, c.S.mass * 0.25 * dv, lx, lz);   // one corner's share of the car
+    const f = Math.max(0.9, 1 - dv * 0.01); c.vx *= f; c.vz *= f;
+    const now = performance.now(); if (now - (c.crashT || 0) > 180) { c.crashT = now; if (this.sfx.crash) this.sfx.crash(Math.min(1, dv / 9) / (1 + Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z) / 25)); }
+    if (c === this.car && this.rig) this.rig.shake = Math.max(this.rig.shake || 0, Math.min(1, dv / 6));
   }
   geyser(dt) {
     const S = this.spray, pa = S.g.attributes.position;
@@ -406,7 +517,7 @@ export class Vehicles {
         if (Math.abs(c.flip || 0) > 1.1) this.slide(c, h); else step(c, ctl, h, this.env);
         if (c !== this.car) c.brake = ctl.brk > 0.15;
       }
-      for (const c of list) { this.collideWorld(c); this.collideCars(c, near); }
+      for (const c of list) { this.collideWorld(c); this.collideCars(c, near); if (this.lumps.length) this.lumpsUnder(c, h); }
     }
     for (const c of list) {
       if (c !== this.car && this.peds && Math.hypot(c.vx, c.vz) > 3) this.runDown(c, false);
@@ -437,7 +548,7 @@ export class Vehicles {
       c.lift = (c.lift || 0) + (this.liftAt(c.x, c.z) - (c.lift || 0)) * Math.min(1, dt * 4);
       if (c !== this.car) {
         c.dynT += dt; if (c.stun > 0) c.stun -= dt;
-        const still = Math.hypot(c.vx, c.vz) < 0.15 && Math.abs(c.om) < 0.06 && !(c.airT > 0);
+        const still = Math.hypot(c.vx, c.vz) < 0.15 && Math.abs(c.om) < 0.06 && !(c.airT > 0) && !c.lp && !c.lpV;
         c.restT = still ? c.restT + dt : 0;
         if (c.restT > 0.7 && c.dynT > 1) this.settle(c);
       }
@@ -500,12 +611,23 @@ export class Vehicles {
       if (o.car) continue;
       if ((o.h ?? 50) < (c.y || 0) + 0.3 || (o.y0 || -10) > top) continue;   // under the bumper, or overhead
       const ct = o.r ? circleBox(c, o.x, o.z, o.r) : gridBox(c, o); if (!ct) continue;
-      const sp = Math.hypot(c.vx, c.vz);
-      if (o.lamp && !o.lamp.broken && sp > 4) { this.breakLamp(o.lamp, c.vx, c.vz, sp); c.vx *= 0.8; c.vz *= 0.8; this.hit(c, ct.p, ct.n, sp * 0.45, null); continue; }
-      if (o.hydrant && !o.hydrant.broken && sp > 1.5) { this.breakHydrant(o.hydrant); c.vx *= 0.9; c.vz *= 0.9; this.hit(c, ct.p, ct.n, Math.min(sp, 5), null, (c.y || 0) + 0.3); continue; }
+      // a lamp post or a hydrant: it holds until the car's push along the hit beats what holds it down (a cast base, a
+      // breakaway flange); then it shears off, takes its share of the car's momentum, and the car carries on through
+      const brk = o.lamp && !o.lamp.broken ? o.lamp : o.hydrant && !o.hydrant.broken ? o.hydrant : null;
+      if (brk) {
+        const vn = -(c.vx * ct.n[0] + c.vz * ct.n[1]), M = c.S.mass, shear = o.lamp ? LAMP_SHEAR : HYD_SHEAR, mass = o.lamp ? LAMP_MASS : HYD_MASS;
+        if (M * vn > shear) {
+          const keep = (M * vn - shear) / (M + mass), dv = vn - keep;
+          c.vx += ct.n[0] * dv; c.vz += ct.n[1] * dv;
+          if (o.lamp) this.breakLamp(o.lamp, -ct.n[0], -ct.n[1], vn); else this.breakHydrant(o.hydrant, -ct.n[0] * keep, -ct.n[1] * keep);
+          this.hit(c, ct.p, ct.n, Math.min(vn, dv * 2.2), null, (c.y || 0) + (o.hydrant ? 0.35 : 0.5));
+          crash(c, ct.n, M * dv, o.hydrant ? 0.3 : this.bumperY(c));
+          continue;
+        }
+      }
       c.x += ct.n[0] * ct.depth; c.z += ct.n[1] * ct.depth;
-      const v = impulse(c, null, ct.n, ct.p, 0.12, 0.5);
-      if (v > 1.5) this.contact(c, null, ct, v);
+      const v = impulse(c, null, ct.n, ct.p, 0.12, 0.5), J = IMP.j;
+      if (v > 1.5) this.contact(c, null, ct, v, J, Math.min(this.contactY(c, ct.n), (o.h ?? 50) - (c.y || 0) - 0.05));
     }
   }
   collideCars(c, near) {
@@ -522,18 +644,35 @@ export class Vehicles {
       if (this.dyn.has(o) || o === this.car) {
         const ia = 1 / c.S.mass, ib = 1 / o.S.mass, s = ct.depth / (ia + ib);
         c.x += ct.n[0] * s * ia; c.z += ct.n[1] * s * ia; o.x -= ct.n[0] * s * ib; o.z -= ct.n[1] * s * ib;
-        const v = impulse(c, o, ct.n, ct.p, 0.2, 0.35);
-        if (v > 1.5) { this.contact(c, o, ct, v); this.contact(o, c, { n: [-ct.n[0], -ct.n[1]], p: ct.p }, v); }
+        const v = impulse(c, o, ct.n, ct.p, 0.2, 0.35), J = IMP.j;
+        if (v > 1.5) { const yc = this.meetY(c, o, ct.n); this.contact(c, o, ct, v, J, yc); this.contact(o, c, { n: [-ct.n[0], -ct.n[1]], p: ct.p }, v, J, yc + (c.y || 0) - (o.y || 0)); }
       } else {
         c.x += ct.n[0] * ct.depth; c.z += ct.n[1] * ct.depth;
-        const v = impulse(c, null, ct.n, ct.p, 0.15, 0.4);
-        if (v > 1.5) this.contact(c, o, ct, v);
+        const v = impulse(c, null, ct.n, ct.p, 0.15, 0.4), J = IMP.j;
+        if (v > 1.5) this.contact(c, o, ct, v, J, this.meetY(c, o, ct.n));
       }
     }
   }
-  contact(c, o, ct, v) {
+  /* where a hit lands up the car (m above its base): the bumper on its nose or tail, the sills and doors on its sides */
+  bumperY(c) { const m = c.m; return m ? (m.clear || 0.2) + (m.cargo || m.bed ? 0.16 : 0.13) : 0.35; }
+  contactY(c, n) { const f = Math.abs(n[0] * Math.sin(c.a) + n[1] * Math.cos(c.a)), b = this.bumperY(c); return b * f + (b + 0.22) * (1 - f); }
+  // two cars: where their fronts, backs and sides meet (between the two heights), in c's frame
+  meetY(c, o, n) { if (!o || !o.S) return this.contactY(c, n); return ((c.y || 0) + this.contactY(c, n) + (o.y || 0) + this.contactY(o, [-n[0], -n[1]])) / 2 - (c.y || 0); }
+  /* a hit: c pushed along ct.n by J (N·s) at yc up its body, closing speed v. The dent and what breaks (hit()), the
+     body thrown about by where the push landed (carphys crash()), whoever's inside thrown forward (thrown()) */
+  contact(c, o, ct, v, J = 0, yc = 0.4) {
     this.hit(c, ct.p, ct.n, v, o);
-    if (o && o.S && c.S) crash(c, ct.n, v);   // a big enough hit off another car throws it up (and over, from the side)
+    if (J > 0) {
+      // nose first into the end of a car lower down (its boot, its bonnet): the front rides up over it
+      let up = 0;
+      if (o && o.S) {
+        const sa = Math.sin(c.a), ca = Math.cos(c.a), so = Math.sin(o.a), co = Math.cos(o.a);
+        const nose = -(ct.n[0] * sa + ct.n[1] * ca), end = Math.abs(ct.n[0] * so + ct.n[1] * co), rise = ((c.y || 0) + this.bumperY(c)) - ((o.y || 0) + this.bumperY(o));
+        if (nose > 0.6 && rise > -0.05) up = (end > 0.6 ? 0.07 : 0.02) + Math.min(0.3, Math.max(0, rise) / 0.5 * 0.3);
+      }
+      crash(c, ct.n, J, yc, up);
+      if (c.occ) this.thrown(c, ct.n, J);
+    }
     // you ran into them: some drivers get out about it
     if (o && o === this.car && c.occ && !c.occ.player && v > 2 && v < 12) c.rage = true;
     if (o && o.ai && v > 3) { o.stun = 3; o.panic = Math.max(o.panic || 0, 0); }
@@ -565,7 +704,7 @@ export class Vehicles {
     // in a sunk car: the picture goes murky green-blue as the water closes over the windows
     if (!this.uwEl && this.hud && this.hud.root) { const d = document.createElement("div"); d.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;transition:opacity .5s;background:radial-gradient(ellipse at 50% 42%,rgba(28,82,86,.38),rgba(4,24,30,.92))"; this.hud.root.appendChild(d); this.uwEl = d; }
     { const uk = this.car && !this.act ? (this.underK || 0) : 0; if (this.uwEl && Math.abs(uk - (this._uk || 0)) > 0.02) { this._uk = uk; this.uwEl.style.opacity = uk.toFixed(2); } if (!this.car) { this.underK = 0; this.toldDrown = false; } }
-    this.burn(dt); this.fall(dt); this.geyser(dt); this.boomFx(dt);
+    this.burn(dt); this.fall(dt); this.geyser(dt); this.lumpsMove(dt); this.boomFx(dt);
     if (this.damage) this.damage.update(dt, this.camera ? this.camera.position : null);
     for (const c of this.cars) if (c.obb && !c.obb.car) c.obb.car = c;
     if (this.traffic) for (const c of this.traffic.cars) if (c.obb && !c.obb.car) c.obb.car = c;

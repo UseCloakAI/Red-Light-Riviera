@@ -101,22 +101,62 @@ export class Damage {
     this._m = new THREE.Matrix4(); this._c = new THREE.Color();
     // parts knocked off (bumpers, mirrors): real pieces that tumble to the road and lie there a while
     this.scene = scene; this.bits = []; this.bitMat = new THREE.MeshLambertMaterial({ vertexColors: false, flatShading: true });
+    // a whole window out of its frame: see-through, and it breaks up when it lands
+    this.paneMat = new THREE.MeshLambertMaterial({ color: 0x9fc4d6, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+    // broken glass: little flat chips, one instanced batch (one draw call however much glass is on the road)
+    this.GN = 240; this.gi = 0; this.gMoving = 0; this.chips = [];
+    const chip = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([-0.5, 0, -0.4, 0.5, 0, -0.5, 0.05, 0, 0.55], 3)); chip.computeVertexNormals();
+    this.chipMesh = new THREE.InstancedMesh(chip, new THREE.MeshLambertMaterial({ color: 0xc8e4f0, emissive: 0x24343c, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }), this.GN);
+    this.chipMesh.count = 0; this.chipMesh.frustumCulled = false; this.chipMesh.renderOrder = 3; scene.add(this.chipMesh);
+    this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._s = new THREE.Vector3();
   }
-  shed(at, size, col, vx, vz, spin) {
-    if (this.bits.length >= 24) { const o = this.bits.shift(); this.scene.remove(o.mesh); o.mesh.geometry.dispose(); o.mesh.material.dispose(); }
-    const mat = this.bitMat.clone(); mat.color.copy(col || this._c.setRGB(0.1, 0.1, 0.1));
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.04, size[0]), Math.max(0.04, size[1]), Math.max(0.04, size[2])), mat);
-    mesh.position.copy(at); mesh.rotation.y = spin || 0; this.scene.add(mesh);
-    this.bits.push({ mesh, v: new THREE.Vector3(vx, 1.5 + rnd() * 2, vz), w: new THREE.Vector3((rnd() - 0.5) * 8, (rnd() - 0.5) * 6, (rnd() - 0.5) * 8), h: Math.min(size[1], size[2], size[0]) / 2, t: 0, rest: false });
+  // a part off a car (opt.vy: thrown up this fast; opt.glass: a window, which shatters when it lands)
+  shed(at, size, col, vx, vz, spin, opt) {
+    if (this.bits.length >= 24) { const o = this.bits.shift(); this.scene.remove(o.mesh); o.mesh.geometry.dispose(); if (o.mesh.material !== this.paneMat) o.mesh.material.dispose(); }
+    const glass = !!(opt && opt.glass), mat = glass ? this.paneMat : this.bitMat.clone(); if (!glass) mat.color.copy(col || this._c.setRGB(0.1, 0.1, 0.1));
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.04, size[0]), Math.max(glass ? 0.012 : 0.04, size[1]), Math.max(0.04, size[2])), mat);
+    mesh.position.copy(at); mesh.rotation.y = spin || 0; if (glass) mesh.renderOrder = 3; this.scene.add(mesh);
+    this.bits.push({ mesh, glass, size, v: new THREE.Vector3(vx, opt && opt.vy != null ? opt.vy : 1.5 + rnd() * 2, vz), w: new THREE.Vector3((rnd() - 0.5) * 8, (rnd() - 0.5) * 6, (rnd() - 0.5) * 8), h: Math.min(size[1], size[2], size[0]) / 2, t: 0, rest: false });
+  }
+  /* a window breaking: n chips from around (x, y, z), moving with (vx, vy, vz) and spraying out up to `spread` m/s */
+  glass(at, n, vx, vy, vz, spread = 2) {
+    for (let k = 0; k < n; k++) {
+      const i = this.gi++ % this.GN, q = this.chips[i] || (this.chips[i] = { p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Vector3(), w: new THREE.Vector3(), s: 0, t: 0, rest: true });
+      q.p.set(at.x + (rnd() - 0.5) * 0.5, at.y + (rnd() - 0.5) * 0.3, at.z + (rnd() - 0.5) * 0.5);
+      q.v.set(vx + (rnd() - 0.5) * 2 * spread, vy + rnd() * spread, vz + (rnd() - 0.5) * 2 * spread);
+      q.r.set(rnd() * 6, rnd() * 6, rnd() * 6); q.w.set((rnd() - 0.5) * 30, (rnd() - 0.5) * 30, (rnd() - 0.5) * 30);
+      q.s = 0.025 + rnd() * rnd() * 0.07; q.t = 0; q.rest = false;
+    }
+    this.chipMesh.count = Math.min(this.GN, Math.max(this.chipMesh.count, this.gi)); this.gMoving = 2;
+  }
+  // the chips fly, skitter and settle (no work once they're all lying still); they go after a few minutes
+  chipsUpdate(dt) {
+    if (!this.chipMesh.count) return;
+    let moving = 0, old = 0;
+    for (let i = 0; i < this.chipMesh.count; i++) {
+      const q = this.chips[i]; if (!q) continue;
+      q.t += dt; if (q.t > 180 && q.s > 0) { q.s = 0; old++; } else if (q.rest) continue;
+      if (q.s > 0) {
+        q.v.y -= 9.8 * dt; q.p.addScaledVector(q.v, dt); q.r.addScaledVector(q.w, dt);
+        const gy = this.world.heightAt(q.p.x, q.p.z) + 0.006;
+        if (q.p.y < gy) { q.p.y = gy; q.v.set(q.v.x * 0.45, Math.abs(q.v.y) * 0.18, q.v.z * 0.45); q.w.multiplyScalar(0.4); if (q.v.lengthSq() < 0.08) { q.rest = true; q.r.x = (rnd() - 0.5) * 0.2; q.r.z = (rnd() - 0.5) * 0.2; } }
+        moving++;
+      }
+      this._e.set(q.r.x, q.r.y, q.r.z); this._q.setFromEuler(this._e);
+      this._m.compose(q.p, this._q, this._s.setScalar(q.s)); this.chipMesh.setMatrixAt(i, this._m);
+    }
+    if (moving || old || this.gMoving > 0) { this.chipMesh.instanceMatrix.needsUpdate = true; this.gMoving = moving ? 2 : this.gMoving - 1; }
   }
   bitsUpdate(dt) {
     for (let i = this.bits.length - 1; i >= 0; i--) {
       const b = this.bits[i]; b.t += dt;
-      if (b.t > 120) { this.scene.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose(); this.bits.splice(i, 1); continue; }
+      if (b.t > 120) { this.scene.remove(b.mesh); b.mesh.geometry.dispose(); if (!b.glass) b.mesh.material.dispose(); this.bits.splice(i, 1); continue; }
       if (b.rest) continue;
       const p = b.mesh.position; b.v.y -= 9.8 * dt; p.addScaledVector(b.v, dt);
       b.mesh.rotation.x += b.w.x * dt; b.mesh.rotation.y += b.w.y * dt; b.mesh.rotation.z += b.w.z * dt;
       const gy = this.world.heightAt(p.x, p.z) + b.h;
+      // a window hitting the road goes to pieces
+      if (b.glass && p.y < gy + 0.02) { const s = b.size, n = Math.round(clamp(s[0] * s[2] * 30 + s[0] * s[1] * 30, 10, 36)); this.glass(p, n, b.v.x * 0.5, 0.6, b.v.z * 0.5, 1.8); this.scene.remove(b.mesh); b.mesh.geometry.dispose(); this.bits.splice(i, 1); continue; }
       if (p.y < gy) { p.y = gy; b.v.y = Math.abs(b.v.y) * 0.25; b.v.x *= 0.55; b.v.z *= 0.55; b.w.multiplyScalar(0.5); if (b.v.lengthSq() < 0.3) { b.rest = true; b.mesh.rotation.x = b.mesh.rotation.z = 0; } }
     }
   }
@@ -312,7 +352,7 @@ export class Damage {
       if (n < this.PN) { M.makeScale(q.r, 1, q.r * 0.86).setPosition(q.x, q.y + 0.035, q.z); this.pudMesh.setMatrixAt(n, M); this.pudMesh.setColorAt(n, q.burn ? col.setRGB(0.05, 0.035, 0.025) : col.setRGB(0.09, 0.08, 0.06)); n++; }
     }
     this.pudMesh.count = n; if (n) { this.pudMesh.instanceMatrix.needsUpdate = true; if (this.pudMesh.instanceColor) this.pudMesh.instanceColor.needsUpdate = true; }
-    this.flames.update(dt); this.smoke.update(dt); this.bitsUpdate(dt);
+    this.flames.update(dt); this.smoke.update(dt); this.bitsUpdate(dt); this.chipsUpdate(dt);
     // the firelight
     if (best > 0.02) { this.light.position.set(bx, by + 0.6, bz); this.light.intensity = Math.min(3.2, 2.4 * best) * (0.78 + 0.22 * Math.sin(performance.now() / 37) * Math.sin(performance.now() / 91)); }
     else this.light.intensity = 0;
