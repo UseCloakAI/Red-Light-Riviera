@@ -526,9 +526,26 @@
     play(li.firstElementChild, [{ transform: "translateX(18px) scale(1)" }, { transform: "translateX(18px) scale(.965)", offset: 0.35 }, { transform: "translateX(18px) scale(1)" }], 240, cueNow(), E.out, "none");
     if (li.dataset.go === "game") startGame();
     else if (li.dataset.go === "creator") openCreatorScene(false);
+    else if (li.dataset.go === "online") startOnline();
     else if (li.dataset.go === "pause") openPause(+(li.dataset.tab || 0));
     else if (li.dataset.go === "quit" && window.LT_LUDO) { LT.ui.select(); LT_LUDO.quit(); }
     else LT.ui.tab();
+  }
+
+  /* ---- Vela Keys Online: the city loads as for Story Mode, then game/online.js joins the public server ---- */
+  var NET = null;
+  function startOnline() {
+    LT.ui.select();
+    import(new URL("game/online.js?v=dev", document.baseURI).href).then(function (m) {
+      if (!m.available()) { m.note("Vela Keys Online plays in Ludo. Open the game from Ludo to join a server."); return; }
+      NET = m;
+      if (!GAME) character = m.onlineCharacter() || character;   // online, you're the one from the creator's Online tab
+      startGame();
+      var wait = setInterval(function () {
+        if (GAME && state === "game") { clearInterval(wait); m.start(GAME); }
+        else if (state === "menu" || state === "load-error") clearInterval(wait);
+      }, 250);
+    }).catch(function (e) { console.error(e); });
   }
 
   /* ---- Ludo's quick menu pauses the game under it (js/ludo.js) ---- */
