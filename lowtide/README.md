@@ -1,3 +1,5 @@
+> **RETIRED** — Make all changes in [Ludo / The Vela Keys](https://github.com/UseCloakAI/ludo/tree/main/titles/vela-keys). The instructions below are historical.
+
 # Offshore
 
 Offshore is an open-world crime game by Cloak Studios. It's built in HTML, has no build step, and is desktop only (phones and narrow screens get a notice).
