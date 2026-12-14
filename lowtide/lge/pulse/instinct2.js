@@ -10,6 +10,9 @@ const H = 1 / 90, SUB = 3, DT = SUB * H, NA = 16, NOBS = 281, NG = 6, NS = 18;
 const RAG = Object.fromEntries(POINTS.map((n, i) => [n, i]));
 const FEET = [RAG.anL, RAG.toL, RAG.anR, RAG.toR];
 const REC_T = 1.6;
+// view() smoothing time constants (s) per point, POINTS order: hips, spine, chest, neck, top, arms, legs (toes the most)
+const VIEW_ANIM = 0.65;   // most of the clip view() blends into the upper body when calm
+const VIEW_TAU = [0.08, 0.08, 0.08, 0.08, 0.096, 0.08, 0.096, 0.112, 0.08, 0.096, 0.112, 0.08, 0.08, 0.08, 0.144, 0.08, 0.08, 0.08, 0.144];
 
 function bytes(b64) { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
 
@@ -147,7 +150,7 @@ export class Instinct2 extends Instinct {
     o[k++] = this.hgt - 1.75; o[k++] = this.hip0 - 0.98;
     return o;
   }
-  hurt(zone, amount, pain) { super.hurt(zone, amount, pain); this.rec = Math.max(this.rec, 0.7); this.settled = false; this.calm = 0; }
+  hurt(zone, amount, pain) { super.hurt(zone, amount, pain); this.rec = Math.max(this.rec, 0.7); this.settled = false; this.calm = 0; this.vhit = this.rag.t; }
   // how far the body is from the clip right now (core.py perr: summed squared point offsets, m^2)
   trackErr() {
     const P = this.rag.p, R = this.refPose(0, this.REF[0]); let e = 0;
@@ -179,6 +182,39 @@ export class Instinct2 extends Instinct {
     }
     this.muscles(0);
   }
+  /* What the player sees (rig.js pose() draws this instead of the raw points). The physics and the brain are untouched:
+     the 19 points are filtered relative to the hips, each with its own time constant (VIEW_TAU), so the 90 Hz solver's
+     buzz doesn't reach the bones. Cheap: 19 points, once per drawn frame. */
+  view(rag) {
+    const P = rag.p, dt = Math.min(0.1, Math.max(0, rag.t - (this.vt ?? rag.t))); this.vt = rag.t;
+    if (!this.vw) { if (rag.brain !== this) return null; this.vw = P.map((p) => p.clone()); return this.vw; }
+    // let go (fell, or something else took the body): ease onto the raw points over 0.3 s instead of popping
+    let fade = 1; if (rag.brain !== this) { fade = 1 - (rag.t - this.vdet) / 0.3; if (fade <= 0) { if (rag.fade === this) rag.fade = null; return null; } }
+    // world space, so a planted foot stays planted even when the hips buzz; the same lag for every point keeps the shape
+    const V = this.vw, vh = V[0], snap = (rag.t - (this.vhit ?? -9) < 0.25 ? 0.35 : 1) * Math.max(0.02, fade);   // a fresh hit lands crisp, then it smooths again
+    for (let i = 0; i < 19; i++) {
+      if (i === RAG.toL || i === RAG.toR) continue;
+      const a = 1 - Math.exp(-dt / (VIEW_TAU[i] * snap)), v = V[i], p = P[i];
+      v.x += (p.x - v.x) * a; v.y += (p.y - v.y) * a; v.z += (p.z - v.z) * a;
+    }
+    // toes ride on their ankle and only their angle is smoothed (the foot's ground contact buzz was the worst flicker)
+    for (const [t, an, pa] of this.vtoe || (this.vtoe = [[RAG.toL, RAG.anL, new P[0].constructor().subVectors(P[RAG.toL], P[RAG.anL])], [RAG.toR, RAG.anR, new P[0].constructor().subVectors(P[RAG.toR], P[RAG.anR])]])) {
+      const a = 1 - Math.exp(-dt / (VIEW_TAU[t] * snap));
+      pa.x += (P[t].x - P[an].x - pa.x) * a; pa.y += (P[t].y - P[an].y - pa.y) * a; pa.z += (P[t].z - P[an].z - pa.z) * a;
+      V[t].copy(V[an]).add(pa);
+    }
+    /* When they're calm and walking with the clip, lean the upper body toward the clip itself (the same Mixamo pose the
+       animation would show), so standing and walking read like the animation; after a hit it fades out fast and the raw
+       physics shows. The legs stay physical, so the feet never slide. */
+    const want = this.up ? VIEW_ANIM * Math.max(0, 1 - this.rec / 0.3) * Math.max(0, Math.min(1, (0.45 - this.err) / 0.2)) : 0;
+    this.va = (this.va || 0) + (want - (this.va || 0)) * (1 - Math.exp(-dt / (want < (this.va || 0) ? 0.06 : 0.5)));
+    if (this.va > 0.01) {
+      const R = this.refPose(0, this.REFv || (this.REFv = new Float32Array(57))), w = this.va;
+      for (let i = 1; i <= 10; i++) { const k = i <= 4 ? w : w * 0.8, v = V[i]; v.x += (vh.x + R[i * 3] - v.x) * k; v.y += (vh.y + R[i * 3 + 1] - v.y) * k; v.z += (vh.z + R[i * 3 + 2] - v.z) * k; }
+    }
+    return V;
+  }
+  detach() { const r = this.rag, mine = r.brain === this; super.detach(); if (mine && this.vw) { this.vdet = r.t; r.fade = this; } }
   // where the animation should pick up (peds.js sets the mixer here when it hands back)
   handback() { return { clip: this.clip, phase: this.phase, yaw: this.yaw }; }
 }

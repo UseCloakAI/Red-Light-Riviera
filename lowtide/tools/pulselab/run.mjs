@@ -1,7 +1,7 @@
 /* LGE: Pulse Instinct 2 test video, without a browser (dev-only, tools/ is not shipped).
    A male and a female game character (game/human.js, the same low-poly people the city uses) walk / run / stand side by
    side on flat ground. Their bodies are the game's ragdoll (game/rig.js) driven by the trained brains
-   (lge/pulse/instinct2.js), and they take scripted hits and injuries. Stepped at a fixed 1/30 s per frame, drawn with a
+   (lge/pulse/instinct2.js), and they take scripted hits and injuries. Stepped at a fixed 1/60 s per frame, drawn at 2x with a
    small software rasterizer (flat shading, each part in its base colour), labels burned in by ffmpeg (libass).
    node lowtide/tools/pulselab/run.mjs out.mp4 [segment index ...]
    Needs a `three` package that Node can resolve (link lowtide/vendor/three/three.module.min.js into a node_modules/three). */
@@ -34,7 +34,7 @@ const { findBones, Ragdoll } = await import("../../game/rig.js?v=dev");
 const { Instinct2, loadMotion, loadModel2 } = await import("../../lge/pulse/instinct2.js?v=dev");
 
 const out = process.argv[2] || "/tmp/pulse-instinct-2.mp4", only = process.argv.slice(3).map(Number);
-const W = 960, Hh = 540, FPS = 30, DT = 1 / FPS;
+const OW = 960, OH = 540, SS = 2, W = OW * SS, Hh = OH * SS, FPS = 60, DT = 1 / FPS;   // drawn at 2x and scaled down (anti-aliasing), 60 fps
 const F = [0, 0, 1], BK = [0, 0, -1], L = [1, 0, 0], R = [-1, 0, 0];
 const SEGS = [
   { title: "1. Walking, no injury", sub: "Mac brains. The trained brain keeps the walk going on the physics body", clip: "walk", tier: "mac", dur: 6 },
@@ -162,7 +162,7 @@ function drawMark(p, size = 0.07) {   // a small red diamond where the hit lande
 }
 
 /* ---- labels: an ASS subtitle file, burned in by ffmpeg ---- */
-const ass = [`[Script Info]\nScriptType: v4.00+\nPlayResX: ${W}\nPlayResY: ${Hh}\nWrapStyle: 2\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+const ass = [`[Script Info]\nScriptType: v4.00+\nPlayResX: ${OW}\nPlayResY: ${OH}\nWrapStyle: 2\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Title,DejaVu Sans,26,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,2,1,7,18,18,14,1
 Style: Sub,DejaVu Sans,17,&H00E0E0E0,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,1.5,1,7,18,18,48,1
 Style: Tag,DejaVu Sans,15,&H00FFFFFF,&H00FFFFFF,&H00000000,&HA0000000,0,0,0,0,100,100,0,0,3,4,0,2,0,0,0,1
@@ -172,7 +172,7 @@ const ts = (s) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60,
 const ev = (a, b, style, text) => ass.push(`Dialogue: 0,${ts(a)},${ts(b)},${style},,0,0,0,,${text}`);
 
 const raw = out.replace(/\.mp4$/, ".raw.mp4"), subs = out.replace(/\.mp4$/, ".ass");
-const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${W}x${Hh}`, "-r", String(FPS), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", raw], { stdio: ["pipe", "inherit", "inherit"] });
+const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${W}x${Hh}`, "-r", String(FPS), "-i", "-", "-vf", `scale=${OW}:${OH}:flags=area`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", raw], { stdio: ["pipe", "inherit", "inherit"] });
 const write = (buf) => new Promise((res) => { if (ff.stdin.write(buf)) res(); else ff.stdin.once("drain", res); });
 
 let clock = 0;
@@ -197,7 +197,7 @@ for (const s of only.length ? only.map((i) => SEGS[i]) : SEGS) {
     const m = new THREE.Vector3(); for (const c of chars) m.add(c.rag.p[0]); m.multiplyScalar(0.5);
     const sep = Math.hypot(chars[0].rag.p[0].x - chars[1].rag.p[0].x, chars[0].rag.p[0].z - chars[1].rag.p[0].z), k2 = Math.max(1, sep / 2.6);   // pull back when they split up
     const wantP = new THREE.Vector3(m.x + 4.2 * k2, 1.8 + 0.4 * (k2 - 1), m.z + 4.6 * k2), wantL = new THREE.Vector3(m.x, 0.9, m.z + 0.4);
-    if (k === 0) { camP.copy(wantP); camL.copy(wantL); } else { camP.lerp(wantP, 0.12); camL.lerp(wantL, 0.12); }
+    if (k === 0) { camP.copy(wantP); camL.copy(wantL); } else { camP.lerp(wantP, 0.06); camL.lerp(wantL, 0.06); }
     cam.position.copy(camP); cam.lookAt(camL); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
     VP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     clear(); floor(m.x, m.z);
@@ -207,7 +207,7 @@ for (const s of only.length ? only.map((i) => SEGS[i]) : SEGS) {
     // name tags above each head
     for (const c of chars) {
       const v = c.rag.p[4].clone(); v.y += 0.32; v.project(cam);
-      const x = Math.round((v.x + 1) / 2 * W), y = Math.round((1 - v.y) / 2 * Hh), b = c.brain, who = c.male ? "Male" : "Female";
+      const x = Math.round((v.x + 1) / 2 * OW), y = Math.round((1 - v.y) / 2 * OH), b = c.brain, who = c.male ? "Male" : "Female";
       const txt = c.state === "fell" ? `${who}: went down (game plays the get-up)` : b.rec > 0.05 ? `${who}: fighting to stay up` : c.state === "settled" ? `${who}: back in the animation` : `${who}: ${b.clip}`;
       ev(clock, clock + DT + 0.001, "Tag", `{\\pos(${x},${y})}${txt}`);
     }
