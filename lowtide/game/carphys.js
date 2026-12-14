@@ -92,7 +92,7 @@ export function initPhys(c, m) {
   c.m = m; c.S = spec(m);
   Object.assign(c, { vx: c.vx || 0, vz: c.vz || 0, om: c.om || 0, vy: 0, gear: 1, rpm: IDLE, shift: 0, slipF: 0, slipR: 0, spinR: 0, airT: 0,
     pitch: 0, pv: 0, roll: c.roll || 0, rv: 0, heave: 0, hv: 0, gp: 0, gr: 0, axF: 0, ayF: 0, wheelRot: 0, steer: c.steer || 0, rest: 0,
-    bp: 0, drift: 0, abs: 0, limiter: 0, psi: null, ayS: 0, tip: 0, tipV: 0, spinRot: 0, spinAx: 0, burnT: 0, launchT: 0, spin: [0, 0, 0, 0], bump: [0, 0, 0, 0], load: [0, 0, 0, 0] });
+    bp: 0, drift: 0, abs: 0, limiter: 0, psi: null, ayS: 0, tip: 0, tipV: 0, lp: 0, lpV: 0, spinRot: 0, spinAx: 0, burnT: 0, launchT: 0, spin: [0, 0, 0, 0], bump: [0, 0, 0, 0], load: [0, 0, 0, 0] });
   c.gy = c.y || 0; c.y = c.y || 0;
 }
 // forward speed (signed) from the velocity
@@ -350,7 +350,11 @@ export function ride(c, h, heightAt) {
   c.wyP = c.wyP || [0, 0, 0, 0]; for (let i = 0; i < 4; i++) { c.wyP[i] = _gy[i]; c.bump[i] *= Math.exp(-h * 9); }
   if (c.airT > 0) {   // in the air: ballistic until the ground comes back up to meet it
     if (!c.wet) c.vy -= G * h; c.y += c.vy * h; c.airT += h;   // wet: in the water, vehicles.js sets the sink rate itself
-    if (c.y <= gy) { landed = -c.vy; c.y = gy; c.hv -= Math.min(4, Math.max(0, -c.vy)) * 0.5; c.pv += (c.gp - gp) * 3; c.vy = 0; c.airT = 0; for (let i = 0; i < 4; i++) c.bump[i] = Math.min(1, landed / 6); }
+    if (c.lpV) c.lp = wrap((c.lp || 0) + c.lpV * h);   // turning end over end
+    if (c.y <= gy) {
+      landed = -c.vy; c.y = gy; c.hv -= Math.min(4, Math.max(0, -c.vy)) * 0.5; c.pv += (c.gp - gp) * 3; c.vy = 0; c.airT = 0; for (let i = 0; i < 4; i++) c.bump[i] = Math.min(1, landed / 6);
+      if (c.lp) { const a = Math.abs(c.lp); if (a > 2.2) overOnRoof(c); else c.lpV *= a > 1 ? 0.3 : 0.4; }   // down on its roof, its nose, or near enough its wheels
+    }
     else { c.gp += (gp * 0.2 - c.gp) * h; for (let i = 0; i < 4; i++) c.wy[i] = c.y - 0.08; return 0; }
   } else {
     const dy = gy - c.y;
@@ -367,6 +371,18 @@ export function ride(c, h, heightAt) {
   }
   // the ground's own slope, eased (the wheels sit on it; the body follows)
   c.gp += (gp - c.gp) * Math.min(1, h * 16); c.gr += (gr - c.gr) * Math.min(1, h * 16);
+  // up on one end (c.lp: + nose down and tail up, pivoting on the front; − the other way): its weight brings it back
+  // down onto the lifted wheels (a slam), or, past the balance point, on over onto its roof
+  if (c.lp || c.lpV) {
+    const s = c.lp ? Math.sign(c.lp) : Math.sign(c.lpV), th = Math.abs(c.lp || 0), hc = S.h || 0.55, d = (S.hl + Math.abs(m.axle[s > 0 ? 0 : 1])) / 2;
+    const I = inPitch(c) + S.mass * (d * d + hc * hc);
+    c.lpV += -s * S.mass * G * (d * Math.cos(th) - hc * Math.sin(th)) / I * h;
+    c.lp = (c.lp || 0) + c.lpV * h;
+    if (c.lp * s <= 0) {
+      const v = Math.abs(c.lpV) * 1.6 * S.hl; c.lp = 0; c.lpV = 0;
+      c.hv -= Math.min(4, v) * 0.5; c.pv += s * Math.min(1.5, v * 0.3); landed = Math.max(landed, v); for (let i = 0; i < 4; i++) c.bump[i] = Math.min(1, v / 6);
+    } else if (th > Math.PI - 0.5) overOnRoof(c);
+  }
   // springs: pitch from braking/accelerating (dive and squat), roll from cornering, heave from bumps
   // (roll: positive leans the roof to the right, so a left turn, ayS > 0, leans it out to the right)
   const tp = -c.axF * S.pitchK, tr = (c.ayS || 0) * S.rollK;
@@ -465,17 +481,22 @@ export function gridBox(c, o) {
 
 /* an impulse between car a and b (b null: the world) at contact p along n (pointing toward a).
    Returns the closing speed. e: restitution, f: friction (scrape) */
+// the last impulse's push (N·s along n, on a): crash() turns it into pitch, roll and lift
+export const IMP = { j: 0 };
 export function impulse(a, b, n, p, e = 0.18, f = 0.35) {
+  IMP.j = 0;
   const [nx, nz] = n, rax = p[0] - a.x, raz = p[1] - a.z;
   // velocity of the contact point on each body: v + w x r (w about y: (w*rz, -w*rx))
   let vax = a.vx + a.om * raz, vaz = a.vz - a.om * rax, vbx = 0, vbz = 0, rbx = 0, rbz = 0;
   if (b) { rbx = p[0] - b.x; rbz = p[1] - b.z; vbx = b.vx + b.om * rbz; vbz = b.vz - b.om * rbx; }
   const rvx = vax - vbx, rvz = vaz - vbz, vn = rvx * nx + rvz * nz;
   if (vn >= 0) return 0;
+  // metal crumples rather than springs: the harder the hit, the less of it comes back
+  if (vn < -4) e *= Math.max(0.2, 1 - (-vn - 4) / 12);
   const ia = 1 / a.S.mass, Ia = 1 / a.S.Iz, ib = b ? 1 / b.S.mass : 0, Ib = b ? 1 / b.S.Iz : 0;
   // r x n (scalar, about y, with this frame's sign): rz*nx - rx*nz
   const ran = raz * nx - rax * nz, rbn = rbz * nx - rbx * nz;
-  const k = ia + ran * ran * Ia + ib + rbn * rbn * Ib, j = -(1 + e) * vn / k;
+  const k = ia + ran * ran * Ia + ib + rbn * rbn * Ib, j = -(1 + e) * vn / k; IMP.j = j;
   apply(a, j * nx, j * nz, raz, rax, ia, Ia, 1);
   if (b) apply(b, j * nx, j * nz, rbz, rbx, ib, Ib, -1);
   // friction along the contact
@@ -500,11 +521,49 @@ export function kin(c, h) {
 
 /* a hard hit from another car (n: the push on c, unit, toward c; v: the closing speed). Past ~13 m/s it leaves the
    ground; hit from the side it rolls away from the hit (the roof goes the way it's shoved). The lighter car flies more. */
-export function crash(c, n, v) {
-  if (v < 13 || c.airT > 0 || !c.S) return;
-  const k = Math.min(1, (v - 13) / 14), m = clamp(1500 / c.S.mass, 0.6, 1.4);
-  const side = n[0] * Math.cos(c.a) - n[1] * Math.sin(c.a);   // + : shoved toward the car's left
-  c.vy = Math.max(c.vy || 0, (1 + 4 * k) * m * (0.55 + 0.45 * Math.abs(side)));
-  c.airT = 0.01;
-  if (Math.abs(side) > 0.45 && !c.flip) c.flipV = (c.flipV || 0) - Math.sign(side) * (1.5 + 5 * k) * m * Math.abs(side);
+/* a crash, through the body. J (N·s) is the push the contact gave this car along n (into it; impulse() leaves it in
+   IMP.j), landing yc metres above the car's base, not at its centre of mass (S.h up). Below it, a push back dives the
+   nose and kicks the tail up (a push from behind rocks it back); a push across leans it toward the hit while the
+   tyres, gripping, trip it the other way. The springs swallow what they can; past their travel one end leaves the road
+   (c.lp, ride() takes it on from there: back down with a slam, or up and over onto its roof), and a roll with the
+   energy to lift it over its wheels goes over. up: the share of J that points up (a nose riding up the other car).
+   All of it from the impulse: a tap barely rocks it, a wall at motorway speed stands it on its nose */
+export function crash(c, n, J, yc, up = 0) {
+  if (!c.S || !(J > 0) || c.wet || Math.abs(c.flip || 0) > 1.1) return;
+  const S = c.S, m = S.mass, sn = Math.sin(c.a), cs = Math.cos(c.a), hc = S.h || 0.55, arm = hc - yc;
+  const jl = J * (n[0] * sn + n[1] * cs), js = J * (n[0] * cs - n[1] * sn);   // along the car (+ forward), across it (+ toward local +x)
+  const trip = Math.sign(js) * Math.min(Math.abs(js) * 0.5, 0.9 * m * G * 0.12);   // the tyres' grip for the moment of the hit
+  rock(c, -jl * arm, js * arm - trip * hc);
+  if (up > 0) { c.vy = Math.max(c.vy || 0, 0) + J * up / m; if (c.vy > 0.6) c.airT = Math.max(c.airT || 0, 0.01); }
 }
+// a jolt up through one corner (a wheel over a stump, the floor onto something): J (N·s, up) at (lx, lz), car frame
+export function jolt(c, J, lx, lz) {
+  if (!c.S || !(J > 0) || Math.abs(c.flip || 0) > 1.1) return;
+  rock(c, -J * lz, J * lx);   // first, on its wheels: the springs take the rock before it leaves the road
+  c.vy = Math.max(c.vy || 0, 0) + J / c.S.mass; if (c.vy > 0.6) c.airT = Math.max(c.airT || 0, 0.01);
+}
+const inPitch = (c) => c.S.mass * ((2 * c.S.hl) ** 2 + (c.m ? c.m.cab.roof : 1.4) ** 2) / 12;
+const inRoll = (c) => c.S.mass * ((2 * c.S.hw) ** 2 + (c.m ? c.m.cab.roof : 1.4) ** 2) / 12;
+// an angular kick (N·m·s) to the body: Lp pitch (+ nose down), Lr roll (+ roof to the right, local −x). In the air it
+// spins about its middle; on its wheels the springs take what their travel allows, and the rest turns it about the
+// wheels it stays on (an end, a side), which is far heavier to swing than about its middle
+function rock(c, Lp, Lr) {
+  const S = c.S, m = S.mass, hc = S.h || 0.55, Ic = inPitch(c), Rc = inRoll(c);
+  if (c.airT > 0) { c.lpV = (c.lpV || 0) + Lp / Ic; c.flipV = (c.flipV || 0) + Lr / Rc; return; }   // nothing under it to push back
+  const w0 = 2 * Math.PI * (S.fz || 1.35), room = Math.max(0.03, (c.m ? c.m.clear || 0.24 : 0.24) - 0.05);
+  // pitch: the springs' travel (no further than the bumpers have room to the road), then one end comes up
+  const ws = Math.min(0.15, room / S.hl) * w0, wp = Lp / Ic;
+  if (Math.abs(wp) <= ws) c.pv += wp;
+  else {
+    const s = Math.sign(wp), d = (S.hl + Math.abs(c.m ? c.m.axle[s > 0 ? 0 : 1] : S.hl * 0.6)) / 2;
+    c.pv += s * ws; c.lpV = (c.lpV || 0) + (Lp - s * ws * Ic) / (Ic + m * (d * d + hc * hc));
+  }
+  // roll: the springs, then up on two wheels; with the energy to lift its middle over the wheels, it goes over
+  const wsr = 0.16 * w0 * 1.25, wr = Lr / Rc;
+  if (Math.abs(wr) <= wsr) { c.rv += wr; return; }
+  c.rv += Math.sign(wr) * wsr;
+  const hw = S.track / 2, Ie = Rc + m * (hw * hw + hc * hc), ex = (Math.abs(Lr) - wsr * Rc) / Ie, rise = Math.hypot(hw, hc) - hc;
+  if (0.5 * Ie * ex * ex > m * G * rise) { c.flipV = (c.flipV || 0) + Math.sign(wr) * ex; c.vy = Math.max(c.vy || 0, Math.sqrt(2 * G * rise)); c.airT = Math.max(c.airT || 0, 0.01); }
+  else c.hv = (c.hv || 0) - Math.min(1.5, ex * 0.6);   // rocks up onto two wheels and drops back
+}
+function overOnRoof(c) { c.a = wrap(c.a + Math.PI); c.flip = wrap((c.flip || 0) + Math.PI); c.lp = 0; c.lpV = 0; c.flipV = 0; c.vx *= 0.6; c.vz *= 0.6; c.om *= 0.5; }

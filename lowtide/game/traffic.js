@@ -377,7 +377,7 @@ export class Traffic {
     this.uncommit(c);
     if (c.park && c.park.slot && c.park.slot.car === c) c.park.slot.car = null;
     if (this.V) { this.V.fleet.drop(c); this.V.dyn.delete(c); this.V.init(c, m, pickPaint(m, this.R)); }
-    Object.assign(c, { route: null, dest: null, croute: null, planT: 0, hidden: false, charred: false, camber: null, bent: null, flip: 0, flipV: 0, held: false, park: null, unpark: null, occ: null, door: 0, door2: 0, coast: false, wasAi: false, aimed: false, rage: false, swerve: 0 });
+    Object.assign(c, { route: null, dest: null, croute: null, planT: 0, hidden: false, charred: false, camber: null, bent: null, flip: 0, flipV: 0, lp: 0, lpV: 0, held: false, park: null, unpark: null, occ: null, door: 0, door2: 0, coast: false, wasAi: false, aimed: false, rage: false, swerve: 0 });
   }
   // out of the pool (parked for good, or gone)
   release(c) { this.uncommit(c); if (c.park && c.park.slot && c.park.slot.car === c) c.park.slot.car = null; if (c.cop) this.uncop(c); if (this.V) { this.V.fleet.drop(c); this.V.dyn.delete(c); } Object.assign(c, { active: false, ai: false, taken: false, hidden: true, occ: null, park: null, unpark: null, held: false }); if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; } }

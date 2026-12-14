@@ -65,7 +65,7 @@ class Detail {
     this.pivot2 = new THREE.Group(); this.pivot2.position.copy(G.hinge2);
     const dm2 = new THREE.Mesh(this.door2, this.mat), dg2 = new THREE.Mesh(this.doorGlass2, this.glassMat); dg2.renderOrder = 3;
     dm2.position.copy(G.hinge2).negate(); dg2.position.copy(G.hinge2).negate(); this.pivot2.add(dm2, dg2);
-    this.group.add(bm, gm, this.pivot, this.pivot2);
+    this.group.add(bm, gm, this.pivot, this.pivot2); this.doorMeshes = [[dm, dg], [dm2, dg2]];
     for (const o of [bm, gm, dm, dg, dm2, dg2]) o.frustumCulled = false;
     fleet.scene.add(this.group);
     this.lamps = { head0: true, head1: true, tail0: true, tail1: true, sigF0: true, sigF1: true };
@@ -102,9 +102,9 @@ class Detail {
   /* a blow at p (car space), pushing along dir (car space, into the car), closing speed v (m/s), how hard
      relative to this car (k ~ the other mass over both). Returns what broke: { glass, lamps } */
   hit(p, dir, v, k = 0.5) {
-    const out = { glass: 0, lamps: [], pops: [], parts: [] };
+    const out = { glass: 0, lamps: [], pops: [], parts: [], panes: [] };
     if (v < 1.5) return out;
-    const R = Math.min(1.45, 0.38 + v * 0.045), D = Math.min(0.5, (v - 1.2) * 0.034 * (0.6 + k * 0.8));
+    const R = Math.min(1.45, 0.38 + v * 0.045), D = Math.min(0.62, (v - 1.2) * 0.042 * (0.6 + k * 0.8));   // crumples deep on a hard hit
     const scrape = v > 3.5;
     for (const g of [this.body, this.door, this.door2]) {
       const P = g.attributes.position, A = P.array, O = g.userData.orig, S = g.userData.shell, col = g.attributes.color.array, pa = g.attributes.aPaint.array;
@@ -117,9 +117,9 @@ class Detail {
         if (d >= R) continue;
         const f = 1 - d / R, w = f * f * (3 - 2 * f), n = hash(ox, oy, oz), push = D * w * (0.75 + 0.5 * n);
         let nx = x + dir.x * push + (n - 0.5) * D * 0.35 * w, ny = y + dir.y * push + (hash(oz, ox, oy) - 0.5) * D * 0.5 * w, nz = z + dir.z * push + (hash(oy, oz, ox) - 0.5) * D * 0.35 * w;
-        // never further than half a metre from where it was made (a car stays a car)
+        // never much further than half a metre from where it was made (a car stays a car)
         const ex = nx - ox, ey = ny - oy, ez = nz - oz, el = Math.sqrt(ex * ex + ey * ey + ez * ez);
-        if (el > 0.55) { const s = 0.55 / el; nx = ox + ex * s; ny = oy + ey * s; nz = oz + ez * s; }
+        if (el > 0.68) { const s = 0.68 / el; nx = ox + ex * s; ny = oy + ey * s; nz = oz + ez * s; }
         A[i * 3] = nx; A[i * 3 + 1] = Math.max(0.05, ny); A[i * 3 + 2] = nz; any = true;
         // the paint goes where it's hit hardest: bare metal showing
         if (scrape && w > 0.55 && pa[i] > 0.3 && hash(ox * 3.1, oy * 2.3, oz + v) < 0.55 + w * 0.3) { pa[i] = Math.max(0.15, pa[i] - 0.4 * w); const k2 = 0.62; col[i * 3] = col[i * 3] * (1 - w * 0.3) + k2 * w * 0.3; col[i * 3 + 1] = col[i * 3 + 1] * (1 - w * 0.3) + k2 * w * 0.3; col[i * 3 + 2] = col[i * 3 + 2] * (1 - w * 0.3) + (k2 + 0.02) * w * 0.3; }
@@ -142,7 +142,7 @@ class Detail {
     if (v > 6.5) {
       for (const [list, g] of [[this.panes, this.glass], [this.doorPanes, this.doorGlass], [this.doorPanes2, this.doorGlass2]]) for (const pn of list) {
         if (!pn.ok) continue; const d = Math.hypot(pn.c[0] - p.x, pn.c[1] - p.y, pn.c[2] - p.z);
-        if (d < R * 1.1 || (v > 16 && d < R * 1.8)) { this.smash(g, pn); out.glass++; }
+        if (d < R * 1.1 || (v > 16 && d < R * 1.8)) { out.panes.push(this.smash(g, pn)); out.glass++; }
       }
     }
     // lamps
@@ -178,6 +178,17 @@ class Detail {
       }
       if (v > 6 && Math.abs(p.x) > this.G.half[0] - 0.4 && Math.abs(p.z - this.c.m.cab.zf) < 1.1) { const part = this.detach("mirror", p); if (part) out.parts.push(part); }
     }
+    // a door: a hard side hit on it (one, or enough of them) tears it off its hinges, glass and all
+    if (v > 11 && Math.abs(p.x) > this.G.half[0] - 0.45) {
+      const i = p.x > 0 ? 0 : 1, tag = "door" + i, g = i ? this.door2 : this.door;
+      if (!this.gone.has(tag)) {
+        if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox;
+        if (p.z > b.min.z - 0.3 && p.z < b.max.z + 0.3) {
+          this.knock[tag] = (this.knock[tag] || 0) + v * k * 1.6;
+          if (v * k * 1.6 > 19 || this.knock[tag] > 34) { const part = this.loseDoor(i); if (part) out.parts.push(part); }
+        }
+      }
+    }
     return out;
   }
   /* a part knocked clean off: its triangles fold away to nothing on the car. Returns where it was (car space), its
@@ -202,10 +213,26 @@ class Detail {
     }
     return { tag, c: new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2), size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], col };
   }
+  // a door off: gone from the car (its glass too); where it was, its size and colour, for the one that falls off
+  loseDoor(i) {
+    const tag = "door" + i, g = i ? this.door2 : this.door; if (this.gone.has(tag)) return null;
+    this.gone.add(tag); for (const o of this.doorMeshes[i]) o.visible = false;
+    for (const pn of i ? this.doorPanes2 : this.doorPanes) pn.ok = false;
+    g.computeBoundingBox(); const b = g.boundingBox, col = this.mat.userData.u.uPaint.value.clone().multiply(this.mat.color);
+    return { tag, door: true, c: new THREE.Vector3().addVectors(b.min, b.max).multiplyScalar(0.5), size: [Math.max(0.06, b.max.x - b.min.x), b.max.y - b.min.y, b.max.z - b.min.z], col };
+  }
+  // the windscreen out (someone going through it): what went, as smash() gives it
+  windscreen() { const out = []; for (const pn of this.panes) if (pn.ok && Math.abs(pn.c[0]) < 0.3 && pn.c[2] > 0) out.push(this.smash(this.glass, pn)); return out; }
+  // a window gone: its triangles fold to nothing. Returns where it was and how big (car space), for the glass
   smash(g, pn) {
-    pn.ok = false; const A = g.attributes.position.array;
-    for (let i = pn.start; i < pn.start + pn.count; i++) { A[i * 3] = pn.c[0]; A[i * 3 + 1] = pn.c[1]; A[i * 3 + 2] = pn.c[2]; }
+    pn.ok = false; const A = g.attributes.position.array; let x0 = 9, y0 = 9, z0 = 9, x1 = -9, y1 = -9, z1 = -9;
+    for (let i = pn.start; i < pn.start + pn.count; i++) {
+      const x = A[i * 3], y = A[i * 3 + 1], z = A[i * 3 + 2];
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+      A[i * 3] = pn.c[0]; A[i * 3 + 1] = pn.c[1]; A[i * 3 + 2] = pn.c[2];
+    }
     g.attributes.position.needsUpdate = true;
+    return { c: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), size: [x1 - x0, y1 - y0, z1 - z0], front: pn.c[2] > 0 && Math.abs(pn.c[0]) < 0.3 };
   }
   dark(r) {
     const gl = this.body.attributes.aGlow.array, col = this.body.attributes.color.array;
@@ -298,7 +325,7 @@ export class Fleet {
   matrix(c, out = new THREE.Matrix4()) {
     const flat = (c.flats ? -0.06 : 0) - (c.mods && c.mods.lower ? 0.035 * c.mods.lower : 0);   // the garage's lowered springs
     const tip = (c.tip || 0) * (c.tipS || 0);   // up on two wheels (carphys.js ride): about the outside wheels, so the middle rises
-    _e.set((c.pitch || 0) - (c.gp || 0), c.a + (c.bend || 0) * 0.5, (c.roll || 0) + (c.gr || 0) + (c.bend || 0) + (c.flip || 0) + tip);
+    _e.set((c.pitch || 0) - (c.gp || 0) + (c.lp || 0), c.a + (c.bend || 0) * 0.5, (c.roll || 0) + (c.gr || 0) + (c.bend || 0) + (c.flip || 0) + tip);
     _q.setFromEuler(_e);
     let drop = (c.heave || 0) + flat;
     // a pickup's bed sits over the rear tyres: however far the body squats, rolls or is lowered, it stops short of them
@@ -310,7 +337,13 @@ export class Fleet {
     // a car rolling over turns about the middle of its body, not the road under it: upside down it lies on its roof,
     // on its side it lies on its side (it used to swing about its base and end up with the roof under the road)
     const f = c.flip || 0;
-    if (f && c.m) {
+    if (c.lp && c.m) {
+      // up on one end (or end over end): whatever's lowest, a wheel, the nose, the roof, sits on the road
+      const m = c.m, hw = c.S ? c.S.hw : 0.9, hl = c.S ? c.S.hl : 2.2, cl = m.clear || 0.2, rf = m.cab.roof; let lo = Infinity;
+      for (const z of m.axle) { _v.set(0, 0, z).applyQuaternion(_q); if (_v.y < lo) lo = _v.y; }
+      for (let k = 0; k < 8; k++) { _v.set(k & 1 ? hw : -hw, k & 2 ? rf : cl, k & 4 ? hl : -hl).applyQuaternion(_q); if (_v.y < lo) lo = _v.y; }
+      _p.y -= Math.min(0, lo);
+    } else if (f && c.m) {
       const hc = c.m.cab.roof * 0.5, hw = c.S ? c.S.hw : 0.9, sf = Math.abs(Math.sin(f)), cf = Math.abs(Math.cos(f));
       _p.y += hc + Math.max(0, hw * sf + hc * cf - hc);
       _o.set(0, -hc, 0).applyQuaternion(_q); _p.add(_o);
@@ -391,7 +424,7 @@ export class Fleet {
           const gy = c.wy ? c.wy[i] : (c.y || 0);
           _p.set(c.x + lx * cs + lz * sn, gy + Rw + (c.lift || 0), c.z - lx * sn + lz * cs);
           if (c.airT > 0.05) _p.y = (c.y || 0) + Rw - 0.06;   // in the air: hanging on the springs
-          if (c.flip || c.tip) { _v.set(lx, Rw, lz).applyMatrix4(M); _p.copy(_v); }
+          if (c.flip || c.tip || c.lp) { _v.set(lx, Rw, lz).applyMatrix4(M); _p.copy(_v); }
           const spin = c.spinRot && (c.spinAx & (front ? 1 : 2)) ? c.spinRot : 0;   // wheelspin: only the driven wheels
           _e.set((c.wheelRot || 0) + spin, yaw, (c.flip || 0) + (c.tip || 0) * (c.tipS || 0) + (c.camber && c.camber[i] || 0)); _q.setFromEuler(_e);
           _l.compose(_p, _q, _v.set(Rw, Rw, Rw)); WS.im.setMatrixAt(WS.n++, _l);
