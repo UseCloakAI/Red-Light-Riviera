@@ -496,7 +496,7 @@ export class Ragdoll {
   // turn the skeleton to match all 19 points (including articulated spine & chest!)
   pose(headless = false) {
     if (!this.sane()) return;
-    const B = this.B, P = this.p, d = (a, b) => _T.copy(P[I[b]]).sub(P[I[a]]).normalize();
+    const B = this.B, P = (this.brain && this.brain.view && this.brain.view(this)) || (this.fade && this.fade.view(this)) || this.p, d = (a, b) => _T.copy(P[I[b]]).sub(P[I[a]]).normalize();   // LGE: Pulse Instinct 2 shows a smoothed copy
     const want = basis(P[I.hips], P[I.spine], P[I.thL], P[I.thR], _m1);
     const have = basis(wpos(B.hips, _A), wpos(B.spine, _B), wpos(B.legL[0], _C), wpos(B.legR[0], _D), _m2);
     _q.setFromRotationMatrix(want.multiply(have.transpose()));
