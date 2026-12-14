@@ -18,6 +18,7 @@ export const Pulse = {
   get on() { return setting(); },
   // quality tier from main.js: 0 high, 1 low, 2 very low
   setTier(t) { Reflex.setTier(t); },
+  get tier() { return Reflex.tier | 0; },   // LGE: Pulse Instinct 2 picks its Mac or Chromebook brain by it
   stats() { return Reflex.stats(); },
   // once per peds update: budget governor, where the camera is, and everyone's injuries running on (bleeding, pain fading)
   frame(dt, ear, peds) {

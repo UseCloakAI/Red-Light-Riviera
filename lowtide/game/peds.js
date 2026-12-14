@@ -24,6 +24,7 @@ const PAIN_INCAP = ["Argh... please, stop!", "God, it hurts... help me!", "Agh..
 const COP_INCAP = ["Argh! I'm hit—officer down!", "Dammit, my leg! Need a medic!", "Ugh... I'm down, need backup!"];
 import { findBones, Ragdoll, RAG_PTS, ik, turnWorld, wpos } from "./rig.js?v=dev";
 import { Instinct, pickModel, injuryOf } from "../lge/pulse/instinct.js?v=dev";   // LGE: Pulse Instinct: trained balance brains
+import { Instinct2, loadMotion, loadModel2 } from "../lge/pulse/instinct2.js?v=dev";   // LGE: Pulse Instinct 2: male/female brains that keep playing the clip
 import { Body } from "./body.js?v=dev";
 import { crunch } from "./ps1.js?v=dev";
 import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex: active ragdolls, injuries, get-ups
@@ -548,15 +549,32 @@ export async function spawnPeds(scene, world, o = {}) {
   /* LGE: Pulse Instinct (Settings > Ragdolls: LGE: Pulse Instinct Light): a trained brain keeps a hit person
      on their feet. Caught and settled: they walk on. Can't: it lets go mid-fall and Pulse Reflex takes the fall,
      the ground and the get-up. Any other setting: nothing here runs. */
-  let instinct = null, instinctKey = "";
+  let instinct = null, instinctKey = "", inst2 = null;
   const brainSetting = () => { const S = window.LT_SET; if (!S) return; const v = S.get("ragdoll"), key = String(v);
-    if (key === instinctKey) return; instinctKey = key; instinct = null; const p = pickModel(v); if (p) p.then((m) => { if (instinctKey === key) instinct = m; }); };
+    if (key === instinctKey) return; instinctKey = key; instinct = null; inst2 = null; const p = pickModel(v); if (p) p.then((m) => { if (instinctKey === key) instinct = m; });
+    if (v === "instinct2") { const I2 = { motion: null, m: {} }; inst2 = I2; loadMotion().then((m) => { I2.motion = m; }); } };
+  /* LGE: Pulse Instinct 2: the person's sex picks the brain, the quality tier its size (Mac on high, Chromebook on
+     low / very low); each loads the first time it's needed. The clip is what their animation was doing. */
+  function brain2(pd) {
+    const I2 = inst2; if (!I2 || !I2.motion) return null;
+    const sex = pd.voice && pd.voice.female ? "female" : "male", tier = Pulse.tier >= 1 ? "chromebook" : "mac", k = sex + "-" + tier;
+    if (I2.m[k] === undefined) { I2.m[k] = null; loadModel2(sex, tier).then((m) => { if (inst2 === I2) I2.m[k] = m; }); }
+    return I2.m[k];
+  }
+  function clipOf(pd) {
+    const sp = Math.hypot(pd.vx || 0, pd.vz || 0), a = pd.act || {};
+    const name = (pd.rW || 0) > 0.5 ? "run" : (pd.wW || 0) > 0.3 && sp > 0.3 ? "walk" : "idle", ac = a[name];
+    return { name, phase: ac ? ac.time * 30 : 0, speed: sp };
+  }
   if (window.LT_SET) LT_SET.on((k) => { if (!k || k === "ragdoll") brainSetting(); });
   // the brain let go: Pulse Reflex takes the fall; either way they stay down a while (no snap back up off the floor)
   function fell(pd) { pd.down = Math.max(pd.down, 1.8 + R()); if (pd.rag && Pulse.can(pd)) Pulse.drive(pd, { state: "fall" }); }
   // put a brain on pd.rag (true) or leave it to Pulse Reflex (false)
   function think(pd, zone, hard) {
-    if (!instinct || hard || pd.homeless || !pd.rag) return false;
+    if (hard || pd.homeless || !pd.rag) return false;
+    const m2 = brain2(pd);
+    if (m2) { new Instinct2(m2, inst2.motion, pd.rag, { injuries: pd.inj || null, injury: injuryOf(pd.inj, zone), clip: clipOf(pd), onFall: () => { fell(pd); } }); return true; }
+    if (!instinct) return false;
     new Instinct(instinct, pd.rag, { injuries: pd.inj || null, injury: injuryOf(pd.inj, zone), onFall: () => { fell(pd); } });
     return true;
   }
